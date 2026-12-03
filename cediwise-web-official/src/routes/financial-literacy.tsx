@@ -10,9 +10,9 @@ export const Route = createFileRoute('/financial-literacy')({
     createPageHead({
       path: '/financial-literacy',
       extraLinks: markdownAlternateLinks('/financial-literacy'),
-      title: 'Learn while you grow',
+      title: 'Free financial lessons for Ghana',
       description:
-        'Short money lessons for Ghana: budgeting, MoMo fees, savings, scams, and PAYE basics. Most under five minutes. Free.',
+        'Read free lessons on budgeting, MoMo, saving, tax, and common scams. Each lesson uses examples from everyday money life in Ghana.',
     }),
 })
 
@@ -20,51 +20,50 @@ const highlights = [
   {
     title: 'Short lessons',
     description:
-      'Most take under five minutes. Read on the bus, between meetings, or before bed.',
+      'Most lessons take 10 to 15 minutes to read.',
   },
   {
-    title: 'Ghana-first topics',
+    title: 'Ghanaian money topics',
     description:
-      'MTN MoMo, Vodafone Cash, Treasury Bills, GSE, local banks, PAYE, SSNIT.',
+      'MTN MoMo, Telecel Cash, Treasury Bills, GSE, local banks, PAYE, SSNIT.',
   },
   {
-    title: 'No finance degree',
+    title: 'Glossary',
     description:
-      'Plain language. We explain terms when we use them.',
+      'Terms such as PAYE, SSNIT, and Treasury Bills are explained in the app glossary.',
   },
   {
-    title: 'One small action',
+    title: 'Quizzes and calculators',
     description:
-      'Each lesson ends with something you can do today, not just theory.',
+      'Lessons come with quiz questions, and some open a calculator such as the budget builder.',
   },
   {
-    title: 'Growing library',
+    title: 'More lessons over time',
     description:
       'New lessons added over time. Budgeting, saving, fraud, investing basics.',
   },
   {
     title: 'Free',
     description:
-      'Learning about money should not cost money. All lessons are free in the app.',
+      'All lessons are free in the app.',
   },
 ]
 
 function FinancialLiteracyPage() {
   return (
     <FeatureInsightLayout
-      title="Learn while you grow."
+      title="Learn about everyday money."
       tagline="Lessons"
-      description="Practical financial education for everyday decisions. Written for Ghana, not copied from abroad."
+      description="Short lessons on budgeting, savings, MoMo, tax, and fraud, with examples for people in Ghana."
       icon={Book04Icon}
       iconBgColor="bg-orange-500/30"
       image="/assets/ios/img-3.webp"
       highlights={highlights}
     >
-      <h2>What this is</h2>
+      <h2>What the lessons cover</h2>
       <p>
-        A library of bite-sized lessons inside CediWise. Not a course you need weeks to finish. Pick a
-        topic, read for a few minutes, try one action. Topics match how people actually handle money
-        here: mobile money, salary deductions, saving in cedis, avoiding scams.
+        The CediWise app includes short lessons on mobile money, salary deductions, saving in cedis,
+        and avoiding scams. Choose a topic and read at your own pace.
       </p>
 
       <h2>What you will learn</h2>
@@ -81,20 +80,14 @@ function FinancialLiteracyPage() {
         paying more than you need to.
       </p>
       <p>
-        <strong>Fraud and safety.</strong> Common scams, phishing, fake investment pitches, and how to
-        protect your MoMo PIN.
+        <strong>Fraud and account safety.</strong> Common scams, phishing, fake investment pitches,
+        and ways to protect your MoMo PIN.
       </p>
 
       <h2>How it fits the app</h2>
       <p>
-        Lessons connect to the tools. Read about PAYE, then run your salary through the calculator.
-        Learn about VAT, then open the SME ledger. Education and action in one place.
-      </p>
-
-      <h2>Who this helps</h2>
-      <p>
-        First job earners who never got formal money education. Side hustlers who need VAT and record
-        basics. Anyone who wants clear answers without paying for a seminar.
+        Read about PAYE, then open the salary calculator. Learn about business records and VAT, then
+        explore the SME Ledger.
       </p>
     </FeatureInsightLayout>
   )

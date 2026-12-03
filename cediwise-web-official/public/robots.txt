@@ -2,7 +2,7 @@
 User-agent: *
 Disallow:
 
-# AI assistants (crawl for inference/indexing — permitted)
+# AI assistants may crawl public pages for indexing.
 User-agent: GPTBot
 Allow: /
 

@@ -11,9 +11,9 @@ export const Route = createFileRoute('/salary-calculator/')({
     createPageHead({
       path: '/salary-calculator',
       extraLinks: markdownAlternateLinks('/salary-calculator'),
-      title: 'Understand your salary',
+      title: 'Ghana salary calculator for PAYE and SSNIT',
       description:
-        'How PAYE, SSNIT, and take-home pay work in Ghana. Check your numbers against 2026 GRA tables. Free web calculator.',
+        'Estimate your take-home pay with the 2026 GRA PAYE bands and SSNIT deductions. Compare the free calculator result with your payslip.',
       schemas: [
         getAppSchema(),
         getFAQSchema([
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/salary-calculator/')({
           {
             question: 'Does the calculator include SSNIT?',
             answer:
-              'Yes. Employee SSNIT (5.5%) and tier 2 pension are included so net pay reflects both tax and statutory deductions.',
+              'Yes. Employee SSNIT (5.5%) is deducted along with PAYE, so net pay reflects both.',
           },
           {
             question: 'Can I check my salary for free on the web?',
@@ -46,7 +46,7 @@ const highlights = [
   {
     title: 'SSNIT explained',
     description:
-      'Social Security deduction (5.5% from you) plus pension tier 2. Goes to your retirement account.',
+      'Social Security deduction (5.5% from you). Goes to your retirement account.',
   },
   {
     title: 'Net take-home',
@@ -74,9 +74,9 @@ function SalaryCalculatorPage() {
   return (
     <>
       <FeatureInsightLayout
-        title="Understand your salary."
+      title="Check your take-home pay."
         tagline="Salary & tax"
-        description="Verify PAYE, SSNIT, and take-home pay. See if your payslip matches what GRA expects."
+      description="Estimate PAYE, SSNIT, and take-home pay from your gross salary. Compare the breakdown with your payslip."
         icon={CreditCardIcon}
         iconBgColor="bg-emerald-500/20"
         image="/assets/ios/img-5.webp"
@@ -84,11 +84,11 @@ function SalaryCalculatorPage() {
       >
         <div className="mb-10 rounded-2xl border border-emerald-500/25 bg-emerald-500/10 p-5 max-w-2xl">
           <p className="text-sm font-medium text-emerald-300 mb-2">
-            Try it now (free)
+            Free salary calculator
           </p>
           <p className="text-sm text-zinc-300 leading-relaxed mb-4">
-            Type your gross monthly salary. The calculator shows SSNIT, PAYE, and net pay using 2026
-            GRA tables. Three free runs per day on the web.
+            Enter your gross monthly salary to see estimated SSNIT, PAYE, and take-home pay using
+            2026 GRA tables. The web calculator allows three checks per day.
           </p>
           <Link
             to="/try-salary-calculator"
@@ -100,28 +100,26 @@ function SalaryCalculatorPage() {
 
         <h2>What PAYE and SSNIT mean</h2>
         <p>
-          <strong>Gross salary</strong> is what your employer agrees to pay before deductions.
-          <strong> SSNIT</strong> is your mandatory pension contribution (5.5% of gross, within the
-          cap GRA sets). <strong>PAYE</strong> is income tax calculated on what is left after SSNIT,
-          using progressive bands: lower income pays a lower rate, higher chunks pay more.
+          <strong>Gross salary</strong> is your pay before deductions. <strong>SSNIT</strong> is your
+          employee pension contribution. <strong>PAYE</strong> is income tax calculated using
+          progressive bands on chargeable income.
         </p>
         <p>
-          <strong>Net pay</strong> is what you receive. If HR uses wrong bands or forgets an
-          allowance, you can be shortchanged every month without noticing.
+          <strong>Net pay</strong> is what remains after deductions. Compare the calculator&apos;s
+          estimate with your payslip and ask payroll about any differences.
         </p>
 
         <h2>How the calculator works</h2>
         <p>
-          Enter gross monthly pay in cedis. CediWise runs the same steps GRA describes: deduct
-          employee SSNIT, apply tier 2 pension, calculate PAYE on chargeable income, show net
-          take-home. You get a line-by-line breakdown, not just a single number.
+          Enter gross monthly pay in cedis. CediWise estimates employee SSNIT (5.5%), PAYE
+          on chargeable income, and net pay. The result shows each amount separately.
         </p>
 
         <h2>When to double-check your payslip</h2>
         <p>
-          New job or raise. First payslip after a promotion. Employer uses an old tax table. You
-          have allowances (transport, rent) that should reduce taxable income. Any time the net
-          amount feels off compared to last month.
+          Check your figures after starting a job, receiving a raise, or seeing a change in your
+          deductions. The calculator is an estimate. Ask payroll or a tax professional about your
+          specific allowances and tax treatment.
         </p>
 
         <h2>Official reference</h2>
@@ -134,8 +132,8 @@ function SalaryCalculatorPage() {
           >
             GRA PAYE reference page
           </a>
-          . CediWise is not affiliated with GRA. Use the calculator as a guide and confirm with HR
-          or a tax professional for complex cases.
+          . CediWise is not affiliated with GRA. Use the calculator as a guide and confirm questions
+          about your payslip with HR or a tax professional.
         </p>
 
         <h2>Next steps</h2>

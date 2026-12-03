@@ -1,6 +1,6 @@
 # Check your take-home pay
 
-Type your gross monthly salary. We show SSNIT, PAYE, and what lands in your account.
+Enter your gross monthly salary to see estimated SSNIT, PAYE, and take-home pay.
 
 3 free runs per day. The limit resets at midnight Ghana time.
 
@@ -10,4 +10,4 @@ Gross monthly salary is entered in GHS. The calculator uses the 2026 GRA PAYE an
 - Guide: https://www.cediwise.app/salary-calculator
 - The app offers unlimited checks: https://play.google.com/store/apps/details?id=com.cediwise.app
 
-Does your payslip match these numbers? Compare the result with your payslip. A difference is a question for HR or payroll, not proof of an error.
+Compare the estimate with your payslip. Ask HR or payroll about any differences. A difference alone does not show that a deduction is wrong.

@@ -1,6 +1,6 @@
 # CediWise pricing
 
-> CediWise prices are in Ghana cedis (GH¢). The salary calculator is free. Smart Budget and SME Ledger are paid plans with a 30-day free trial.
+> CediWise prices are in Ghana cedis (GH¢). The salary calculator is free. Eligible new Smart Budget and SME Ledger subscribers get a 30-day trial through 19 December 2026. It changes to 15 days on 20 December.
 
 Markdown version: https://www.cediwise.app/pricing.md
 
@@ -8,11 +8,11 @@ Markdown version: https://www.cediwise.app/pricing.md
 
 - Free: GH¢ 0 (forever). 2026 PAYE and SSNIT calculator, financial literacy lessons, future GRA tax updates.
 - Smart Budget: GH¢ 15 per month or GH¢ 39 per quarter. Budgeting, debt dashboard, spending charts, offline mode.
-- SME Ledger: GH¢ 25 per month or GH¢ 65 per quarter. Sales and expenses ledger, automatic 20% VAT, GH¢ 750K turnover alert, CSV export.
+- SME Ledger: GH¢ 25 per month or GH¢ 65 per quarter. Sales and expenses ledger, 20% VAT estimates, GH¢ 750K turnover alert, CSV export.
 
 ## Notes
 
-- Smart Budget and SME Ledger include a 30-day free trial.
+- Eligible new subscribers get a 30-day trial through 19 December 2026, then 15 days from 20 December.
 - Quarterly billing saves about 13%.
 - The free calculator allows 3 checks per day on the website.
 

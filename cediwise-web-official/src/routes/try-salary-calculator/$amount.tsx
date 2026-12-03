@@ -4,22 +4,29 @@ import { SalaryCalculatorWidget } from '@/components/calculator/SalaryCalculator
 import { Footer } from '@/components/layout/Footer'
 import { formatGhs } from '@/lib/formatGhs'
 import { MAX_GROSS_MONTHLY_SALARY } from '@/lib/ghanaTax'
+import { canonicalSalaryAmount, parseSalaryAmount } from '@/lib/salaryAmount'
 import { createPageHead } from '@/lib/seo'
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
-import { Link, createFileRoute } from '@tanstack/react-router'
+import { Link, createFileRoute, notFound, redirect } from '@tanstack/react-router'
 import { motion } from 'framer-motion'
 
-function parseAmountParam(amount: string): number | null {
-  const n = Number(amount.replace(/,/g, ''))
-  if (!Number.isFinite(n) || n <= 0 || n > MAX_GROSS_MONTHLY_SALARY) {
-    return null
-  }
-  return Math.round(n)
-}
+const parseAmountParam = parseSalaryAmount
 
 export const Route = createFileRoute('/try-salary-calculator/$amount')({
   component: TrySalaryCalculatorAmountPage,
+  beforeLoad: ({ params }) => {
+    const parsed = parseSalaryAmount(params.amount)
+    if (parsed == null) throw notFound()
+    const canonical = canonicalSalaryAmount(parsed)
+    if (params.amount !== canonical) {
+      throw redirect({
+        to: '/try-salary-calculator/$amount',
+        params: { amount: canonical },
+        statusCode: 301,
+      })
+    }
+  },
   head: ({ params }) => {
     const parsed = parseAmountParam(params.amount)
     const label =
@@ -28,8 +35,8 @@ export const Route = createFileRoute('/try-salary-calculator/$amount')({
         : `GHS ${params.amount}`
     return createPageHead({
       path: `/try-salary-calculator/${params.amount}`,
-      title: `${label} Net Salary Calculator Ghana 2026`,
-      description: `Calculate net take-home pay for a ${label} gross monthly salary in Ghana. See PAYE, SSNIT, and net salary using 2026 GRA rates.`,
+      title: `Take-home pay on a ${label} salary in Ghana`,
+      description: `Estimate PAYE, SSNIT, and take-home pay for a ${label} gross monthly salary using 2026 GRA rates.`,
     })
   },
 })

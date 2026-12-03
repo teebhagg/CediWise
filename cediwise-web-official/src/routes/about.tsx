@@ -16,9 +16,9 @@ export const Route = createFileRoute('/about')({
     createPageHead({
       path: '/about',
       extraLinks: markdownAlternateLinks('/about'),
-      title: 'About CediWise',
+      title: 'About the founder',
       description:
-        'CediWise helps Ghanaians check PAYE, budget in cedis, and run a small business ledger. Built by Joshua Ansah.',
+        'Joshua Ansah built CediWise in Ghana to help people check their pay, plan a budget, and keep small-business records.',
     }),
 })
 
@@ -61,7 +61,7 @@ function AboutPage() {
                 About CediWise
               </h1>
               <p className="mt-6 text-xl text-zinc-400 leading-relaxed max-w-2xl">
-                A finance app for Ghana. Check your pay, plan spending, keep SME records tidy.
+                CediWise is a finance app for Ghana. Check your estimated pay, plan spending, and record small-business sales and expenses.
               </p>
             </motion.header>
 
@@ -77,21 +77,20 @@ function AboutPage() {
               </p>
 
               <p>
-                The idea was one app: run your salary through GRA tables, see what&apos;s left to spend,
-                track MoMo and cash, and keep VAT straight if you sell something on the side. No
-                imported categories. No spreadsheet gymnastics.
+                CediWise brings those tasks into one app. Check a salary estimate against GRA tables,
+                track cash and MoMo spending, and keep sales and expenses for a small business.
               </p>
 
               <p>
-                We ship slowly and test with real users. If something&apos;s wrong with a PAYE calc or a
-                VAT rule, we fix it. Money in Ghana is serious enough to get right.
+                The product is built in Ghana for local salary and small-business needs. Tax estimates
+                are guides, so users should confirm important questions with GRA or a tax professional.
               </p>
 
               <div className="rounded-2xl border border-white/10 bg-white/2 p-8 mt-12">
                 <h2 className="text-xl font-bold text-white mb-4">Meet the creator</h2>
                 <p className="text-zinc-400 mb-6">
-                  Joshua is a software engineer based in Ghana. CediWise is the product he wished
-                  existed when he started earning a salary.
+                  Joshua is a software engineer based in Ghana. He started CediWise to make it easier
+                  to check a payslip and plan around the amount that reaches your account.
                 </p>
                 <motion.a
                   href="https://joshua-ansah.vercel.app"

@@ -6,6 +6,7 @@
 export const MARKDOWN_TWIN_ROUTES: ReadonlyArray<string> = [
   '/',
   '/pricing',
+  '/announcements',
   '/about',
   '/contact',
   '/privacy',

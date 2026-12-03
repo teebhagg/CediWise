@@ -1,14 +1,14 @@
-# Learn while you grow
+# Financial literacy lessons for Ghana
 
-Practical financial education for everyday decisions. Written for Ghana, not copied from abroad.
+Short lessons on budgeting, savings, MoMo, tax, and fraud, with examples for people in Ghana.
 
 ## What you get
 
-- **Short lessons:** Most take under five minutes.
-- **Ghana-first topics:** MTN MoMo, Vodafone Cash, Treasury Bills, GSE, local banks, PAYE, SSNIT.
-- **No finance degree:** Plain language. Terms are explained when they are used.
-- **One small action:** Each lesson ends with something you can do today.
-- **Growing library:** New lessons are added over time. Budgeting, saving, fraud, and investing basics.
+- **Short lessons:** Most lessons take 10 to 15 minutes to read.
+- **Ghanaian money topics:** MTN MoMo, Telecel Cash, Treasury Bills, GSE, local banks, PAYE, and SSNIT.
+- **Glossary:** Terms such as PAYE, SSNIT, and Treasury Bills are explained in the app glossary.
+- **Quizzes and calculators:** Lessons come with quiz questions, and some open a calculator such as the budget builder.
+- **More lessons over time:** Topics include budgeting, saving, fraud, and investing basics.
 - **Free:** All lessons are free in the app.
 
 ## What you will learn
@@ -20,10 +20,4 @@ Practical financial education for everyday decisions. Written for Ghana, not cop
 
 ## How it fits the app
 
-Lessons connect to the tools. Read about PAYE, then run your salary through the calculator: https://www.cediwise.app/salary-calculator . Learn about VAT, then open the SME ledger: https://www.cediwise.app/sme-ledger
-
-## Who this helps
-
-- First-job earners who never got formal money education.
-- Side hustlers who need VAT and record basics.
-- Anyone who wants clear answers without paying for a seminar.
+Read about PAYE, then open the salary calculator: https://www.cediwise.app/salary-calculator . Learn about business records and VAT, then explore the SME Ledger: https://www.cediwise.app/sme-ledger

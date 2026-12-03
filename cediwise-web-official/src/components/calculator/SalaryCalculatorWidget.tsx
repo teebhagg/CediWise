@@ -1,6 +1,6 @@
 'use client'
 
-import { AndroidIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
+import { GooglePlayIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import {
@@ -284,7 +284,7 @@ export function SalaryCalculatorWidget({
                 'inline-flex h-12 items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/10 px-6 font-semibold text-white hover:bg-white/15',
               )}
             >
-              <AndroidIcon className="size-5" />
+              <GooglePlayIcon className="size-5" />
               Get it on Android
             </a>
             <a

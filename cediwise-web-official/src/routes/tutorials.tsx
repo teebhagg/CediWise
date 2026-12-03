@@ -34,7 +34,7 @@ export const Route = createFileRoute('/tutorials')({
       path: '/tutorials',
       title: 'Tutorials',
       description:
-        'Short videos showing how to use CediWise. Salary calculator walkthrough available now.',
+        'Watch a short guide to entering your salary and reading the PAYE and SSNIT breakdown in CediWise.',
     })
     return {
       ...page,
@@ -121,10 +121,10 @@ function TutorialsPage() {
 
               <div className="rounded-2xl border border-dashed border-white/15 bg-white/[0.02] px-4 py-8 text-center sm:px-6 sm:py-10">
                 <p className="text-sm font-medium text-zinc-300">
-                  More tutorials coming soon
+                  More tutorials are in development
                 </p>
                 <p className="mt-2 text-sm text-zinc-500">
-                  Budgeting, debt, business records — next up.
+                  Planned topics include budgeting, debt, and business records.
                 </p>
               </div>
             </motion.section>

@@ -1,34 +1,34 @@
-# Eliminate debt faster
+# Plan your debt payments
 
-Track balances, repayments, and progress. See what you owe, what it costs, and what to pay first.
+Track loan balances and repayments. Compare estimated payoff dates and see how extra payments may affect the schedule.
 
 ## What you get
 
-- **Everything in one list:** Bank loan, salary advance, susu, owing a friend. One total instead of five mental notes.
-- **Monthly load:** See how much of your salary goes to debt repayments each month.
-- **Payoff dates:** Know when each loan ends if you keep paying as planned.
-- **Interest in plain GHS:** Total interest over the life of the loan, not just the monthly instalment.
-- **Extra payment math:** See what happens if you add GHS 50 or GHS 200 to one payment.
-- **Tied to your budget:** Debt payments count as spending in your monthly plan.
+- **Track different debts:** Record bank loans, salary advances, susu obligations, or personal debts in one list.
+- **Monthly repayments:** Review how much you pay toward debt each month.
+- **Estimated payoff dates:** See when each loan may end if you keep to the plan.
+- **Estimated interest:** Review interest over the loan term alongside each monthly payment.
+- **Compare extra payments:** See how adding an amount to a payment may change the payoff estimate.
+- **Include payments in your budget:** Review debt repayments as part of your monthly plan.
 
 ## What this is
 
-Most people know they have debt. Few know the full number. The debt dashboard is one screen for every loan, advance, and balance you are paying down. You enter what you owe and what you pay each month, and the app does the rest.
+Add each loan or balance, along with its repayment amount and interest rate when you know it. The dashboard totals what you owe and what you pay each month.
 
 ## How it works
 
-1. Add each debt. Name it, enter the remaining balance, the interest if you know it, and the monthly payment.
-2. See the totals: the total owed across all debts and the total going out each month.
-3. Watch progress. Each payment reduces the balance, and you see which debts are almost done.
-4. Try "what if": add an extra GHS 100 this month and see how much interest you skip and how much sooner you finish.
+1. Add each debt's name, remaining balance, interest rate if known, and monthly payment.
+2. Review your combined balance and monthly repayments.
+3. Update balances after you pay to see your progress.
+4. Compare how an extra payment may change the estimated payoff date and interest.
 
 ## Debt-to-income in plain language
 
-If half your salary goes to loans, saving and emergencies get hard. CediWise compares your debt payments to your income and flags when the ratio is high. It is a simple health check.
+Debt-to-income compares your monthly debt payments with your income. Use the ratio as one part of your budget review. It does not determine whether a loan is affordable on its own.
 
 ## Common in Ghana
 
-Salary advances from work, mobile money loans, susu or informal borrowing, and credit from shops. Writing them in one place is how you decide what to clear first and when to stop borrowing.
+Record salary advances, MoMo loans, susu obligations, and shop credit alongside bank loans. Seeing the balances together can help you compare repayment priorities.
 
 ## Works well with
 

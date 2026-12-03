@@ -1,27 +1,27 @@
-# See where the cedis went
+# Review spending by category
 
-Charts from your real transactions. Handy when you are broke by the 20th and cannot tell why.
+Review expenses you have logged by category and time period.
 
 ## What you get
 
-- **Bar, line, and donut charts:** Same data, different views.
-- **Pick your time range:** Last week, month, six months, or year.
-- **By category:** Food, transport, bills, subscriptions. See which slice grew.
-- **Average spend:** Your typical week or month, with a line when you are above or below normal.
-- **From real entries:** Charts use the expenses you logged in CediWise. No bank sync is needed to start.
-- **Ghana categories:** Food, trotro, MoMo, church, family.
+- **Choose a chart:** Use bar, line, or donut charts to view logged expenses.
+- **Pick a time range:** Compare a week, month, six months, or year.
+- **Review categories:** Compare spending on food, transport, bills, and subscriptions.
+- **Average spend:** Review weekly or monthly averages against your usual amount.
+- **Use your entries:** Charts use expenses you enter in CediWise. You can start without connecting a bank account.
+- **Ghanaian categories:** Use categories such as food, trotro, MoMo, church, and family support.
 
 ## What this is
 
-Spending insights turn your expense list into pictures. Instead of scrolling through dozens of MoMo and cash entries, you see how much went to food, transport, data, rent, and the rest. It is part of the budgeting tool: https://www.cediwise.app/budgeting-tool
+Charts group your logged MoMo and cash expenses by category, such as food, transport, data, and rent. Spending Insights is part of the budgeting tool: https://www.cediwise.app/budgeting-tool
 
 ## How it works
 
-Every time you log spending in CediWise, it feeds the charts. Open insights, choose a time range, and switch chart types. Bar charts compare periods, line charts show trends, and donut charts show each category's share.
+Log expenses in CediWise, open Spending Insights, and choose a time range. Bar charts help compare periods, line charts show changes over time, and donut charts show each category's share of the total.
 
 ## Example
 
-You earn GHS 4,500 net and have GHS 200 left by the 18th. The donut chart shows transport at 28% and food at 35%. That is a specific answer, so you can trim trotro or eating out next month instead of guessing.
+For example, a monthly chart might show food at 35% and transport at 28% of logged spending. Use the breakdown to decide whether to change a category limit next month.
 
 ## Works well with
 

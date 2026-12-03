@@ -1,15 +1,15 @@
 # About CediWise
 
-A finance app for Ghana. Check your pay, plan spending, keep SME records tidy.
+CediWise is a finance app for Ghana. Check your estimated pay, plan spending, and record small-business sales and expenses.
 
 Joshua Ansah built CediWise after seeing friends struggle with payslips they didn't understand, budgets that broke by mid-month, and side businesses with no proper records.
 
-The idea was one app: run your salary through GRA tables, see what's left to spend, track MoMo and cash, and keep VAT straight if you sell something on the side. No imported categories. No spreadsheet gymnastics.
+CediWise brings those tasks into one app. Check a salary estimate against GRA tables, track cash and MoMo spending, and keep sales and expenses for a small business.
 
-We ship slowly and test with real users. If something's wrong with a PAYE calc or a VAT rule, we fix it. Money in Ghana is serious enough to get right.
+The product is built in Ghana for local salary and small-business needs. Tax estimates are guides, so confirm important questions with GRA or a tax professional.
 
 ## Meet the creator
 
-Joshua is a software engineer based in Ghana. CediWise is the product he wished existed when he started earning a salary.
+Joshua is a software engineer based in Ghana. He started CediWise to make it easier to check a payslip and plan around the amount that reaches your account.
 
 Portfolio: https://joshua-ansah.vercel.app

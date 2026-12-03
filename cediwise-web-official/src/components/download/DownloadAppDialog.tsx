@@ -1,6 +1,6 @@
 'use client'
 
-import { AndroidIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
+import { GooglePlayIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
 import {
   Dialog,
   DialogContent,
@@ -48,7 +48,7 @@ export function DownloadAppDialog({ open, onOpenChange }: DownloadAppDialogProps
               'inline-flex min-h-12 w-full cursor-pointer items-center justify-center gap-3 rounded-2xl border border-white/20 bg-white/10 px-4 py-3 text-base font-semibold text-white backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-white/[0.14] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40',
             )}
           >
-            <AndroidIcon className="size-6 shrink-0" aria-hidden />
+            <GooglePlayIcon className="size-6 shrink-0" aria-hidden />
             Google Play
           </a>
           <a

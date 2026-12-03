@@ -7,7 +7,7 @@ import {
   type MotionProps,
 } from 'framer-motion'
 import { ReactNode, useEffect, useState, type CSSProperties } from 'react'
-import { AndroidIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
+import { GooglePlayIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
 import { GlassCard, floatingCardEnterTransition, floatingCardExitTransition } from '@/components/ui/glass-card'
 import { HeroRotatingTitle } from '@/components/landing/HeroRotatingTitle'
 import {
@@ -76,7 +76,7 @@ const HERO_FLOATING_CARDS: HeroFloatingCardConfig[] = [
     label: 'Total Income',
     value: 'GHS 8,540.00',
     insight:
-      'Net salary plus side income from your Vitals setup - the number your budget actually starts from.',
+      'Salary after tax, plus any side income. Your budget starts from this figure.',
     iconBgColor: 'bg-emerald-500/20',
     iconColor: 'text-emerald-500',
     icon: (
@@ -94,7 +94,7 @@ const HERO_FLOATING_CARDS: HeroFloatingCardConfig[] = [
     label: 'Monthly Savings',
     value: '+GHS 2,450.00',
     insight:
-      "Tracked in your Savings Vault. At this pace you're on track for a 3-month emergency fund.",
+      'Money moved into your Savings Vault this month.',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="size-4 lg:size-5">
         <path d="M12 2v20m10-10H2" />
@@ -110,7 +110,7 @@ const HERO_FLOATING_CARDS: HeroFloatingCardConfig[] = [
     label: 'Tax & Social Security (SSNIT)',
     value: '-GHS 1,240.00',
     insight:
-      "2026 GRA bands applied. Cross-check HR's figure against the same tables in our free salary calculator.",
+      'PAYE and SSNIT at 2026 GRA rates. Compare with your payslip in the free calculator.',
     iconBgColor: 'bg-rose-500/20',
     iconColor: 'text-rose-500',
     icon: (
@@ -128,7 +128,7 @@ const HERO_FLOATING_CARDS: HeroFloatingCardConfig[] = [
     label: 'Small Business (SME) Expenses',
     value: 'GHS 3,120.00',
     insight:
-      'Pulled from your Business ledger with VAT-ready totals as turnover nears the GHS 750K threshold.',
+      'Sample ledger entry. Turnover is nearing the GHS 750,000 goods VAT threshold.',
     iconBgColor: 'bg-orange-500/20',
     iconColor: 'text-orange-500',
     icon: (
@@ -144,7 +144,7 @@ const HERO_FLOATING_CARDS: HeroFloatingCardConfig[] = [
     label: 'Budget Goal',
     value: '92.4% Met',
     insight:
-      "Your Needs/Wants/Savings split from Vitals. 92.4% means you're still GHS 180 under your safe-to-spend limit.",
+      'Spending against your Needs, Wants and Savings split. GHS 180 is left under your safe-to-spend limit.',
     iconBgColor: 'bg-sky-500/20',
     iconColor: 'text-sky-500',
     icon: (
@@ -331,22 +331,15 @@ export function Hero() {
         {/* Left Side: Content (Dark) */}
         <div className="flex flex-1 flex-col justify-center px-6 py-16 pt-40 lg:px-12 lg:py-0">
           <div className="max-w-xl">
-            <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-1.5 text-sm font-medium text-primary">
-              <span className="relative flex h-2 w-2">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary opacity-75"></span>
-                <span className="relative inline-flex h-2 w-2 rounded-full bg-primary"></span>
-              </span>
-              Built for Ghana
-            </div>
             <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">
               <HeroRotatingTitle />
             </h1>
             <p className="mt-8 text-lg leading-relaxed text-zinc-400">
-              Run your salary through GRA&apos;s 2026 PAYE and SSNIT tables. Check if HR got the
-              deductions right. See what you can actually spend this month.
+              Check your take-home pay against Ghana&apos;s 2026 PAYE and SSNIT rules. Then use that
+              figure to plan this month&apos;s spending.
             </p>
             <p className="mt-4 text-sm text-zinc-500">
-              Free on the web · 200+ users · Side hustle? VAT tracking included
+              The web calculator is free. Figures in the app screens are samples.
             </p>
             <div className="mt-10 flex flex-col gap-4 sm:flex-row">
               <a
@@ -357,7 +350,7 @@ export function Hero() {
                   'inline-flex cursor-pointer items-center justify-center gap-2 h-14 rounded-full border border-white/20 bg-white/10 px-8 text-base font-semibold text-white backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-white/[0.14] focus:outline-none focus:ring-2 focus:ring-white/40 motion-safe:hover:scale-[1.02] motion-reduce:hover:scale-100',
                 )}
               >
-                <AndroidIcon className="size-5 shrink-0" />
+                <GooglePlayIcon className="size-5 shrink-0" />
                 Get it on Android
               </a>
               <a

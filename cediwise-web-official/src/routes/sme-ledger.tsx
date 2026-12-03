@@ -12,11 +12,11 @@ export const Route = createFileRoute('/sme-ledger')({
     createPageHead({
       path: '/sme-ledger',
       extraLinks: markdownAlternateLinks('/sme-ledger'),
-      title: 'Run your business smarter',
+      title: 'Small business ledger and VAT tracker for Ghana',
       description:
-        'Sales, expenses, VAT, and cash flow in one ledger for Ghana SMEs. Threshold alerts at GHS 750K turnover. CSV export for your accountant.',
+        'Record business sales and expenses, review VAT estimates, track turnover against the GHS 750,000 goods threshold, and export entries as CSV.',
       schemas: [
-        getAppSchema(),
+        getAppSchema({ freeOffer: false }),
         getFAQSchema([
           {
             question: 'What is the VAT threshold for small businesses in Ghana?',
@@ -26,7 +26,7 @@ export const Route = createFileRoute('/sme-ledger')({
           {
             question: 'How does CediWise calculate VAT?',
             answer:
-              'You log sales and expenses. The app applies 20% VAT rules (including NHIL, GETFund, and COVID-19 levies where relevant) for inclusive or exclusive amounts so you do not have to do it on a calculator each time.',
+              'You log sales and expenses. For entries you mark as taxable, the app estimates VAT at 20%, which is VAT 15% plus NHIL 2.5% and GETFund 2.5%, so you do not have to work it out on a calculator each time.',
           },
         ]),
       ],
@@ -35,43 +35,43 @@ export const Route = createFileRoute('/sme-ledger')({
 
 const highlights = [
   {
-    title: 'Sales and expenses',
+    title: 'Record sales and expenses',
     description:
-      'Record money in and money out. Tag by category so reports make sense later.',
+      'Add income and costs, then group entries by category for your reports.',
   },
   {
-    title: 'VAT handled for you',
+    title: 'Review VAT estimates',
     description:
-      '20% VAT calculated on eligible amounts. Less manual math, fewer mistakes.',
+      'See VAT estimates for eligible amounts recorded in the ledger.',
   },
   {
     title: 'GHS 750K alert',
     description:
-      'Running turnover total with a heads-up before you cross VAT registration territory.',
+      'Track recorded turnover against the GHS 750,000 goods registration threshold.',
   },
   {
     title: 'Monthly profit snapshot',
     description:
-      'Revenue minus expenses for the month. See if the business actually made money.',
+      'Revenue minus expenses for the month.',
   },
   {
     title: 'CSV for your accountant',
     description:
-      'Export records instead of handing over a worn notebook.',
+      'Export a CSV file to share your records with an accountant.',
   },
   {
-    title: 'Side hustle friendly',
+    title: 'For small businesses',
     description:
-      'For traders, freelancers, and small shops. No accounting degree required.',
+      'Record sales and expenses for a shop, freelance business, or side business.',
   },
 ]
 
 function SMELedgerPage() {
   return (
     <FeatureInsightLayout
-      title="Run your business smarter."
+      title="Keep business records in one ledger."
       tagline="SME Ledger"
-      description="Stay on top of expenses and cash flow. Sales, costs, VAT, and records in one place."
+      description="Record sales and expenses, review cash flow and VAT estimates, and export your ledger."
       icon={Invoice02Icon}
       iconBgColor="bg-blue-500/30"
       image="/assets/ios/img-4.webp"
@@ -79,8 +79,8 @@ function SMELedgerPage() {
     >
       <div className="grid gap-6 md:grid-cols-2 mt-8">
         <GlassCard
-          label="VAT rate (Act 1151)"
-          value="20% automatic"
+          label="VAT + NHIL + GETFund (Act 1151)"
+          value="20% combined"
           icon={<HugeIcon icon={PercentIcon} size={20} />}
           iconBgColor="bg-blue-500/20"
           iconColor="text-blue-400"
@@ -95,44 +95,41 @@ function SMELedgerPage() {
       </div>
 
       <div className="mt-12 space-y-6">
-        <h2>What this is</h2>
+        <h2>What the ledger records</h2>
         <p>
-          A simple business notebook inside your phone. You record sales (money coming in) and
-          expenses (money going out). CediWise adds up totals, applies VAT where needed, and shows
-          whether the month was profitable. Built for market women, online sellers, freelancers, and
-          anyone running a side business alongside a salary.
+          Record sales and expenses, then review totals and estimated profit for the month. The
+          ledger is designed for shops, online sellers, freelancers, and other small businesses.
         </p>
 
-        <h2>How it works (step by step)</h2>
+        <h2>Use the ledger</h2>
         <p>
-          <strong>1. Log a sale.</strong> Amount, date, what you sold. Mark if VAT applies.
+          <strong>Record a sale.</strong> Enter the amount, date, and item. Mark whether VAT applies.
         </p>
         <p>
-          <strong>2. Log an expense.</strong> Stock, delivery, airtime, packaging, transport. Same
-          idea.
+          <strong>Record an expense.</strong> Add costs such as stock, delivery, airtime, packaging,
+          or transport.
         </p>
         <p>
-          <strong>3. Check your dashboard.</strong> Total sales, total costs, estimated profit. VAT
-          collected or owed where relevant.
+          <strong>Review monthly totals.</strong> Check sales, expenses, estimated profit, and VAT
+          totals where they apply.
         </p>
         <p>
-          <strong>4. Watch turnover.</strong> If you sell goods and approach GHS 750,000 in annual
-          turnover, the app warns you. Service businesses often need VAT registration earlier; the
-          ledger still keeps your records straight.
+          <strong>Track turnover.</strong> For goods businesses, compare recorded turnover with the
+          GHS 750,000 annual registration threshold. Registration rules can differ for service
+          businesses, so check current GRA guidance for your business.
         </p>
 
         <h2>VAT in plain language</h2>
         <p>
-          VAT is a tax on sales. Registered businesses charge it, file returns, and pay GRA. Getting
-          the maths wrong or missing registration can mean penalties. The ledger does the 20%
-          calculation on each entry so your notebook matches what an auditor would expect.
+          VAT is a tax on taxable sales. Registered businesses charge it and file returns with GRA.
+          The ledger estimates VAT for entries marked as taxable. Confirm your filing and
+          registration obligations with GRA or a tax professional.
         </p>
 
         <h2>Why records matter</h2>
         <p>
-          GRA can ask for proof of income and expenses. A fine for late filing or poor records costs
-          more than years of app subscription. Digital records also help when you apply for a loan or
-          need to show a partner how the business is doing.
+          Keeping dated sales and expense records makes it easier to review business performance and
+          prepare information for an accountant or lender.
         </p>
 
         <h2>Works well with</h2>

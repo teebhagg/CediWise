@@ -1,6 +1,6 @@
 # Get in touch
 
-Wrong PAYE calc? Feature idea? Pick the channel below. We read everything; replies usually within a few days.
+Contact CediWise about a salary estimate, account question, feature idea, or technical problem. The form opens an email draft with your message and contact details.
 
 ## Email
 

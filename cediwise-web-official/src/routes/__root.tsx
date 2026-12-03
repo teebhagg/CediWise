@@ -3,7 +3,8 @@ import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 import appCss from '../styles.css?url'
 import { WebMcpRegistrar } from '@/components/agent/WebMcpRegistrar'
 import { Header } from '@/components/layout/Header'
-import { SalaryCalculatorBanner } from '@/components/layout/SalaryCalculatorBanner'
+import { BrandIntroAnimation } from '@/components/layout/BrandIntroAnimation'
+import { PricingAnnouncementBanner } from '@/components/layout/PricingAnnouncementBanner'
 import { OG_IMAGE, SITE_URL, getOrganizationSchema } from '@/lib/seo'
 
 export const Route = createRootRoute({
@@ -17,29 +18,24 @@ export const Route = createRootRoute({
         content: 'width=device-width, initial-scale=1, viewport-fit=cover',
       },
       {
-        title: 'CediWise — Finance App for Ghana',
+        title: 'CediWise | Finance app and salary calculator for Ghana',
       },
       {
         name: 'description',
         content:
-          'Check PAYE and SSNIT, budget in cedis, track SME VAT. Free web salary calculator. App on Android and iOS.',
-      },
-      {
-        name: 'keywords',
-        content:
-          'CediWise, Ghana financial operating system, Ghana salary calculator, PAYE calculator Ghana, SSNIT, net salary Ghana, SME ledger, budgeting Ghana, debt tracker, financial literacy Ghana, PAYE verification, GRA tax calculator 2026',
+          'Estimate your Ghana take-home pay with a free PAYE and SSNIT calculator. The CediWise app adds budgeting, debt tracking, and small-business records.',
       },
       { property: 'og:url', content: SITE_URL },
       { property: 'og:site_name', content: 'CediWise' },
       { property: 'og:locale', content: 'en_GH' },
       {
         property: 'og:title',
-        content: 'CediWise — Finance App for Ghana',
+        content: 'CediWise | Finance app and salary calculator for Ghana',
       },
       {
         property: 'og:description',
         content:
-          'Check PAYE and SSNIT, budget in cedis, track SME VAT. Free salary calculator on the web.',
+          'Estimate your Ghana take-home pay with a free PAYE and SSNIT calculator. Use the app to plan a budget, track debt, and keep business records.',
       },
       { property: 'og:image', content: OG_IMAGE },
       {
@@ -52,18 +48,17 @@ export const Route = createRootRoute({
       },
       {
         name: 'twitter:title',
-        content: 'CediWise — Finance App for Ghana',
+        content: 'CediWise | Finance app and salary calculator for Ghana',
       },
       {
         name: 'twitter:description',
         content:
-          'PAYE checks, budgeting, SME ledger. Built for Ghana.',
+          'Free Ghana salary calculator for PAYE and SSNIT, plus budgeting and small-business tools in the app.',
       },
       { name: 'twitter:image', content: OG_IMAGE },
       {
         name: 'author',
-        content:
-          'Joshua Ansah, khalijonez777@gmail.com, mr.joshua.ansah@gmail.com',
+        content: 'Joshua Ansah',
       },
       {
         name: 'publisher',
@@ -111,10 +106,19 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         />
       </head>
       <body>
+        <a
+          href="#main-content"
+          className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-md focus:bg-white focus:px-4 focus:py-3 focus:font-semibold focus:text-zinc-950 focus:shadow-lg"
+        >
+          Skip to main content
+        </a>
         <WebMcpRegistrar />
-        <SalaryCalculatorBanner />
+        <PricingAnnouncementBanner />
         <Header />
-        {children}
+        <BrandIntroAnimation />
+        <div id="main-content" tabIndex={-1} className="scroll-mt-8 outline-none">
+          {children}
+        </div>
         <Scripts />
         <script src="//code.tidio.co/m4zgi8lwubbj3tbwxk6ketesara9be0m.js" async></script>
       </body>

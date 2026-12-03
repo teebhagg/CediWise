@@ -5,6 +5,8 @@ import { Footer } from '@/components/layout/Footer'
 import { PricingPass } from '@/components/landing/PricingPass'
 import { createPageHead } from '@/lib/seo'
 import { cn } from '@/lib/utils'
+import { usePlanPrices } from '@/hooks/usePlanPrices'
+import { formatPlanPrice, quarterlySavingPercent } from '@/lib/planCatalog'
 import {
   ArrowRight01Icon,
   Cancel01Icon,
@@ -20,9 +22,9 @@ export const Route = createFileRoute('/pricing')({
   head: () =>
     createPageHead({
       path: '/pricing',
-      title: 'Pricing',
+      title: 'App pricing and plans',
       description:
-        'Free salary calculator. Smart Budget from GH¢ 15/mo. SME Ledger from GH¢ 25/mo. 30-day free trial on paid plans.',
+        'Compare Smart Budget and SME Ledger plans. Eligible new subscribers get a 30-day trial through 19 December 2026, then 15 days from 20 December.',
       extraLinks: [{ rel: 'alternate', type: 'text/markdown', href: '/pricing.md' }],
     }),
 })
@@ -49,7 +51,7 @@ const comparisonFeatures = [
     category: 'Business',
     features: [
       { name: 'Sales & expenses ledger', free: false, budget: false, sme: true },
-      { name: 'Auto 20% VAT + GH¢ 750K alert', free: false, budget: false, sme: true },
+      { name: '20% VAT estimates + GH¢ 750K alert', free: false, budget: false, sme: true },
       { name: 'CSV export for accountant', free: false, budget: false, sme: true },
       { name: 'Monthly profit summary', free: false, budget: false, sme: true },
     ]
@@ -59,6 +61,15 @@ const comparisonFeatures = [
 function PricingPage() {
   const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly'>('monthly')
   const [downloadPickerOpen, setDownloadPickerOpen] = useState(false)
+  const prices = usePlanPrices()
+  const budgetSaving = quarterlySavingPercent(
+    prices.budget.monthlyPesewas,
+    prices.budget.quarterlyPesewas,
+  )
+  const smeSaving = quarterlySavingPercent(
+    prices.sme.monthlyPesewas,
+    prices.sme.quarterlyPesewas,
+  )
 
   return (
     <div data-pricing-page className="min-h-screen bg-zinc-950 text-zinc-50">
@@ -75,9 +86,9 @@ function PricingPage() {
                 Simple pricing
               </h1>
               <p className="max-w-[520px] text-base leading-relaxed text-zinc-400">
-                Salary calculator stays free forever.
+                Use the salary calculator free on the web.
                 <br />
-                Smart Budget and SME Ledger include a <span className="font-semibold text-emerald-400">30-day free trial</span>.
+                Smart Budget and SME Ledger include a <span className="font-semibold text-emerald-400">30-day free trial</span> for eligible new subscribers. The trial changes to 15 days on 20 December 2026.
               </p>
             </div>
 
@@ -154,11 +165,10 @@ function PricingPage() {
               <div className="mt-10 flex flex-1 flex-col">
                 <div className="flex flex-wrap items-center gap-3">
                   <h2 className="text-[22px] font-medium tracking-[-0.035em]">Smart Budget</h2>
-                  <span className="rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2.5 py-1 text-[9px] font-semibold tracking-[0.11em] text-emerald-300">MOST POPULAR</span>
                 </div>
                 <div className="mt-5 flex items-baseline gap-1">
                   <span className="text-5xl font-medium leading-none tracking-[-0.065em]">
-                    {billingCycle === 'monthly' ? 'GH¢ 15' : 'GH¢ 39'}
+                    {formatPlanPrice(billingCycle === 'monthly' ? prices.budget.monthlyPesewas : prices.budget.quarterlyPesewas)}
                   </span>
                   <span className="text-sm font-medium text-zinc-400">
                     {billingCycle === 'monthly' ? '/month' : '/quarter'}
@@ -166,13 +176,13 @@ function PricingPage() {
                 </div>
                 <div className="mt-2 min-h-[20px] text-sm text-zinc-400">
                   {billingCycle === 'monthly' ? (
-                    <>or <span className="font-medium text-emerald-800">GH¢ 39/quarter</span> (save 13%)</>
+                    <>or <span className="font-medium text-emerald-800">{formatPlanPrice(prices.budget.quarterlyPesewas)}/quarter</span> (save {budgetSaving}%)</>
                   ) : (
                     <>Billed every 3 months</>
                   )}
                 </div>
                 <p className="mt-3 text-sm text-zinc-300">Budget, debt, charts, offline</p>
-                <p className="mt-1 text-xs text-emerald-200/75">One caught payslip error can cover a year.</p>
+                <p className="mt-1 text-xs text-emerald-200/75">Includes budgeting, debt tracking, recurring bills, and spending charts.</p>
 
                 <ul className="mt-8 space-y-4 text-sm text-zinc-300">
                   <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> Everything in Free</li>
@@ -189,7 +199,7 @@ function PricingPage() {
                 onClick={() => setDownloadPickerOpen(true)}
                 className="mt-auto inline-flex w-full items-center justify-between rounded-full bg-emerald-600 px-5 py-4 font-semibold text-white transition-colors hover:bg-emerald-500"
               >
-                Start 30-day trial
+                Try Smart Budget free
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-5" />
               </button>
             </motion.div>
@@ -206,7 +216,7 @@ function PricingPage() {
                 <h2 className="text-[22px] font-medium tracking-[-0.035em]">SME Ledger</h2>
                 <div className="mt-5 flex items-baseline gap-1">
                   <span className="text-5xl font-medium leading-none tracking-[-0.065em]">
-                    {billingCycle === 'monthly' ? 'GH¢ 25' : 'GH¢ 65'}
+                    {formatPlanPrice(billingCycle === 'monthly' ? prices.sme.monthlyPesewas : prices.sme.quarterlyPesewas)}
                   </span>
                   <span className="text-sm font-medium text-zinc-400">
                     {billingCycle === 'monthly' ? '/month' : '/quarter'}
@@ -214,21 +224,21 @@ function PricingPage() {
                 </div>
                 <div className="mt-2 min-h-[20px] text-sm text-zinc-400">
                   {billingCycle === 'monthly' ? (
-                    <>or <span className="font-medium text-emerald-800">GH¢ 65/quarter</span> (save 13%)</>
+                    <>or <span className="font-medium text-emerald-800">{formatPlanPrice(prices.sme.quarterlyPesewas)}/quarter</span> (save {smeSaving}%)</>
                   ) : (
                     <>Billed every 3 months</>
                   )}
                 </div>
                 <p className="mt-3 text-sm text-zinc-300">Business ledger + everything above</p>
-                <p className="mt-1 text-xs text-emerald-200/75">One GRA penalty costs more than years of this.</p>
+                <p className="mt-1 text-xs text-emerald-200/75">Record sales and expenses, review VAT estimates, and export your records.</p>
 
                 <ul className="mt-8 space-y-4 text-sm text-zinc-300">
                   <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> Everything in Budget tier</li>
                   <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> Sales &amp; expenses ledger</li>
-                  <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> Auto 20% VAT + GH¢ 750k alert</li>
+                  <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> VAT estimates and GHS 750,000 turnover alert</li>
                   <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> CSV export for accountant</li>
                   <li className="flex items-center gap-3"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-emerald-400" /> Monthly P&amp;L summary</li>
-                  <li className="flex items-center gap-3 text-zinc-500"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-zinc-600" /> Invoices &amp; GRA Export <span className="ml-auto rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-zinc-400">Coming Q2</span></li>
+                  <li className="flex items-center gap-3 text-zinc-500"><HugeiconsIcon icon={Tick02Icon} className="size-5 shrink-0 text-zinc-600" /> Invoices &amp; GRA export <span className="ml-auto rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] text-zinc-400">Planned</span></li>
                 </ul>
               </div>
               <button
@@ -238,16 +248,16 @@ function PricingPage() {
                 onClick={() => setDownloadPickerOpen(true)}
                 className="mt-auto inline-flex w-full items-center justify-between rounded-full bg-emerald-600 px-5 py-4 font-semibold text-white transition-colors hover:bg-emerald-500"
               >
-                Start 30-day trial
+                Try SME Ledger free
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-5" />
               </button>
             </motion.div>
           </div>
 
           <div className="mx-auto mt-5 flex max-w-[1120px] flex-col gap-2 text-sm leading-relaxed text-zinc-400 md:flex-row md:justify-between">
-            <p>Cancel anytime · Prices in GH¢ only</p>
+            <p>Cancel anytime · Prices are shown in GH¢</p>
             <p>
-              <span className="font-semibold text-emerald-400">Worth it?</span> Smart Budget is GH¢ 180/year. Catching one wrong PAYE deduction often saves more than that.
+              Quarterly billing costs less than three monthly payments. The exact amount is shown above.
             </p>
           </div>
 
@@ -329,7 +339,7 @@ function PricingPage() {
             </div>
             <div className="relative flex justify-center">
               <span className="max-w-xl bg-zinc-950 px-4 text-center text-sm text-zinc-400">
-                <strong className="text-emerald-400">30-day free trial</strong> on Smart Budget and SME Ledger.
+                Smart Budget and SME Ledger include a <strong className="text-emerald-400">30-day free trial</strong> for eligible new subscribers through 19 December 2026. From 20 December 2026, eligible new subscribers will receive a 15-day trial.
                 <br />
                 After that, pay only if you want to keep premium tools. Cancel anytime.
               </span>

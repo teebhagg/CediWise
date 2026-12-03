@@ -5,6 +5,8 @@ import { Link } from '@tanstack/react-router'
 import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
 import { HugeiconsIcon } from '@hugeicons/react'
 import { CEDIWISE_ANDROID_PLAY_STORE_URL } from '@/lib/storeLinks'
+import { usePlanPrices } from '@/hooks/usePlanPrices'
+import { formatPlanPrice } from '@/lib/planCatalog'
 import { PricingPass } from './PricingPass'
 
 const cardClassName =
@@ -14,6 +16,8 @@ const actionClassName =
   'mt-auto inline-flex w-full items-center justify-between rounded-full bg-emerald-600 px-5 py-3.5 text-sm font-semibold text-white transition-colors duration-200 hover:bg-emerald-500'
 
 export function Pricing() {
+  const prices = usePlanPrices()
+
   return (
     <section className="relative isolate overflow-hidden bg-background py-24 text-zinc-50 lg:py-32">
       <div className="mx-auto max-w-[1120px] px-6 md:px-0">
@@ -28,7 +32,7 @@ export function Pricing() {
             Simple pricing
           </h2>
           <p className="max-w-[430px] text-base leading-relaxed text-zinc-400">
-            Salary calculator stays free. Budgeting and business tools live in the app.
+            Use the salary calculator free on the web. Smart Budget and SME Ledger are paid app plans.
           </p>
         </motion.div>
 
@@ -66,15 +70,12 @@ export function Pricing() {
             <div className="mt-11 flex flex-1 flex-col">
               <div className="flex flex-wrap items-center gap-3">
                 <h3 className="text-[22px] font-medium tracking-[-0.035em]">Smart Budget</h3>
-                <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-[9px] font-semibold tracking-[0.11em] text-emerald-800">
-                  MOST POPULAR
-                </span>
               </div>
               <div className="mt-5 flex items-baseline gap-2">
-                <span className="text-5xl font-medium leading-none tracking-[-0.065em]">GH¢ 15</span>
+                <span className="text-5xl font-medium leading-none tracking-[-0.065em]">{formatPlanPrice(prices.budget.monthlyPesewas)}</span>
                 <span className="text-sm text-zinc-400">/mo</span>
               </div>
-              <p className="mt-3 text-sm text-zinc-300">Budget, debt, recurring bills, insights</p>
+              <p className="mt-3 text-sm text-zinc-300">Budgeting, debt tracking, recurring bills, and spending charts</p>
               <a
                 href={CEDIWISE_ANDROID_PLAY_STORE_URL}
                 target="_blank"
@@ -98,17 +99,17 @@ export function Pricing() {
             <div className="mt-11 flex flex-1 flex-col">
               <h3 className="text-[22px] font-medium tracking-[-0.035em]">SME Ledger</h3>
               <div className="mt-5 flex items-baseline gap-2">
-                <span className="text-5xl font-medium leading-none tracking-[-0.065em]">GH¢ 25</span>
+                <span className="text-5xl font-medium leading-none tracking-[-0.065em]">{formatPlanPrice(prices.sme.monthlyPesewas)}</span>
                 <span className="text-sm text-zinc-400">/mo</span>
               </div>
-              <p className="mt-3 text-sm text-zinc-300">Business sales, expenses, tax prep</p>
+              <p className="mt-3 text-sm text-zinc-300">Sales, expenses, VAT estimates, and business records</p>
               <a
                 href={CEDIWISE_ANDROID_PLAY_STORE_URL}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={actionClassName}
               >
-                Get SME Ledger
+                Start free trial
                 <HugeiconsIcon icon={ArrowRight01Icon} className="size-5" />
               </a>
             </div>
@@ -120,8 +121,18 @@ export function Pricing() {
           whileInView={{ opacity: 1 }}
           viewport={{ once: true }}
           transition={{ duration: 0.6, delay: 0.3 }}
-          className="flex justify-start"
+          className="flex flex-col items-start gap-4"
         >
+          <p className="max-w-xl text-sm leading-6 text-zinc-400">
+            Smart Budget and SME Ledger prices change on 20 December 2026.{' '}
+            <Link
+              to="/announcements"
+              className="font-medium text-white underline decoration-emerald-400/70 underline-offset-2 hover:text-emerald-100"
+            >
+              See the new prices
+            </Link>
+            .
+          </p>
           <Link
             to="/pricing"
             className="inline-flex items-center gap-3 rounded-full border border-emerald-400/25 bg-white/5 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500/15"

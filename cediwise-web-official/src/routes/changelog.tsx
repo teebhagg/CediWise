@@ -32,8 +32,8 @@ export const Route = createFileRoute('/changelog')({
   head: () =>
     createPageHead({
       path: '/changelog',
-      title: 'Changelog',
-      description: 'Release notes and product updates from CediWise.',
+      title: 'App release notes',
+      description: 'Read release notes for CediWise on mobile and web, including new features, fixes, and changes by platform.',
     }),
 })
 

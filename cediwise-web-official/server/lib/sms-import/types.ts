@@ -62,6 +62,11 @@ export type ImportStatus =
   | 'retryable'
   | 'reversed'
 
+export type SmsImportCaptureMethod = 'manual' | 'automatic'
+export type SmsImportQuotaErrorCode =
+  | 'sms_import_total_limit_exceeded'
+  | 'sms_import_automatic_limit_exceeded'
+
 export const structuredCandidateSchema = z.object({
   schemaVersion: z.literal(1),
   clientImportId: z.string().trim().min(8).max(128),
@@ -110,6 +115,7 @@ export const smsImportBodySchema = z
   .object({
     userId: z.string().uuid().optional(),
     webhookApiKey: z.string().min(10).optional(),
+    captureMethod: z.enum(['manual', 'automatic']).default('manual'),
     message: z.string().trim().min(10).max(4000).optional(),
     sender: smsSenderSchema.optional(),
     receivedAt: smsReceivedAtSchema.optional(),
@@ -132,7 +138,7 @@ export type SmsImportResult = {
   parsed?: ParsedSms
   error?: string
   /** Present on unexpected server failures; callers may retry the item. */
-  errorCode?: 'internal_error' | 'no_active_budget_cycle' | 'client_import_conflict'
+  errorCode?: 'internal_error' | 'no_active_budget_cycle' | 'client_import_conflict' | SmsImportQuotaErrorCode
   retryable?: boolean
 }
 

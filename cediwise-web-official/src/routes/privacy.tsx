@@ -3,6 +3,7 @@ import { ContentPageLayout } from '@/components/layout/ContentPageLayout'
 import { Footer } from '@/components/layout/Footer'
 import { createPageHead } from '@/lib/seo'
 import { markdownAlternateLinks } from '@/lib/agent/twins'
+import { getAuthSunsetPhase } from '@/lib/authSunset'
 
 export const Route = createFileRoute('/privacy')({
   component: PrivacyPage,
@@ -10,13 +11,14 @@ export const Route = createFileRoute('/privacy')({
     createPageHead({
       path: '/privacy',
       extraLinks: markdownAlternateLinks('/privacy'),
-      title: 'Privacy Policy',
+      title: 'Privacy policy',
       description:
-        'How CediWise handles your data: salary inputs, budgets, SME records, optional MoMo SMS import, and account info.',
+        'See what information CediWise collects, how it is used, and your choices for account, financial, device, and optional MoMo SMS import data.',
     }),
 })
 
 function PrivacyPage() {
+  const showOtpSunset = getAuthSunsetPhase() !== 'before-announcement'
   return (
     <>
       <ContentPageLayout
@@ -45,8 +47,7 @@ function PrivacyPage() {
           <ul>
             <li>
               <strong>Account & identity data:</strong> email address, phone
-              number (used for OTP), name, Google account identifiers for Google
-              Sign-In.
+              number (used for OTP{showOtpSunset ? ' through 31 January 2027' : ''}), name, and Google or Apple account identifiers when you use or connect those providers.{showOtpSunset ? ' Phone OTP sign-in is scheduled to end on 1 February 2027.' : ''}
             </li>
             <li>
               <strong>Financial & usage data:</strong> salary inputs, budgets,
@@ -138,7 +139,7 @@ function PrivacyPage() {
           <h2>6. How we use your data</h2>
           <ul>
             <li>Provide, operate, and maintain the Services.</li>
-            <li>Authenticate you (OTP via SMS, Google Sign-In).</li>
+            <li>Authenticate you (phone OTP by SMS{showOtpSunset ? ' through 31 January 2027' : ''}, Google Sign-In, or Apple Sign-In on supported iOS devices).{showOtpSunset ? ' Phone OTP sign-in is scheduled to end on 1 February 2027.' : ''}</li>
             <li>Improve and personalize the Services (analytics).</li>
             <li>Communicate about account, support, updates, or legal notices.</li>
             <li>Detect and prevent fraud and misuse.</li>
@@ -152,7 +153,7 @@ function PrivacyPage() {
           <p>
             We use trusted providers: <strong>Supabase</strong> (database/auth),{' '}
             <strong>Firebase</strong> (analytics), <strong>Google</strong>{' '}
-            (Sign-In), <strong>Arkesel</strong> (SMS OTP),{' '}
+            (Sign-In), <strong>Arkesel</strong> (SMS OTP{showOtpSunset ? ' through 31 January 2027' : ''}),{' '}
             <strong>Resend</strong> (email delivery, including report and
             newsletter emails), <strong>Vercel/GitHub</strong> (hosting). We only share the minimum
             data required. Refer to each provider&apos;s privacy policies for

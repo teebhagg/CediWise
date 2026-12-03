@@ -19,12 +19,12 @@ export const GHANA_TAX_FALLBACK_2026: TaxConfig = {
   ssnit_monthly_cap: 69000,
   nhis_rate: 0.025,
   paye_brackets: [
-    { band_width: 490, rate: 0 },
-    { band_width: 110, rate: 0.05 },
-    { band_width: 130, rate: 0.1 },
-    { band_width: 3166.67, rate: 0.175 },
+    { band_width: 588, rate: 0 },
+    { band_width: 80, rate: 0.05 },
+    { band_width: 100, rate: 0.1 },
+    { band_width: 2900, rate: 0.175 },
     { band_width: 16000, rate: 0.25 },
-    { band_width: 30520, rate: 0.3 },
+    { band_width: 30332, rate: 0.3 },
     { band_width: null, rate: 0.35 },
   ],
 }

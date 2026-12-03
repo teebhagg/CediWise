@@ -1,23 +1,17 @@
-import {
-  defineEventHandler,
-  readBody,
-  setResponseHeaders,
-  setResponseStatus,
-  type H3Event,
-} from 'nitro/h3'
+import { defineEventHandler, readBody, setResponseHeaders, setResponseStatus } from 'nitro/h3'
 import { authenticateSmsImportRequest, readAccessTokenFromEvent } from '../../lib/sms-import/auth'
+import { safeFailure } from '../../lib/safeFailure'
 import { createAdminClient } from '../../lib/supabase/admin'
 import {
-  importOneSmsMessage,
-  importStructuredCandidate,
   ClientImportConflictError,
   NoActiveBudgetCycleError,
+  SmsImportQuotaExceededError,
+  importOneSmsMessage,
+  importStructuredCandidate,
 } from '../../lib/sms-import/insert'
-import {
-  smsImportBodySchema,
-  type SmsImportBatchResult,
-  type SmsImportResult,
-} from '../../lib/sms-import/types'
+import { smsImportBodySchema } from '../../lib/sms-import/types'
+import type { H3Event } from 'nitro/h3'
+import type { SmsImportBatchResult, SmsImportResult } from '../../lib/sms-import/types'
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -33,6 +27,15 @@ function retryableBatchFailure(): SmsImportResult {
     error: 'internal_error',
     errorCode: 'internal_error',
     retryable: true,
+  }
+}
+
+function quotaExceededResult(error: SmsImportQuotaExceededError): SmsImportResult {
+  return {
+    ok: true,
+    status: 'failed',
+    error: error.userMessage,
+    errorCode: error.errorCode,
   }
 }
 
@@ -102,13 +105,17 @@ export default defineEventHandler(async (event) => {
       : [])
   const structuredItems = body.candidates ?? (body.candidate ? [body.candidate] : [])
 
-  const results: SmsImportResult[] = []
+  const results: Array<SmsImportResult> = []
   const isBatchRequest = rawItems.length + structuredItems.length > 1
 
   for (const candidate of structuredItems) {
     try {
-      results.push(await importStructuredCandidate(admin, auth.userId, candidate))
+      results.push(await importStructuredCandidate(admin, auth.userId, candidate, body.captureMethod))
     } catch (err) {
+      if (err instanceof SmsImportQuotaExceededError) {
+        results.push(quotaExceededResult(err))
+        continue
+      }
       if (err instanceof NoActiveBudgetCycleError && !isBatchRequest) {
         return jsonResponse(event, 422, { ok: false, error: 'no_active_budget_cycle', message: 'Set up the budget cycle covering this transaction date before importing it.' })
       }
@@ -133,7 +140,7 @@ export default defineEventHandler(async (event) => {
         })
         continue
       }
-      console.error('[sms-import:structured]', err)
+      console.error('[sms-import:structured] failed', safeFailure(err))
       if (!isBatchRequest) {
         return jsonResponse(event, 503, {
           ok: false,
@@ -148,9 +155,16 @@ export default defineEventHandler(async (event) => {
 
   for (const item of rawItems) {
     try {
-      const result = await importOneSmsMessage(admin, auth.userId, item)
+      const result = await importOneSmsMessage(admin, auth.userId, {
+        ...item,
+        captureMethod: body.captureMethod,
+      })
       results.push(result)
     } catch (err) {
+      if (err instanceof SmsImportQuotaExceededError) {
+        results.push(quotaExceededResult(err))
+        continue
+      }
       if (isBatchRequest) {
         if (err instanceof NoActiveBudgetCycleError) {
           results.push({
@@ -163,7 +177,7 @@ export default defineEventHandler(async (event) => {
           continue
         }
 
-        console.error('[sms-import]', err)
+        console.error('[sms-import:batch] failed', safeFailure(err))
         results.push(retryableBatchFailure())
         continue
       }
@@ -177,7 +191,7 @@ export default defineEventHandler(async (event) => {
         })
       }
 
-      console.error('[sms-import]', err)
+      console.error('[sms-import] failed', safeFailure(err))
       return jsonResponse(event, 500, { ok: false, error: 'internal_error' })
     }
   }

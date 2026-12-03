@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { ClientImportConflictError, importStructuredCandidate } from './insert'
+import { ClientImportConflictError, importOneSmsMessage, importStructuredCandidate } from './insert'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { StructuredCandidate } from './types'
 
@@ -86,5 +86,72 @@ describe('importStructuredCandidate', () => {
     process.env.SMS_IMPORT_HMAC_SECRET = 'x'.repeat(32)
 
     await expect(importStructuredCandidate(admin, 'user-1', candidate)).rejects.toBeInstanceOf(ClientImportConflictError)
+  })
+})
+
+describe('importOneSmsMessage privacy', () => {
+  it('imports a parsed message without persisting its body to either table', async () => {
+    const message = 'Payment made for GHS 5.00 to QA SHOP. Transaction ID: 1234567890. RAW-BODY-PRIVATE-MARKER-9382'
+    const importLogRows: Array<Record<string, unknown>> = []
+    const transactionRows: Array<Record<string, unknown>> = []
+    const from = vi.fn((table: string) => {
+      let operation: 'select' | 'insert' | 'update' = 'select'
+      const builder: Record<string, any> = {}
+      for (const method of ['select', 'eq', 'lte', 'gte', 'order', 'limit', 'is']) {
+        builder[method] = vi.fn(() => builder)
+      }
+      builder.insert = vi.fn((row: Record<string, unknown>) => {
+        operation = 'insert'
+        if (table === 'sms_import_logs') importLogRows.push(row)
+        if (table === 'budget_transactions') transactionRows.push(row)
+        return builder
+      })
+      builder.update = vi.fn(() => {
+        operation = 'update'
+        return builder
+      })
+      builder.single = vi.fn(async () => ({
+        data: table === 'sms_import_logs'
+          ? {
+              id: 'log-1',
+              budget_transaction_id: null,
+              parse_status: 'processing',
+              parse_error: null,
+              created_at: '2026-11-17T10:00:00.000Z',
+              attempt_started_at: '2026-11-17T10:00:00.000Z',
+            }
+          : { id: 'transaction-1' },
+        error: null,
+      }))
+      builder.maybeSingle = vi.fn(async () => {
+        if (table === 'budget_cycles') return { data: { id: 'cycle-1' }, error: null }
+        if (table === 'sms_import_logs' && operation === 'update') {
+          return { data: { id: 'log-1' }, error: null }
+        }
+        return { data: null, error: null }
+      })
+      builder.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) =>
+        Promise.resolve({ data: [], error: null }).then(resolve, reject)
+      return builder
+    })
+    const admin = { from } as unknown as SupabaseClient
+
+    const result = await importOneSmsMessage(admin, 'user-1', {
+      message,
+      sender: 'MobileMoney',
+      receivedAt: '2026-11-17T10:00:00.000Z',
+    })
+
+    expect(result.status).toBe('parsed')
+    expect(importLogRows).toHaveLength(1)
+    expect(importLogRows[0]).toMatchObject({
+      sender: null,
+      raw_message: null,
+      parse_status: 'processing',
+      parsed: { txId: '1234567890', reference: null },
+    })
+    expect(transactionRows).toHaveLength(1)
+    expect(JSON.stringify([...importLogRows, ...transactionRows])).not.toContain(message)
+    expect(JSON.stringify([...importLogRows, ...transactionRows])).not.toContain('RAW-BODY-PRIVATE-MARKER-9382')
   })
 })

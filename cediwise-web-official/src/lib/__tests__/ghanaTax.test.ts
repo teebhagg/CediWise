@@ -22,7 +22,7 @@ describe('computeGhanaTax2026Monthly', () => {
 
   it('applies progressive bands for higher income', () => {
     const result = computeGhanaTax2026Monthly(2000)
-    expect(result.paye).toBeCloseTo(221.5, 1)
+    expect(result.paye).toBe(210.35)
   })
 
   it('calculates net take-home = gross - ssnit - paye', () => {

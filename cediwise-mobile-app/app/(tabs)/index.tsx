@@ -708,7 +708,7 @@ export default function DashboardScreen() {
                     accessibilityRole="button"
                     className="w-full min-h-[48px] rounded-full py-3 bg-emerald-500 flex-row items-center justify-center gap-2">
                       <Plus size={20} color="#020617" />
-                    <Text className="font-semibold text-base text-slate-900 text-center" style={{ flexShrink: 0 }}>Add expense</Text>
+                    <Text className="font-normal text-base text-slate-900 text-center" style={{ flexShrink: 0 }}>Add expense</Text>
                   </Pressable>
                 </View>
               ) : null}

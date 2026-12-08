@@ -1,0 +1,17 @@
+begin;
+drop function if exists public.import_structured_momo_expense(uuid, jsonb, text);
+drop index if exists public.budget_transactions_sms_import_group_role_unique;
+drop index if exists public.sms_import_logs_fallback_hmac_unique;
+drop index if exists public.sms_import_logs_client_import_unique;
+drop index if exists public.sms_import_logs_provider_receipt_unique;
+alter table public.budget_transactions drop column if exists sms_import_role;
+alter table public.budget_transactions drop column if exists sms_import_group_id;
+alter table public.sms_import_logs drop column if exists deleted_at;
+alter table public.sms_import_logs drop column if exists terminal_outcome;
+alter table public.sms_import_logs drop column if exists fee_transaction_id;
+alter table public.sms_import_logs drop column if exists import_group_id;
+alter table public.sms_import_logs drop column if exists event_type;
+alter table public.sms_import_logs drop column if exists fallback_hmac;
+alter table public.sms_import_logs drop column if exists receipt_id;
+alter table public.sms_import_logs drop column if exists client_import_id;
+commit;

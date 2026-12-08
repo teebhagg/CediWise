@@ -116,7 +116,7 @@ async function callGroq(context: string, userId: string, weekLabel: string): Pro
         Authorization: `Bearer ${GROQ_API_KEY}`,
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: "openai/gpt-oss-20b",
         messages: [
           { role: "system", content: REMINDER_SYSTEM_PROMPT },
           { role: "user", content: context },
@@ -209,7 +209,7 @@ async function fetchAllProfileIds(
     const { data, error } = await supabase
       .from("profiles")
       .select("id, notification_preferences")
-      .not("notification_preferences->N-REMINDER", "eq", false)
+      .eq("notification_preferences->>N-REMINDER", "true")
       .range(offset, offset + PROFILE_PAGE_SIZE - 1);
 
     if (error) return { ids, error };

@@ -4,7 +4,7 @@
  * Idempotency: client UUID in momo_charge_attempts.
  *
  * Does not set subscriptions.status = pending_payment (webhook is source of truth).
- * Trial users: still record pending_tier + MoMo contact for stacking.
+ * Subscription state changes only after verified atomic charge application.
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -12,7 +12,7 @@ import {
   resolveCustomerDisplayName,
   splitDisplayName,
 } from "../_shared/customerDisplayName.ts";
-import { PLAN_KEY_TO_TIER, PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
+import { PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -38,6 +38,18 @@ function safeJsonPreview(value: unknown, maxChars = 1800): string {
   } catch {
     return String(value);
   }
+}
+
+async function createRequestFingerprint(secret: string, value: string): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(signature), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function normalizeGhanaPhone(raw: string): string | null {
@@ -222,23 +234,82 @@ Deno.serve(async (req) => {
 
     const { data: existing } = await admin
       .from("momo_charge_attempts")
-      .select("status, paystack_reference, paystack_response, error_message")
+      .select("status, paystack_reference, paystack_response, error_message, request_fingerprint")
       .eq("idempotency_key", idempotencyKey)
       .eq("user_id", userId)
       .maybeSingle();
 
-    if (existing?.status === "pending" && existing.paystack_reference) {
-      console.log(`${LOG} idempotency cache pending`, {
-        reference: existing.paystack_reference,
+    if (!existing) {
+      const { data: subscription, error: subscriptionError } = await admin.from("subscriptions")
+        .select("status, pending_tier")
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (subscriptionError) return new Response(JSON.stringify({ error: "Could not verify subscription state" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
-      return new Response(
-        JSON.stringify({
-          outcome: "pending",
-          reference: existing.paystack_reference,
-          cached: true,
-        }),
-        { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+      if (subscription?.status === "trial" &&
+        (subscription.pending_tier === "budget" || subscription.pending_tier === "sme")) {
+        return new Response(JSON.stringify({ error: "trial_payment_already_scheduled" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const nowIso = new Date().toISOString();
+      const [{ data: pendingAttempt, error: pendingAttemptError }, { data: activeCardIntent, error: activeCardIntentError }] = await Promise.all([
+        admin.from("momo_charge_attempts").select("idempotency_key")
+          .eq("user_id", userId).eq("status", "pending").limit(1).maybeSingle(),
+        admin.from("paystack_checkout_intents").select("reference")
+          .eq("user_id", userId).is("consumed_at", null).gt("expires_at", nowIso).limit(1).maybeSingle(),
+      ]);
+      if (pendingAttemptError || activeCardIntentError) return new Response(JSON.stringify({ error: "Could not reserve charge" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (pendingAttempt || activeCardIntent) return new Response(JSON.stringify({ error: "charge_already_pending" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const requestFingerprint = await createRequestFingerprint(
+      paystackSecretKey,
+      `${planKey}|${normalized}|${provider}`,
+    );
+    if (existing && existing.request_fingerprint !== requestFingerprint) {
+      console.warn(`${LOG} idempotency key reused with different or legacy request details`, {
+        reference: existing.paystack_reference,
+        hasStoredFingerprint: !!existing.request_fingerprint,
+      });
+      return new Response(JSON.stringify({ error: "This charge attempt cannot be changed or safely replayed" }), {
+        status: 409,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (existing?.status === "pending" && existing.paystack_reference) {
+      const lookup = await fetch(
+        `https://api.paystack.co/charge/${encodeURIComponent(existing.paystack_reference)}`,
+        { headers: { Authorization: `Bearer ${paystackSecretKey}` } },
       );
+      const lookupData = await lookup.json().catch(() => null);
+      if (lookup.ok && lookupData?.status && lookupData.data?.reference === existing.paystack_reference) {
+        console.log(`${LOG} recovered provider charge`, { reference: existing.paystack_reference });
+        await admin.from("momo_charge_attempts")
+          .update({ paystack_response: lookupData, updated_at: new Date().toISOString() })
+          .eq("idempotency_key", idempotencyKey)
+          .eq("user_id", userId)
+          .eq("paystack_reference", existing.paystack_reference)
+          .eq("status", "pending");
+        return new Response(JSON.stringify({
+          outcome: "pending", reference: existing.paystack_reference, cached: true,
+        }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const notFound = lookup.status === 404 || /not found|does not exist/i.test(String(lookupData?.message ?? ""));
+      if (!notFound) {
+        console.warn(`${LOG} provider reference lookup unavailable`, {
+          status: lookup.status, reference: existing.paystack_reference,
+        });
+        return new Response(JSON.stringify({ error: "Could not confirm the pending charge; retry shortly" }), {
+          status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
     }
 
     if (existing?.status === "success") {
@@ -303,17 +374,33 @@ Deno.serve(async (req) => {
     });
 
     if (!existing) {
+      const reservationExpiry = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+      const { data: reservation, error: reservationError } = await admin.rpc("reserve_subscription_checkout", {
+        p_user_id: userId,
+        p_reference: idempotencyKey,
+        p_channel: "momo",
+        p_plan_key: planKey,
+        p_expires_at: reservationExpiry,
+      });
+      if (reservationError) return new Response(JSON.stringify({ error: "Could not reserve charge" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (reservation !== "reserved") return new Response(JSON.stringify({ error: reservation }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
       console.log(`${LOG} idempotency insert new row`);
       const { error: insErr } = await admin.from("momo_charge_attempts").insert({
         idempotency_key: idempotencyKey,
         user_id: userId,
         plan_key: planKey,
+        request_fingerprint: requestFingerprint,
         status: "pending",
       });
       if (insErr) {
+        await admin.rpc("release_subscription_checkout", { p_user_id: userId, p_reference: idempotencyKey });
         console.error(`${LOG} idempotency insert failed`, insErr);
-        return new Response(JSON.stringify({ error: "Could not start charge" }), {
-          status: 500,
+        return new Response(JSON.stringify({ error: insErr.code === "23505" ? "charge_already_pending" : "Could not start charge" }), {
+          status: insErr.code === "23505" ? 409 : 500,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
@@ -321,8 +408,30 @@ Deno.serve(async (req) => {
       console.log(`${LOG} idempotency retry pending row (no reference yet)`);
     }
 
+    const reference = existing?.paystack_reference ?? `cedi_momo_${crypto.randomUUID()}`;
+    if (!existing?.paystack_reference) {
+      const { data: boundAttempt, error: bindError } = await admin
+        .from("momo_charge_attempts")
+        .update({ paystack_reference: reference, updated_at: new Date().toISOString() })
+        .eq("idempotency_key", idempotencyKey)
+        .eq("user_id", userId)
+        .eq("status", "pending")
+        .eq("request_fingerprint", requestFingerprint)
+        .is("paystack_reference", null)
+        .select("idempotency_key")
+        .maybeSingle();
+      if (bindError || !boundAttempt) {
+        console.error(`${LOG} reference binding failed`, bindError?.message ?? "attempt not bindable");
+        return new Response(JSON.stringify({ error: "Could not securely bind charge reference" }), {
+          status: 500,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
     const paystackPayload: Record<string, unknown> = {
       email,
+      reference,
       amount: planConfig.amount_pesewas,
       currency: "GHS",
       metadata: {
@@ -370,37 +479,81 @@ Deno.serve(async (req) => {
     console.log(`${LOG} Paystack HTTP status=${paystackRes.status}`);
 
     const paystackData = await paystackRes.json();
-    const reference = paystackData.data?.reference as string | undefined;
+    const returnedReference = paystackData.data?.reference as string | undefined;
     const payStatus = paystackData.data?.status as string | undefined;
 
     console.log(`${LOG} Paystack body summary`, {
       ok: !!paystackData.status,
       message: paystackData.message ?? null,
-      reference: reference ?? null,
+      reference: returnedReference ?? null,
       dataStatus: payStatus ?? null,
       preview: safeJsonPreview(paystackData),
     });
 
     if (!paystackData.status) {
       const msg = paystackData.message || "Paystack error";
-      console.warn(`${LOG} 400 Paystack declined`, {
+      if (paystackRes.status >= 500) {
+        console.warn(`${LOG} provider error after reference submission; keep attempt retryable`, {
+          httpStatus: paystackRes.status,
+          reference,
+        });
+        return new Response(JSON.stringify({ error: "Provider status is uncertain; retry shortly" }), {
+          status: 503,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const duplicateLookup = await fetch(
+        `https://api.paystack.co/charge/${encodeURIComponent(reference)}`,
+        { headers: { Authorization: `Bearer ${paystackSecretKey}` } },
+      ).catch(() => null);
+      const duplicateData = await duplicateLookup?.json().catch(() => null);
+      if (
+        duplicateLookup?.ok && duplicateData?.status &&
+        duplicateData.data?.reference === reference
+      ) {
+        const verifiedDuplicateStatus = duplicateData.data?.status;
+        if (verifiedDuplicateStatus === "failed" || verifiedDuplicateStatus === "abandoned") {
+          const { error: failedRecoveryError } = await admin
+            .from("momo_charge_attempts")
+            .update({ status: "failed", paystack_response: duplicateData, error_message: "provider_confirmed_failure", updated_at: new Date().toISOString() })
+            .eq("idempotency_key", idempotencyKey)
+            .eq("user_id", userId)
+            .eq("paystack_reference", reference)
+            .neq("status", "success");
+          if (failedRecoveryError) return new Response(JSON.stringify({ error: "Provider status is uncertain; retry shortly" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          const { error: reservationReleaseError } = await admin.rpc("release_subscription_checkout", {
+            p_user_id: userId,
+            p_reference: idempotencyKey,
+          });
+          if (reservationReleaseError) return new Response(JSON.stringify({ error: "Provider status is uncertain; retry shortly" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+          return new Response(JSON.stringify({ outcome: "failed", reference, cached: true }), { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        const { error: recoveryError } = await admin
+          .from("momo_charge_attempts")
+          .update({ paystack_response: duplicateData, status: "pending", updated_at: new Date().toISOString() })
+          .eq("idempotency_key", idempotencyKey)
+          .eq("user_id", userId)
+          .eq("paystack_reference", reference)
+          .eq("status", "pending");
+        if (recoveryError) {
+          console.error(`${LOG} duplicate-reference recovery persistence failed`, recoveryError.message);
+          return new Response(JSON.stringify({ error: "Provider charge is pending reconciliation; retry shortly" }), {
+            status: 503,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        return new Response(JSON.stringify({ outcome: "pending", reference, cached: true }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      console.warn(`${LOG} provider response could not be safely classified`, {
         message: msg,
         httpStatus: paystackRes.status,
-        preview: safeJsonPreview(paystackData),
       });
-      await admin
-        .from("momo_charge_attempts")
-        .update({
-          status: "failed",
-          paystack_response: paystackData,
-          error_message: msg,
-          updated_at: new Date().toISOString(),
-        })
-        .eq("idempotency_key", idempotencyKey);
-
       return new Response(
-        JSON.stringify({ outcome: "failed", message: msg }),
-        { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
+        JSON.stringify({ outcome: "pending", message: "Provider status is uncertain; retry shortly" }),
+        { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
 
@@ -409,56 +562,51 @@ Deno.serve(async (req) => {
       paystackDataStatus: payStatus,
     });
 
-    await admin
-      .from("momo_charge_attempts")
-      .update({
-        paystack_reference: reference ?? null,
-        paystack_response: paystackData,
-        status: payStatus === "success" ? "success" : "pending",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("idempotency_key", idempotencyKey);
-
-    const targetTier = PLAN_KEY_TO_TIER[planKey];
-    const { data: subRow } = await admin
-      .from("subscriptions")
-      .select("trial_ends_at, status")
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    const trialEnds = subRow?.trial_ends_at
-      ? new Date(subRow.trial_ends_at)
-      : null;
-    const trialActive =
-      subRow?.status === "trial" &&
-      trialEnds !== null &&
-      !isNaN(trialEnds.getTime()) &&
-      trialEnds > new Date();
-
-    console.log(`${LOG} subscription update`, {
-      trialActive,
-      targetTier: targetTier ?? null,
-    });
-
-    if (trialActive && targetTier) {
-      await admin
-        .from("subscriptions")
+    if (returnedReference !== reference) {
+      const { error: mismatchError } = await admin
+        .from("momo_charge_attempts")
         .update({
-          momo_phone: normalized,
-          momo_provider: provider,
-          payment_preference: "momo",
-          pending_tier: targetTier,
-          pending_tier_start_date: subRow!.trial_ends_at,
+          status: "failed",
+          paystack_response: paystackData,
+          error_message: "Paystack reference did not match preallocated reference",
           updated_at: new Date().toISOString(),
         })
-        .eq("user_id", userId);
-      console.log(`${LOG} subscriptions updated (trial stack pending_tier)`);
+        .eq("idempotency_key", idempotencyKey)
+        .eq("user_id", userId)
+        .eq("paystack_reference", reference)
+        .eq("status", "pending");
+      if (mismatchError) throw new Error(`Could not persist reference mismatch: ${mismatchError.message}`);
+      return new Response(JSON.stringify({ error: "Paystack charge reference mismatch" }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
     }
 
-    const outcome =
-      payStatus === "success" ? "success" : "pending";
+    const { data: updatedAttempt, error: updateError } = await admin
+      .from("momo_charge_attempts")
+      .update({
+        paystack_response: paystackData,
+        status: "pending",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("idempotency_key", idempotencyKey)
+      .eq("user_id", userId)
+      .eq("paystack_reference", reference)
+      .eq("status", "pending")
+      .select("idempotency_key")
+      .maybeSingle();
+    if (updateError || !updatedAttempt) {
+      console.error(`${LOG} accepted charge persistence failed`, updateError?.message ?? "attempt missing");
+      return new Response(JSON.stringify({ error: "Charge accepted but local status needs reconciliation", reference }), {
+        status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
-    console.log(`${LOG} success response`, { outcome, reference });
+    const outcome = "pending";
+    console.log(`${LOG} charge accepted; awaiting verified application`, {
+      outcome,
+      reference,
+      paystackStatus: payStatus ?? null,
+    });
 
     return new Response(
       JSON.stringify({

@@ -51,8 +51,8 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const groqKey = Deno.env.get("GROQ_API_KEY") ?? "";
-  const groqModel = Deno.env.get("GROQ_MODEL") ?? "llama-3.3-70b-versatile";
-  const groqFallback = Deno.env.get("GROQ_FALLBACK_MODEL") ?? "mixtral-8x7b-32768";
+  const groqModel = Deno.env.get("GROQ_MODEL") ?? "openai/gpt-oss-120b";
+  const groqFallback = Deno.env.get("GROQ_FALLBACK_MODEL") ?? "openai/gpt-oss-20b";
   const groqUrl = Deno.env.get("GROQ_API_URL") ??
     "https://api.groq.com/openai/v1/chat/completions";
 

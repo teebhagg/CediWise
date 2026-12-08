@@ -1,0 +1,5 @@
+{
+  "imports": {
+    "pdfjs-dist/legacy/build/pdf.mjs": "npm:pdfjs-dist@6.5.438/legacy/build/pdf.mjs"
+  }
+}

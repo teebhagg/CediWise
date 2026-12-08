@@ -1,6 +1,6 @@
 # generate-reminders
 
-Generates 2 AI-personalized expense reminders per user (Monday + Thursday) using Groq LLaMA 3.1. Stores results in `scheduled_reminders` for the mobile app to schedule fixed twice-weekly local notifications.
+Generates 2 AI-personalized expense reminders per user (Monday + Thursday) using Groq GPT-OSS 20B. Stores results in `scheduled_reminders` for the mobile app to schedule fixed twice-weekly local notifications.
 
 ## Schedule
 
@@ -52,7 +52,7 @@ During rollout, if `CRON_SECRET` is unset, the function falls back to accepting 
 | `SUPABASE_URL` | Yes | Supabase project URL |
 | `SUPABASE_SERVICE_ROLE_KEY` | Yes | Service role key (bypasses RLS) |
 | `CRON_SECRET` | Recommended | Dedicated token for cron/manual triggers (`x-internal-service-token`) |
-| `GROQ_API_KEY` | Yes | Groq API key for LLaMA 3.1 |
+| `GROQ_API_KEY` | Yes | Groq API key for GPT-OSS 20B |
 
 ## How It Works
 

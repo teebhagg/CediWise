@@ -23,6 +23,7 @@ import {
   chatLimitForTier,
   effectiveTierFromSubscription,
 } from "../_shared/ai/aiTierLimits.ts";
+import { findVerifiedTrialStackPayment, type SubscriptionPaymentEvidence } from "../_shared/subscriptionPaymentEvidence.ts";
 import { insertCostRow, estimateGroqCostUsd } from "../_shared/ai/aiCostTracker.ts";
 
 type GroqStreamDelta = {
@@ -220,9 +221,9 @@ Deno.serve(async (req) => {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const groqKey = Deno.env.get("GROQ_API_KEY") ?? "";
-  const groqModel = Deno.env.get("GROQ_MODEL") ?? "llama-3.3-70b-versatile";
+  const groqModel = Deno.env.get("GROQ_MODEL") ?? "openai/gpt-oss-120b";
   const groqFallback = Deno.env.get("GROQ_FALLBACK_MODEL") ??
-    "mixtral-8x7b-32768";
+    "openai/gpt-oss-20b";
   const groqUrl = Deno.env.get("GROQ_API_URL") ??
     "https://api.groq.com/openai/v1/chat/completions";
 
@@ -258,12 +259,10 @@ Deno.serve(async (req) => {
 
   const [
     subRes,
-    usageRes,
     historyRes,
     assembledCtx,
   ] = await Promise.all([
-    admin.from("subscriptions").select("plan, trial_ends_at").eq("user_id", userId).maybeSingle(),
-    admin.from("ai_chat_usage_daily").select("message_count").eq("user_id", userId).eq("usage_date", usageDate).maybeSingle(),
+    admin.from("subscriptions").select("plan, status, trial_ends_at, current_period_start, current_period_end, billing_cycle, grace_period_end, pending_tier, payment_preference").eq("user_id", userId).maybeSingle(),
     admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).order("created_at", { ascending: true }).limit(24),
     assembleUserContext(admin, userId).catch(e => ({ error: e })),
   ]);
@@ -279,18 +278,65 @@ Deno.serve(async (req) => {
   const contextText = assembledCtx.text || "";
 
   const sub = subRes.data;
-  const usageRow = usageRes.data;
   const historyRows = historyRes.data;
   const memoryRow = ('memoryRow' in assembledCtx) ? assembledCtx.memoryRow : null;
+
+  let verifiedTrialPaidPeriodEnd: string | null = null;
+  if (sub?.status === "trial" && sub.trial_ends_at && Date.parse(sub.trial_ends_at) <= Date.now() &&
+    (sub.pending_tier === "budget" || sub.pending_tier === "sme")) {
+    const { data: paymentEvents, error: paymentEventsError } = await admin
+      .from("subscription_paid_periods")
+      .select("plan_key,billing_cycle,period_start,period_end")
+      .eq("user_id", userId)
+      .order("verified_at", { ascending: false })
+      .limit(20);
+    if (paymentEventsError) {
+      console.warn("AI trial stack payment evidence unavailable; using free entitlement");
+    } else {
+      const paymentEvidence = findVerifiedTrialStackPayment({
+        pendingTier: sub.pending_tier,
+        billingCycle: sub.billing_cycle,
+        trialEndsAt: sub.trial_ends_at,
+        payments: (paymentEvents ?? []) as SubscriptionPaymentEvidence[],
+      });
+      verifiedTrialPaidPeriodEnd = paymentEvidence?.period_end ?? null;
+    }
+  }
 
   const effective = effectiveTierFromSubscription(
     sub?.plan ?? "free",
     sub?.trial_ends_at ?? null,
+    sub?.status ?? null,
+    sub?.current_period_end ?? null,
+    sub?.grace_period_end ?? null,
+    sub?.pending_tier ?? null,
+    sub?.payment_preference ?? null,
+    sub?.billing_cycle ?? null,
+    sub?.current_period_start ?? null,
+    verifiedTrialPaidPeriodEnd,
   );
   const limit = chatLimitForTier(effective);
-  const used = Number(usageRow?.message_count ?? 0) || 0;
-
-  if (used >= limit) {
+  const reservationId = crypto.randomUUID();
+  const { data: reservationResult, error: reservationError } = await admin.rpc(
+    "reserve_ai_chat_message",
+    {
+      p_user_id: userId,
+      p_usage_date: usageDate,
+      p_timezone: tz,
+      p_limit: limit,
+      p_request_id: reservationId,
+    },
+  );
+  if (reservationError) {
+    console.error("AI usage reservation failed:", reservationError.message);
+    return new Response(
+      JSON.stringify({ error: "usage_reservation_failed" }),
+      { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
+  const reservation = Array.isArray(reservationResult) ? reservationResult[0] : reservationResult;
+  const used = Number(reservation?.used ?? 0) || 0;
+  if (!reservation?.allowed) {
     return new Response(
       JSON.stringify({
         error: "limit_reached",
@@ -369,14 +415,25 @@ Deno.serve(async (req) => {
     return res;
   }
 
-  let groqRes = await streamGroq(groqModel);
-  modelUsed = groqModel;
-  if (!groqRes.ok) {
-    groqRes = await streamGroq(groqFallback);
-    modelUsed = groqFallback;
+  let groqRes: Response;
+  try {
+    groqRes = await streamGroq(groqModel);
+    modelUsed = groqModel;
+    if (!groqRes.ok) {
+      groqRes = await streamGroq(groqFallback);
+      modelUsed = groqFallback;
+    }
+  } catch (error) {
+    await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
+    console.error("Groq request failed:", error);
+    return new Response(
+      JSON.stringify({ error: "groq_unavailable" }),
+      { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
   }
   if (!groqRes.ok) {
     const errText = await groqRes.text();
+    await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
     return new Response(
       JSON.stringify({ error: "groq_http", detail: errText.slice(0, 500) }),
       { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -386,11 +443,23 @@ Deno.serve(async (req) => {
   const stream = new ReadableStream({
     async start(controller) {
       const enc = new TextEncoder();
-
-      const { text: rawCompletion, inputTokens, outputTokens } =
-        await readGroqStreamToText(groqRes.body, (token) => {
-          controller.enqueue(enc.encode(sseLine({ type: "token", text: token })));
-        });
+      let rawCompletion: string;
+      let inputTokens: number;
+      let outputTokens: number;
+      try {
+        ({ text: rawCompletion, inputTokens, outputTokens } =
+          await readGroqStreamToText(groqRes.body, (token) => {
+            controller.enqueue(enc.encode(sseLine({ type: "token", text: token })));
+          }));
+      } catch (error) {
+        await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
+        console.error("Groq stream failed:", error);
+        controller.enqueue(enc.encode(sseLine({ type: "error", error: "groq_stream_failed" })));
+        controller.close();
+        return;
+      }
+      const { error: completionError } = await admin.rpc("complete_ai_chat_message", { p_request_id: reservationId });
+      if (completionError) console.error("AI usage completion update failed:", completionError.message);
 
       const elapsed = Date.now() - started;
 
@@ -430,18 +499,6 @@ Deno.serve(async (req) => {
             metadata: { model: modelUsed },
           });
 
-          const nextCount = used + 1;
-          await admin.from("ai_chat_usage_daily").upsert(
-            {
-              user_id: userId,
-              usage_date: usageDate,
-              message_count: nextCount,
-              timezone: tz,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "user_id,usage_date" },
-          );
-
           // R13: Conditional memory extraction
           if (userMessage.length > 25 || rawCompletion.length > 250) {
             const extRes = await fetch(groqUrl, {
@@ -451,7 +508,7 @@ Deno.serve(async (req) => {
                 "Content-Type": "application/json",
               },
               body: JSON.stringify({
-                model: "llama-3.1-8b-instant",
+                model: "openai/gpt-oss-20b",
                 messages: [
                   { role: "system", content: MEMORY_EXTRACTION_PROMPT },
                   {
@@ -529,7 +586,7 @@ Deno.serve(async (req) => {
             type: "done",
             message,
             usage: {
-              remaining: Math.max(0, limit - (used + 1)),
+              remaining: Math.max(0, limit - used),
               limit,
               tier: effective,
             },

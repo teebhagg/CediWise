@@ -20,15 +20,35 @@ export function chatLimitForTier(tier: PlanTier): number {
 export function effectiveTierFromSubscription(
   plan: string | null,
   trialEndsAt: string | null,
+  status: string | null = "active",
+  currentPeriodEnd: string | null = null,
+  gracePeriodEnd: string | null = null,
+  pendingTier: string | null = null,
+  paymentPreference: string | null = null,
+  billingCycle: string | null = null,
+  currentPeriodStart: string | null = null,
+  verifiedPaidPeriodEnd: string | null = null,
 ): PlanTier {
-  const p = (plan ?? "free") as PlanTier;
-  if (
-    trialEndsAt &&
-    !Number.isNaN(new Date(trialEndsAt).getTime()) &&
-    new Date(trialEndsAt) > new Date()
-  ) {
+  const now = Date.now();
+  const trialEnd = trialEndsAt ? Date.parse(trialEndsAt) : Number.NaN;
+  if (status === "trial" && Number.isFinite(trialEnd) && trialEnd > now) {
     return "sme";
   }
+  const periodEnd = currentPeriodEnd ? Date.parse(currentPeriodEnd) : Number.NaN;
+  const graceEnd = gracePeriodEnd ? Date.parse(gracePeriodEnd) : Number.NaN;
+  const verifiedPaidEnd = verifiedPaidPeriodEnd ? Date.parse(verifiedPaidPeriodEnd) : Number.NaN;
+  if (status === "trial" && Number.isFinite(trialEnd) && trialEnd <= now &&
+    (pendingTier === "budget" || pendingTier === "sme") &&
+    (paymentPreference === "card" || paymentPreference === "momo") &&
+    (billingCycle === "monthly" || billingCycle === "quarterly") &&
+    Number.isFinite(verifiedPaidEnd) && verifiedPaidEnd > now) {
+    return pendingTier;
+  }
+  const hasPeriod = Number.isFinite(periodEnd) && periodEnd > now;
+  const inGrace = status === "grace_period" && Number.isFinite(graceEnd) && graceEnd > now;
+  if (status !== "active" && !inGrace) return "free";
+  if (!hasPeriod && !inGrace) return "free";
+  const p = (plan ?? "free") as PlanTier;
   if (p === "budget" || p === "sme" || p === "free") return p;
   return "free";
 }

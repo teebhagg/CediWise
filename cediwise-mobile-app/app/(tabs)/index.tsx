@@ -459,24 +459,8 @@ export default function DashboardScreen() {
     }, [user]),
   );
 
-  const showMoMoImportIntro =
-    canUseApp &&
-    homeIntro !== null &&
-    shouldShowMoMoImportIntro({
-      userId: user?.id,
-      ...homeIntro,
-      setupCompleted,
-      importAvailable: Boolean(getSmsImportApiUrl()),
-      hasPendingSync: hasPendingBudgetSync,
-      hasRecoveryError: hasHomeRecoveryError,
-      // A minimal setup can have no categories yet; the cycle is enough.
-      budgetReady: Boolean(activeCycleId),
-      onboardingLoaded,
-      isTourActive,
-      tourStatus: state2Status,
-      feedbackPromptVisible,
-      isFocused,
-    });
+  // MoMo import is announced by the What's New card; the blocking intro sheet is retired.
+  const showMoMoImportIntro = false;
 
   const routinePromptBlockers = {
     feedbackVisible: feedbackPromptVisible,
@@ -614,10 +598,10 @@ export default function DashboardScreen() {
         <PullRefreshRow pullY={pullY} refreshing={refreshing} />
         <View className="bg-background gap-4">
           <AuthRecoveryReminder />
-          {whatsNew.entry ? (
+          {whatsNew.display ? (
             <WhatsNewGuideCard
-              title={whatsNew.entry.title}
-              body={whatsNew.entry.body}
+              title={whatsNew.display?.title ?? ""}
+              body={whatsNew.display?.body ?? ""}
               canSnooze={whatsNew.canSnooze}
               onOpen={whatsNew.open}
               onLater={whatsNew.later}
@@ -797,51 +781,6 @@ export default function DashboardScreen() {
         submitQuickRating={submitQuickRatingWithThanks}
         onSubmitError={(title, message) => showError(title, message)}
       />
-      {showMoMoImportIntro ? (
-        <CustomBottomSheet
-          title="Import MoMo"
-          titleIcon={<Smartphone color="#34D399" size={22} />}
-          description={
-            Platform.OS === "ios"
-              ? "Turn MoMo messages into budget expenses. You check each one first."
-              : isMoMoSmsLiveImportEnvEnabled()
-                ? "Scan recent SMS for MoMo expenses, then review before adding them to your budget."
-                : "Paste a MoMo payment text, then review it before adding it to your budget."
-          }
-          isOpen
-          onOpenChange={(open) => {
-            if (!open) dismissMoMoImportIntro(false);
-          }}
-        >
-          <View className="mb-5 gap-4">
-            {(Platform.OS === "ios"
-              ? IOS_MOMO_INTRO_POINTS
-              : isMoMoSmsLiveImportEnvEnabled()
-                ? ANDROID_MOMO_INTRO_POINTS
-                : ANDROID_MOMO_PASTE_ONLY_INTRO_POINTS
-            ).map((point) => {
-              const Icon = point.icon;
-              return (
-                <View key={point.title} className="flex-row items-start gap-3">
-                  <Icon color={point.iconColor} size={20} style={{ marginTop: 1 }} />
-                  <View className="min-w-0 flex-1">
-                    <Text className="font-semibold text-white">{point.title}</Text>
-                    <Text className="mt-0.5 text-sm leading-5 text-slate-400">{point.detail}</Text>
-                  </View>
-                </View>
-              );
-            })}
-          </View>
-          <View className="flex-row gap-3">
-            <View className="flex-1">
-              <SecondaryButton onPress={() => dismissMoMoImportIntro(false)}>Not now</SecondaryButton>
-            </View>
-            <View className="min-w-0 flex-1">
-              <PrimaryButton onPress={() => dismissMoMoImportIntro(true)}>Import MoMo</PrimaryButton>
-            </View>
-          </View>
-        </CustomBottomSheet>
-      ) : null}
     </View>
   );
 }

@@ -90,6 +90,20 @@ export function snoozeCard(meta: WhatsNewCardMeta, now: number): WhatsNewCardMet
  * The one entry to announce: the newest the account has not opened or dismissed.
  * While that entry is snoozed nothing else takes its place.
  */
+/** Entries the account has not seen at their current revision, newest first. */
+export function pendingWhatsNewEntries<T extends { key: string; revision: number }>({
+  entries,
+  states,
+}: {
+  entries: readonly T[];
+  states: Record<string, FeatureGuideState | undefined>;
+}): T[] {
+  return entries.filter((entry) => {
+    const state = states[entry.key];
+    return !state || state.revision < entry.revision;
+  });
+}
+
 export function pickWhatsNewEntry<T extends { key: string; revision: number }>({
   entries,
   states,
@@ -102,10 +116,7 @@ export function pickWhatsNewEntry<T extends { key: string; revision: number }>({
   meta: Record<string, WhatsNewCardMeta | undefined>;
   now: number;
 }): T | null {
-  const unseen = entries.find((entry) => {
-    const state = states[entry.key];
-    return !state || state.revision < entry.revision;
-  });
+  const unseen = pendingWhatsNewEntries({ entries, states })[0];
   if (!unseen) return null;
   const until = currentCardMeta(meta[unseen.key], unseen.revision).snoozedUntil;
   return until && Date.parse(until) > now ? null : unseen;

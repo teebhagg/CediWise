@@ -1,11 +1,20 @@
 package com.cediwise.app.sms
 
 import android.content.Context
+import android.net.Uri
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import com.cediwise.app.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.MessageDigest
+
+internal fun isAllowedMoMoSmsImportUrl(apiUrl: String?): Boolean {
+  if (apiUrl?.startsWith("https://") == true) return true
+  if (!BuildConfig.DEBUG || apiUrl.isNullOrBlank()) return false
+  val uri = Uri.parse(apiUrl)
+  return uri.scheme == "http" && uri.host in setOf("localhost", "127.0.0.1", "10.0.2.2")
+}
 
 /** Queue mutations are synchronized so logout/clear cannot interleave with a worker's read-modify-write. */
 internal object MoMoQueueStore {
@@ -30,7 +39,7 @@ internal object MoMoQueueStore {
     return store.getBoolean("enabled", false) &&
       !store.getString("userId", null).isNullOrBlank() &&
       !store.getString("token", null).isNullOrBlank() &&
-      store.getString("apiUrl", null)?.startsWith("https://") == true
+      isAllowedMoMoSmsImportUrl(store.getString("apiUrl", null))
   }
 
   @Synchronized
@@ -38,7 +47,7 @@ internal object MoMoQueueStore {
     val store = prefs(context)
     val owner = userId?.takeIf { it.isNotBlank() }
     val credential = token?.takeIf { it.isNotBlank() }
-    val endpoint = apiUrl?.takeIf { it.startsWith("https://") }
+    val endpoint = apiUrl?.takeIf(::isAllowedMoMoSmsImportUrl)
     val ready = enabled && owner != null && credential != null && endpoint != null
     val previousOwner = store.getString("userId", null)
     val editor = store.edit()

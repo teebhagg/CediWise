@@ -9,31 +9,70 @@ const {
 } = require("@expo/config-plugins");
 
 const PACKAGE_LINE = "add(com.cediwise.app.sms.MoMoSmsPackage())";
+const SMS_PERMISSIONS = [
+  "android.permission.READ_SMS",
+  "android.permission.RECEIVE_SMS",
+];
 
-module.exports = function withCediWiseMoMoSms(config) {
-  config = withAndroidManifest(config, (mod) => {
-    const application = AndroidConfig.Manifest.getMainApplicationOrThrow(mod.modResults);
-    application.receiver = application.receiver || [];
-    // Release kill switch: a build without the live-import flag must not register a receiver
-    // that captures SMS without loading JavaScript.
-    const liveImportFlag = process.env.EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT;
-    const receiverEnabled = liveImportFlag === "1" || liveImportFlag === "true" ? "true" : "false";
-    const existing = application.receiver.find((receiver) => receiver.$?.["android:name"] === ".sms.MoMoSmsReceiver");
-    if (existing) existing.$["android:enabled"] = receiverEnabled;
-    if (!application.receiver.some((receiver) => receiver.$?.["android:name"] === ".sms.MoMoSmsReceiver")) {
-      application.receiver.push({
-        $: {
-          "android:name": ".sms.MoMoSmsReceiver",
-          "android:enabled": receiverEnabled,
-          "android:exported": "true",
-          "android:permission": "android.permission.BROADCAST_SMS",
-        },
-        "intent-filter": [{
-          $: { "android:priority": "100" },
-          action: [{ $: { "android:name": "android.provider.Telephony.SMS_RECEIVED" } }],
-        }],
+function configureManifestForMoMoCapture(androidManifest, enabled) {
+  const manifest = androidManifest.manifest || androidManifest;
+  const permissionKeys = [
+    "uses-permission",
+    "uses-permission-sdk-23",
+    "uses-permission-sdk-m",
+  ];
+  const names = new Set(SMS_PERMISSIONS);
+
+  for (const key of permissionKeys) {
+    manifest[key] = (Array.isArray(manifest[key]) ? manifest[key] : []).filter(
+      (permission) => !names.has(permission.$?.["android:name"]),
+    );
+  }
+
+  if (enabled) {
+    manifest["uses-permission"] = manifest["uses-permission"] || [];
+    for (const name of SMS_PERMISSIONS) {
+      manifest["uses-permission"].push({ $: { "android:name": name } });
+    }
+  } else {
+    manifest.$ = manifest.$ || {};
+    manifest.$["xmlns:tools"] = "http://schemas.android.com/tools";
+    manifest["uses-permission"] = manifest["uses-permission"] || [];
+    for (const name of SMS_PERMISSIONS) {
+      manifest["uses-permission"].push({
+        $: { "android:name": name, "tools:node": "remove" },
       });
     }
+  }
+
+  const application = AndroidConfig.Manifest.getMainApplicationOrThrow(androidManifest);
+  const receivers = Array.isArray(application.receiver) ? application.receiver : [];
+  application.receiver = receivers.filter(
+    (receiver) => receiver.$?.["android:name"] !== ".sms.MoMoSmsReceiver",
+  );
+  if (enabled) {
+    application.receiver.push({
+      $: {
+        "android:name": ".sms.MoMoSmsReceiver",
+        "android:enabled": "true",
+        "android:exported": "true",
+        "android:permission": "android.permission.BROADCAST_SMS",
+      },
+      "intent-filter": [{
+        $: { "android:priority": "100" },
+        action: [{ $: { "android:name": "android.provider.Telephony.SMS_RECEIVED" } }],
+      }],
+    });
+  }
+  return androidManifest;
+}
+
+module.exports = function withCediWiseMoMoSms(config) {
+  const liveImportFlag = process.env.EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT;
+  const liveImportEnabled = liveImportFlag === "1" || liveImportFlag === "true";
+
+  config = withAndroidManifest(config, (mod) => {
+    configureManifestForMoMoCapture(mod.modResults, liveImportEnabled);
     return mod;
   });
 
@@ -65,3 +104,5 @@ module.exports = function withCediWiseMoMoSms(config) {
     return mod;
   }]);
 };
+
+module.exports.configureManifestForMoMoCapture = configureManifestForMoMoCapture;

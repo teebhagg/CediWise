@@ -20,8 +20,8 @@ const features = [
   {
     id: 1,
     icon: CreditCardIcon,
-    title: 'Understand your salary.',
-    description: 'Check PAYE, SSNIT, and what actually lands in your account.',
+    title: 'Check your salary.',
+    description: 'See PAYE, SSNIT, and estimated take-home pay in one breakdown.',
     image: '/assets/ios/img-5.webp',
     color: 'bg-emerald-500',
     to: '/salary-calculator',
@@ -30,8 +30,8 @@ const features = [
   {
     id: 2,
     icon: ChartLineDataIcon,
-    title: 'Budget with clarity.',
-    description: 'See where your money goes and plan the month ahead.',
+    title: 'Plan your monthly budget.',
+    description: 'Set spending limits and see what remains in each category.',
     image: '/assets/ios/img-2.webp',
     color: 'bg-primary',
     to: '/budgeting-tool',
@@ -39,8 +39,8 @@ const features = [
   {
     id: 3,
     icon: TrendingDown,
-    title: 'Eliminate debt faster.',
-    description: 'Track balances, repayments, and how far you have left to go.',
+    title: 'Plan debt payments.',
+    description: 'Track balances and repayments, then compare payoff estimates.',
     image: '/assets/ios/img-12.webp',
     color: 'bg-rose-500',
     to: '/debt-dashboard',
@@ -48,8 +48,8 @@ const features = [
   {
     id: 4,
     icon: Invoice02Icon,
-    title: 'Run your business smarter.',
-    description: 'Keep expenses and cash flow in one place, not scattered notes.',
+    title: 'Keep business records.',
+    description: 'Record sales and expenses and review monthly totals in one ledger.',
     image: '/assets/ios/img-4.webp',
     color: 'bg-blue-500',
     to: '/sme-ledger',
@@ -57,8 +57,8 @@ const features = [
   {
     id: 5,
     icon: Book04Icon,
-    title: 'Learn while you grow.',
-    description: 'Short money lessons for everyday decisions. Ghana-specific.',
+    title: 'Learn about everyday money.',
+    description: 'Read short lessons on budgeting, MoMo, savings, and tax in Ghana.',
     image: '/assets/ios/img-3.webp',
     color: 'bg-orange-500',
     to: '/financial-literacy',
@@ -125,10 +125,10 @@ export function FeatureSwitcher() {
       <div className="mb-20">
         <div className="text-center">
           <h2 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">
-            Five things. One app.
+            Check your pay, then plan what comes next.
           </h2>
           <p className="mx-auto mt-6 max-w-2xl text-lg text-zinc-400">
-            Salary, budget, debt, business, lessons.{' '}
+            CediWise includes a free salary calculator, budgeting and debt tools, a small-business ledger, and money lessons.{' '}
             <Link to="/try-salary-calculator" className="text-primary hover:underline">
               Start with the free salary check
             </Link>{' '}

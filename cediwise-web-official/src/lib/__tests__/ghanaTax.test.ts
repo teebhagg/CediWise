@@ -22,7 +22,7 @@ describe('computeGhanaTax2026Monthly', () => {
 
   it('applies progressive bands for higher income', () => {
     const result = computeGhanaTax2026Monthly(2000)
-    expect(result.paye).toBeCloseTo(221.5, 1)
+    expect(result.paye).toBe(210.35)
   })
 
   it('calculates net take-home = gross - ssnit - paye', () => {
@@ -47,5 +47,25 @@ describe('computeGhanaTax2026Monthly', () => {
       GHANA_TAX_FALLBACK_2026,
     )
     expect(withDefault).toEqual(withExplicit)
+  })
+
+  it('rounds SSNIT before PAYE for fractional salaries', () => {
+    const result = computeGhanaTax2026Monthly(1000.1)
+    expect(result.ssnit).toBe(55.01)
+    expect(result.chargeableIncome).toBe(945.09)
+    expect(result.paye).toBe(44.99)
+    expect(result.netTakeHome).toBe(900.1)
+  })
+
+  it.each([[73, 4.02], [609, 33.5]])('rounds exact half-cent SSNIT ties half up for GHS %s', (gross, ssnit) => {
+    expect(computeGhanaTax2026Monthly(gross).ssnit).toBe(ssnit)
+  })
+
+  it('calculates PAYE from integer-pesewa chargeable income at a half-cent tie', () => {
+    const result = computeGhanaTax2026Monthly(622.54)
+    expect(result.ssnit).toBe(34.24)
+    expect(result.chargeableIncome).toBe(588.3)
+    expect(result.paye).toBe(0.02)
+    expect(result.netTakeHome).toBe(588.28)
   })
 })

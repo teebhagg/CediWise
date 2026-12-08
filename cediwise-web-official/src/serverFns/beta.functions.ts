@@ -1,18 +1,17 @@
 import { createServerFn } from '@tanstack/react-start'
 import { google } from 'googleapis'
-import { z } from 'zod'
+import { betaJoinSchema, isDuplicateGoogleGroupMember } from '../../server/lib/beta'
+import { safeFailure } from '../../server/lib/safeFailure'
+import { PublicRateLimitError, consumePublicRateLimit } from '../../server/lib/publicRateLimit'
+import { createAdminClient } from '../../server/lib/supabase/admin'
 
 const GROUP_EMAIL = 'cediwise-test@googlegroups.com' // Fix if @googlegroups.com
 
-const BetaJoinSchema = z.object({
-  name: z.string().min(1, 'Name required'),
-  email: z.string().email('Invalid email'),
-})
-
 export const joinBetaGroup = createServerFn({ method: 'POST' })
-  .inputValidator(BetaJoinSchema)
+  .inputValidator(betaJoinSchema)
   .handler(async ({ data }) => {
     try {
+      await consumePublicRateLimit('beta', data.email, createAdminClient())
       // Auth with service account (server-only secret)
       const auth = new google.auth.GoogleAuth({
         credentials: JSON.parse(process.env.GOOGLE_SERVICE_KEY || '{}'),
@@ -24,21 +23,18 @@ export const joinBetaGroup = createServerFn({ method: 'POST' })
       await admin.members.insert({
         groupKey: GROUP_EMAIL,
         requestBody: { email: data.email, role: 'MEMBER' },
-      })
-
-      // Optional: Log to console or DB (e.g., if using Supabase, insert here)
-      console.log(`Added ${data.name} <${data.email}> to beta group`)
+      }, { timeout: 8_000 })
 
       return { success: true }
-    } catch (err: any) {
-      console.error('Group add error:', err)
+    } catch (err: unknown) {
+      if (err instanceof PublicRateLimitError) {
+        return { success: false as const, message: 'Too many requests. Please try again later.' }
+      }
       // Check for "Member already exists" error
-      if (
-        err.code === 409 ||
-        (err.errors && err.errors[0]?.reason === 'duplicate')
-      ) {
+      if (isDuplicateGoogleGroupMember(err)) {
         return { success: true }
       }
+      console.error('[beta] group add failed', safeFailure(err))
       throw new Error('Failed to add to beta group — please try again later.')
     }
   })

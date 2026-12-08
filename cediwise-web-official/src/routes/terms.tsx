@@ -10,9 +10,9 @@ export const Route = createFileRoute('/terms')({
     createPageHead({
       path: '/terms',
       extraLinks: markdownAlternateLinks('/terms'),
-      title: 'Terms of Service',
+      title: 'Terms of service',
       description:
-        'Terms for using CediWise website and app. Salary tools, budgeting, optional MoMo SMS import, and SME ledger for Ghana.',
+        'Read the terms for the CediWise website and app, including salary estimates, budgeting, SME Ledger, subscriptions, and optional MoMo SMS import.',
     }),
 })
 
@@ -119,10 +119,10 @@ function TermsPage() {
 
           <h3>Free trial</h3>
           <p>
-            Smart Budget and SME Ledger include a <strong>30-day free trial</strong> for
-            eligible new subscribers. During the trial you can use paid features without
-            charge. When the trial ends, you must subscribe to keep premium access unless
-            you cancel or downgrade before the trial period expires.
+            Eligible new Smart Budget and SME Ledger subscribers get a <strong>30-day free trial</strong>
+            through 19 December 2026. The trial changes to 15 days on 20 December 2026. During
+            the trial you can use paid features without charge. Subscribe to keep premium access
+            after it ends, or cancel or downgrade before then. Trial end dates already issued remain unchanged.
           </p>
 
           <h3>Billing & payment methods</h3>

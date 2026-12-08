@@ -10,9 +10,9 @@ export const Route = createFileRoute('/spending-insights')({
     createPageHead({
       path: '/spending-insights',
       extraLinks: markdownAlternateLinks('/spending-insights'),
-      title: 'Spending insights',
+      title: 'Spending tracker and charts',
       description:
-        'Charts that show where your cedis went: by category, week, or month. Part of CediWise budgeting. Built for Ghana spending patterns.',
+        'Review expenses recorded in CediWise by category and time period. Charts use your entries, so you can start without connecting a bank account.',
     }),
 })
 
@@ -23,11 +23,6 @@ const APP_JSON_LD = {
   applicationCategory: 'FinanceApplication',
   operatingSystem: 'Android, iOS',
   url: absoluteUrl('/spending-insights'),
-  offers: {
-    '@type': 'Offer',
-    price: '0.00',
-    priceCurrency: 'GHS',
-  },
   areaServed: {
     '@type': 'Country',
     name: 'Ghana',
@@ -36,34 +31,34 @@ const APP_JSON_LD = {
 
 const highlights = [
   {
-    title: 'Bar, line, and donut charts',
+    title: 'Choose a chart',
     description:
-      'Same data, different views. Pick whichever makes your spending obvious.',
+      'Use bar, line, or donut charts to view your logged expenses.',
   },
   {
     title: 'Pick your time range',
     description:
-      'Last week, month, six months, or year. Good for spotting a bad week vs a bad habit.',
+      'Choose a week, month, six months, or year to compare spending over time.',
   },
   {
     title: 'By category',
     description:
-      'Food, transport, bills, subscriptions. See which slice of the pie grew.',
+      'Compare spending on food, transport, bills, and subscriptions.',
   },
   {
     title: 'Average spend',
     description:
-      'Your typical week or month, with a line when you are above or below normal.',
+      'Review average spending by week or month against your usual amount.',
   },
   {
     title: 'From real entries',
     description:
-      'Charts use expenses you logged in CediWise. No bank sync required to start.',
+      'Charts use expenses you enter in CediWise. You can start without connecting a bank account.',
   },
   {
     title: 'Ghana categories',
     description:
-      'Food, trotro, MoMo, church, family. Categories that match local life.',
+      'Use categories such as food, trotro, MoMo, church, and family support.',
   },
 ]
 
@@ -71,40 +66,32 @@ function SpendingInsightsPage() {
   return (
     <>
       <FeatureInsightLayout
-        title="See where the cedis went."
+        title="Review your spending by category."
         tagline="Spending insights"
-        description="Charts from your real transactions. Handy when you are broke by the 20th and cannot tell why."
+        description="Use charts to review expenses you have logged, by category and time period."
         icon={ChartLineDataIcon}
         iconBgColor="bg-primary/30"
         image="/assets/ios/img-9.webp"
         highlights={highlights}
       >
-        <h2>What this is</h2>
+        <h2>What the charts show</h2>
         <p>
-          Spending insights turn your expense list into pictures. Instead of scrolling through dozens
-          of MoMo and cash entries, you see bars and charts: how much went to food, transport, data,
-          rent, and the rest. It is included with the{' '}
+          The charts group your logged MoMo and cash expenses by category, such as food, transport,
+          data, and rent. Spending insights are part of the{' '}
           <a href="/budgeting-tool">budgeting tool</a>, not a separate product.
         </p>
 
-        <h2>How it works</h2>
+        <h2>Choose a period and chart</h2>
         <p>
-          Every time you log spending in CediWise, it feeds the charts. Open insights, choose a time
-          range, and switch between chart types. Bar charts compare periods. Line charts show trends.
-          Donut charts show what share each category took.
+          Log expenses in CediWise, open Spending Insights, and choose a time range. Bar charts help
+          compare periods, line charts show changes over time, and donut charts show each category&apos;s
+          share of the total.
         </p>
 
         <h2>Example</h2>
         <p>
-          You earn GHS 4,500 net. By the 18th you have GHS 200 left. The donut chart shows transport
-          at 28% and food at 35%. That is your answer: not mystery spending, specific categories. You
-          can trim trotro or eating out next month instead of guessing.
-        </p>
-
-        <h2>Who this helps</h2>
-        <p>
-          Anyone who asks &quot;where did my salary go?&quot; People who use MoMo for everything and
-          lose track. Budgeters who want proof that a category is out of control.
+          For example, a monthly chart might show food at 35% and transport at 28% of logged spending.
+          Use the breakdown to decide whether to change a category limit next month.
         </p>
 
         <h2>Works well with</h2>

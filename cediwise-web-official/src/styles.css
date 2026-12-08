@@ -5,6 +5,139 @@
 
 @custom-variant dark (&:is(.dark *));
 
+:where(h1, h2, h3, h4, h5, h6) {
+    font-weight: 500 !important;
+}
+
+#main-content {
+    padding-top: var(--pricing-announcement-height, 0px);
+    transition: padding-top 200ms ease-out;
+}
+
+[data-brand-logo] {
+    transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html[data-brand-intro='wordmark'] [data-brand-logo],
+html[data-brand-intro='collapse'] [data-brand-logo],
+html[data-brand-intro='mark'] [data-brand-logo] {
+    opacity: 0;
+    transition: none;
+}
+
+html[data-brand-intro='fly'] [data-brand-logo] {
+    opacity: 1;
+    transition-delay: 1600ms;
+}
+
+.brand-intro {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+    pointer-events: auto;
+}
+
+.brand-intro::before {
+    position: absolute;
+    inset: 0;
+    background: #0a0a0a;
+    content: '';
+    opacity: 1;
+    transition: opacity 1850ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-intro[data-phase='fly']::before {
+    opacity: 0;
+}
+
+.brand-intro__logo {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: var(--brand-intro-size);
+    height: var(--brand-intro-size);
+    object-fit: contain;
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.86);
+    transform-origin: center;
+    transition:
+        transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-intro__wordmark {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: flex;
+    color: #10b981;
+    font-family: 'Figtree Variable', sans-serif;
+    font-size: 3.25rem;
+    font-weight: 700;
+    font-style: italic;
+    letter-spacing: -0.065em;
+    line-height: 1;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+    transform-origin: center;
+    transition:
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+        transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.brand-intro__glyph {
+    display: inline-block;
+    transform: translate3d(0, 0, 0);
+    transition:
+        transform 1050ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
+        opacity 420ms cubic-bezier(0.22, 1, 0.36, 1) var(--brand-glyph-fade-delay, 0ms);
+}
+
+.brand-intro[data-phase='collapse'] .brand-intro__glyph {
+    transform: translate3d(var(--brand-glyph-collapse-x), 0, 0);
+}
+
+.brand-intro[data-phase='collapse'] .brand-intro__glyph[data-keep='false'] {
+    opacity: 0;
+}
+
+.brand-intro[data-phase='mark'] .brand-intro__wordmark,
+.brand-intro[data-phase='fly'] .brand-intro__wordmark {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(0.9);
+}
+
+.brand-intro[data-phase='mark'] .brand-intro__logo,
+.brand-intro[data-phase='fly'] .brand-intro__logo {
+    opacity: 1;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+}
+
+.brand-intro[data-phase='fly']::before {
+    opacity: 0;
+}
+
+.brand-intro[data-phase='fly'] .brand-intro__logo {
+    opacity: 0;
+    transform: translate3d(
+        calc(-50% + var(--brand-intro-x)),
+        calc(-50% + var(--brand-intro-y)),
+        0
+    ) scale(var(--brand-intro-scale));
+    transition:
+        transform 1850ms cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 120ms cubic-bezier(0.22, 1, 0.36, 1) 1600ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    [data-brand-logo] {
+        transition: none;
+    }
+
+    .brand-intro {
+        display: none;
+    }
+}
+
 :root {
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
@@ -277,6 +410,98 @@
 /* Give rounded interface surfaces a softer squircle profile where supported. */
 @supports (corner-shape: squircle) {
   :where([class*="rounded-"]):not(button):not([role="button"]):not(input[type="button"]):not(input[type="submit"]):not(input[type="reset"]):not(a[class*="inline-flex"]):not(a[class*="flex"][class*="px-"][class*="py-"]):not([class*="blur-"]) {
+    border-radius: 60px;
     corner-shape: squircle;
+  }
+}
+
+.announcement-page {
+  background: #080b09;
+}
+
+.announcement-page__glow::before,
+.announcement-page__glow::after {
+  position: absolute;
+  inset: 0;
+  content: '';
+  pointer-events: none;
+}
+
+.announcement-page__glow::before {
+  background:
+    radial-gradient(ellipse at 78% 5%, rgb(16 185 129 / 13%), transparent 34rem),
+    radial-gradient(ellipse at 8% 42%, rgb(16 185 129 / 6%), transparent 30rem);
+}
+
+.announcement-page__glow::after {
+  background-image: linear-gradient(rgb(255 255 255 / 2.5%) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(255 255 255 / 2.5%) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: linear-gradient(to bottom, black, transparent 72%);
+  opacity: 0.24;
+}
+
+.announcement-hero {
+  background-image: radial-gradient(ellipse at 88% 6%, rgb(16 185 129 / 13%), transparent 28rem);
+}
+
+.announcement-hero__grid {
+  background-image: linear-gradient(135deg, transparent 68%, rgb(110 231 183 / 4%) 68.1%, transparent 68.3%);
+  mask-image: linear-gradient(to right, transparent 30%, black 100%);
+}
+
+.announcement-reveal {
+  animation: announcement-rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.announcement-reveal--later {
+  animation-delay: 90ms;
+}
+
+.announcement-plan-card {
+  transition:
+    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 220ms ease,
+    box-shadow 260ms ease;
+}
+
+.announcement-plan-card__shine {
+  background: radial-gradient(ellipse at 85% 0%, rgb(110 231 183 / 9%), transparent 58%);
+}
+
+.announcement-date-card {
+  background-image: radial-gradient(ellipse at 100% 0%, rgb(110 231 183 / 9%), transparent 60%);
+}
+
+@keyframes announcement-rise-in {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 16px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .announcement-plan-card:hover {
+    border-color: rgb(110 231 183 / 28%);
+    box-shadow: 0 20px 48px rgb(0 0 0 / 22%);
+    transform: translate3d(0, -3px, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .announcement-reveal {
+    animation: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .announcement-plan-card,
+  .announcement-plan-card__shine {
+    transition: none;
   }
 }

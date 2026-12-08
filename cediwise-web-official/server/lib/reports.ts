@@ -3,11 +3,13 @@ import {
   websiteReportSchema,
 } from '../../src/lib/websiteReport'
 import { createAdminClient } from './supabase/admin'
+import { safeFailure } from './safeFailure'
+import { PublicRateLimitError, consumePublicRateLimit } from './publicRateLimit'
 import type { SupabaseClient } from '@supabase/supabase-js'
 import type { WebsiteReportData, WebsiteReportInput } from '../../src/lib/websiteReport'
 
 /** Inbox that receives every website report. Override with REPORT_RECIPIENT_EMAIL. */
-export const DEFAULT_REPORT_RECIPIENT_EMAIL = 'josua.ansah@cediwise.app'
+export const DEFAULT_REPORT_RECIPIENT_EMAIL = 'joshua.ansah@cediwise.app'
 
 export function reportRecipientEmail(): string {
   return process.env.REPORT_RECIPIENT_EMAIL?.trim() || DEFAULT_REPORT_RECIPIENT_EMAIL
@@ -22,12 +24,7 @@ export const REPORT_RATE_LIMIT = {
   overall: 50,
 } as const
 
-export class ReportRateLimitError extends Error {
-  constructor() {
-    super('Too many reports right now. Please try again in a few minutes.')
-    this.name = 'ReportRateLimitError'
-  }
-}
+export class ReportRateLimitError extends PublicRateLimitError {}
 
 const REPORT_FROM = 'CediWise <hello@cediwise.app>'
 const RESEND_TIMEOUT_MS = 10_000
@@ -116,6 +113,7 @@ type ReportDeps = {
   admin?: SupabaseClient
   sendEmail?: ReportEmailSender
   now?: () => Date
+  consumeRateLimit?: (email: string, admin: SupabaseClient) => Promise<void>
 }
 
 type ReportRow = { id: string; created_at: string }
@@ -142,27 +140,11 @@ async function markEmailStatus(
     if (!error) return
     lastError = error
   }
-  console.error('[reports] could not record email status', { reportId, status, error: lastError })
-}
-
-/** Throws ReportRateLimitError when the sender or the site has hit the window limit. */
-async function assertWithinRateLimit(admin: SupabaseClient, email: string, now: Date) {
-  const since = new Date(now.getTime() - REPORT_RATE_LIMIT.windowMs).toISOString()
-
-  const sameEmail = await admin
-    .from('website_reports')
-    .select('id', { count: 'exact', head: true })
-    .eq('reporter_email', email)
-    .gte('created_at', since)
-  if (sameEmail.error) throw sameEmail.error
-  if ((sameEmail.count ?? 0) >= REPORT_RATE_LIMIT.perEmail) throw new ReportRateLimitError()
-
-  const overall = await admin
-    .from('website_reports')
-    .select('id', { count: 'exact', head: true })
-    .gte('created_at', since)
-  if (overall.error) throw overall.error
-  if ((overall.count ?? 0) >= REPORT_RATE_LIMIT.overall) throw new ReportRateLimitError()
+  console.error('[reports] could not record email status', {
+    reportId,
+    status,
+    failure: safeFailure(lastError),
+  })
 }
 
 /**
@@ -172,8 +154,6 @@ async function assertWithinRateLimit(admin: SupabaseClient, email: string, now: 
  * marked `email_status = 'failed'` and still shows on the dashboard, and the
  * visitor still gets a success message.
  *
- * Known gap: the rate-limit check and the insert are not atomic, so a burst of
- * concurrent requests can overshoot the limit by a few reports.
  */
 export async function submitWebsiteReport(
   input: WebsiteReportInput,
@@ -192,7 +172,24 @@ export async function submitWebsiteReport(
   const now = deps.now ?? (() => new Date())
   const email = data.email.toLowerCase()
 
-  await assertWithinRateLimit(admin, email, now())
+  if (data.client_submission_id) {
+    const { data: existing, error: existingError } = await admin
+      .from('website_reports')
+      .select('id')
+      .eq('client_submission_id', data.client_submission_id)
+      .eq('reporter_email', email)
+      .eq('source', 'website_report_page')
+      .maybeSingle<{ id: string }>()
+    if (existingError) throw existingError
+    if (existing) return { success: true as const, reportId: existing.id, message: GENERIC_REPORT_SUCCESS }
+  }
+
+  try {
+    await (deps.consumeRateLimit ?? ((subject, client) => consumePublicRateLimit('report', subject, client)))(email, admin)
+  } catch (error) {
+    if (error instanceof PublicRateLimitError) throw new ReportRateLimitError(error.retryAfterSeconds)
+    throw error
+  }
 
   const { data: row, error } = await admin
     .from('website_reports')
@@ -203,10 +200,24 @@ export async function submitWebsiteReport(
       message: data.message,
       page: data.page,
       source: 'website_report_page',
+      client_submission_id: data.client_submission_id ?? null,
     })
     .select('id,created_at')
     .single<ReportRow>()
-  if (error) throw error
+  if (error) {
+    if (error.code === '23505' && data.client_submission_id) {
+      const { data: existing, error: existingError } = await admin
+        .from('website_reports')
+        .select('id')
+        .eq('client_submission_id', data.client_submission_id)
+        .eq('reporter_email', email)
+        .eq('source', 'website_report_page')
+        .single<{ id: string }>()
+      if (existingError) throw existingError
+      return { success: true as const, reportId: existing.id, message: GENERIC_REPORT_SUCCESS }
+    }
+    throw error
+  }
 
   try {
     await sendEmail({
@@ -220,7 +231,10 @@ export async function submitWebsiteReport(
     })
     await markEmailStatus(admin, row.id, 'sent', now())
   } catch (sendError) {
-    console.error('[reports] email delivery failed', { reportId: row.id, sendError })
+    console.error('[reports] email delivery failed', {
+      reportId: row.id,
+      failure: safeFailure(sendError),
+    })
     await markEmailStatus(admin, row.id, 'failed', now())
   }
 

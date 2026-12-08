@@ -15,9 +15,9 @@ export const Route = createFileRoute('/try-salary-calculator/')({
     createPageHead({
       path: '/try-salary-calculator',
       extraLinks: markdownAlternateLinks('/try-salary-calculator'),
-      title: 'Try free salary calculator — Ghana 2026',
+      title: 'Free Ghana salary calculator for 2026',
       description:
-        'Enter gross pay, see SSNIT, PAYE, and net take-home. 2026 GRA rates. Three free checks per day on the web.',
+        'Enter your gross monthly pay to estimate PAYE, SSNIT, and take-home pay using 2026 GRA rates. The web calculator allows three free checks per day.',
     }),
 })
 

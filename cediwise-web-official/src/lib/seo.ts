@@ -45,7 +45,7 @@ export const getOrganizationSchema = (): Record<string, unknown> => ({
     url: `${SITE_URL}/cediwise-smooth-light-logo.png`,
   },
   description:
-    'CediWise is a finance app for Ghana: PAYE and SSNIT checks, budgeting, SME ledger, debt tracking, and money lessons.',
+    'CediWise helps people in Ghana estimate take-home pay, plan a budget, track debt, and keep small-business records.',
   areaServed: { '@type': 'Country', name: 'Ghana' },
   address: {
     '@type': 'PostalAddress',
@@ -70,18 +70,29 @@ export interface SchemaGenerator {
   generate: () => Record<string, any>
 }
 
-export const getAppSchema = (): SchemaGenerator => ({
+/**
+ * App schema. The free `Offer` (price 0) describes the free app and calculator.
+ * Pass `{ freeOffer: false }` on pages about a paid plan so the markup does not
+ * advertise it as free.
+ */
+export const getAppSchema = (
+  options: { freeOffer?: boolean } = {},
+): SchemaGenerator => ({
   generate: () => ({
     '@context': 'https://schema.org',
     '@type': 'SoftwareApplication',
     name: 'CediWise',
     operatingSystem: 'Android, iOS',
     applicationCategory: 'FinanceApplication',
-    offers: {
-      '@type': 'Offer',
-      price: '0',
-      priceCurrency: 'GHS',
-    },
+    ...(options.freeOffer === false
+      ? {}
+      : {
+          offers: {
+            '@type': 'Offer',
+            price: '0',
+            priceCurrency: 'GHS',
+          },
+        }),
     downloadUrl: CEDIWISE_ANDROID_PLAY_STORE_URL,
     installUrl: CEDIWISE_IOS_APP_STORE_URL,
     featureList: [
@@ -121,15 +132,16 @@ export function createPageHead(options: {
 }) {
   const { path, title, description, schemas = [], extraLinks = [] } = options
   const url = absoluteUrl(path)
+  const pageTitle = `${title} | CediWise`
   return {
     meta: [
-      { title: `${title} — CediWise` },
+      { title: pageTitle },
       { name: 'description', content: description },
       { property: 'og:url', content: url },
-      { property: 'og:title', content: `${title} — CediWise` },
+      { property: 'og:title', content: pageTitle },
       { property: 'og:description', content: description },
       { property: 'og:image', content: OG_IMAGE },
-      { name: 'twitter:title', content: `${title} — CediWise` },
+      { name: 'twitter:title', content: pageTitle },
       { name: 'twitter:description', content: description },
       { name: 'twitter:image', content: OG_IMAGE },
     ],

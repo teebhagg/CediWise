@@ -6,9 +6,9 @@ import { TextAnimate } from '@/components/ui/text-animate'
 import { cn } from '@/lib/utils'
 
 const HERO_HEADLINES = [
-  'See your pay before payday',
-  'Budget with clarity',
-  'Know where every cedi goes',
+  'Check your pay before payday',
+  "Plan this month's spending",
+  'Track your debt payments',
 ] as const
 
 const ROTATE_MS = 4500

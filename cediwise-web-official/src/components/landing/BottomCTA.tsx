@@ -1,22 +1,22 @@
 'use client'
 
-import { ArrowRight01Icon } from '@hugeicons/core-free-icons'
-import { HugeiconsIcon } from '@hugeicons/react'
-import { AndroidIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
+import { GooglePlayIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
 import {
   CEDIWISE_ANDROID_PLAY_STORE_URL,
   CEDIWISE_IOS_APP_STORE_URL,
 } from '@/lib/storeLinks'
 import { Link } from '@tanstack/react-router'
-import { motion } from 'framer-motion'
+import { motion, useReducedMotion } from 'framer-motion'
 
 export function BottomCTA() {
+  const shouldReduceMotion = useReducedMotion()
+
   return (
     <section className="relative overflow-hidden py-24 lg:py-40">
       <div className="container mx-auto px-6">
         <motion.div
-          initial={{ opacity: 0, y: 40 }}
-          whileInView={{ opacity: 1, y: 0 }}
+          initial={shouldReduceMotion ? false : { opacity: 0, y: 40 }}
+          whileInView={shouldReduceMotion ? undefined : { opacity: 1, y: 0 }}
           viewport={{ once: true }}
           transition={{ duration: 0.8, ease: [0.22, 1, 0.36, 1] }}
           className="relative overflow-hidden rounded-[3rem] border border-white/10 bg-zinc-900/50 p-12 text-center backdrop-blur-2xl lg:p-24"
@@ -26,23 +26,12 @@ export function BottomCTA() {
           <div className="absolute -right-10 -bottom-10 size-40 rounded-full bg-primary/10 blur-3xl" />
 
           <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center gap-6 text-center">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.9 }}
-              whileInView={{ opacity: 1, scale: 1 }}
-              viewport={{ once: true }}
-              transition={{ delay: 0.2, duration: 0.5 }}
-              className="inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-1.5 text-sm font-medium text-primary"
-            >
-              Free to start
-            </motion.div>
-
             <h2 className="text-4xl font-bold tracking-tight text-white sm:text-6xl">
               Don&apos;t guess your take-home
             </h2>
 
             <p className="mx-auto max-w-xl text-lg text-zinc-400">
-              About 200 people use CediWise to check PAYE, plan spending, and keep SME records straight.
-              Salary check is free on the web. Budgeting and more live in the app.
+              Check your estimated take-home pay online. Use the app to plan spending or record business transactions.
             </p>
 
             <div className="flex flex-col items-center justify-center gap-4 sm:flex-row">
@@ -61,7 +50,7 @@ export function BottomCTA() {
                 rel="noopener noreferrer"
                 className="inline-flex cursor-pointer items-center justify-center gap-2 h-16 rounded-full border border-white/20 bg-white/10 px-8 text-lg font-bold text-white backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-white/[0.14] motion-safe:hover:scale-[1.02] motion-reduce:hover:scale-100"
               >
-                <AndroidIcon className="size-6 shrink-0" />
+                <GooglePlayIcon className="size-6 shrink-0" />
                 Android App
               </a>
               <a
@@ -91,74 +80,6 @@ export function BottomCTA() {
             </div>
           </div>
 
-          {/* Floating Minimal Elements */}
-          <motion.div
-            animate={{
-              y: [0, -20, 0],
-              rotate: [0, 5, 0],
-            }}
-            transition={{
-              duration: 5,
-              repeat: Infinity,
-              ease: 'easeInOut',
-            }}
-            className="absolute right-12 top-20 hidden lg:block"
-          >
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl shadow-2xl">
-              <div className="flex items-center gap-3">
-                <div className="size-8 rounded-full bg-emerald-500/20 text-emerald-500 flex items-center justify-center">
-                  <svg
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="3"
-                    className="size-4"
-                  >
-                    <path d="M5 13l4 4L19 7" />
-                  </svg>
-                </div>
-                <div className="text-left">
-                  <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-wider">
-                    Goal Met
-                  </p>
-                  <p className="text-sm font-bold text-white">
-                    Budget Complete
-                  </p>
-                </div>
-              </div>
-            </div>
-          </motion.div>
-
-          <motion.div
-            animate={{
-              y: [0, 20, 0],
-              rotate: [0, -5, 0],
-            }}
-            transition={{
-              duration: 6,
-              repeat: Infinity,
-              ease: 'easeInOut',
-              delay: 1,
-            }}
-            className="absolute left-12 bottom-20 hidden lg:block"
-          >
-            <div className="rounded-2xl border border-white/10 bg-white/5 p-4 backdrop-blur-xl shadow-2xl">
-              <div className="flex items-center gap-3">
-                <div className="size-8 rounded-full bg-primary/20 text-primary flex items-center justify-center">
-                  <HugeiconsIcon
-                    icon={ArrowRight01Icon}
-                    className="size-4 -rotate-45"
-                  />
-                </div>
-                <div className="text-left">
-                  <p className="text-[10px] text-zinc-500 uppercase font-bold tracking-wider">
-                    Growth
-                  </p>
-                  <p className="text-sm font-bold text-white">+12.4% Yield</p>
-                </div>
-              </div>
-            </div>
-          </motion.div>
         </motion.div>
       </div>
     </section>

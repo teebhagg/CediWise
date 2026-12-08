@@ -19,7 +19,26 @@ export function AppleIcon({ title, className, ...props }: IconProps) {
   )
 }
 
-/** Android robot mark — use inside links with aria-label on the parent. */
+/** Google Play Store mark — use inside links with aria-label on the parent. */
+export function GooglePlayIcon({ title, className, ...props }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      role={title ? 'img' : 'presentation'}
+      aria-hidden={title ? undefined : true}
+      className={className}
+      {...props}
+    >
+      {title ? <title>{title}</title> : null}
+      <path fill="#34A853" d="M1.5 2.2c-.31.34-.5.83-.5 1.46v16.68c0 .63.19 1.12.5 1.46l9.3-9.8L1.5 2.2Z" />
+      <path fill="#4285F4" d="m14.2 16.24-3.4-4.24L1.5 21.8c.48.51 1.25.57 2.1.1l10.6-5.66Z" />
+      <path fill="#FBBC04" d="m21.1 10.93-4.04-2.16-4.03 3.23 4.03 3.23 4.06-2.17c1.17-.63 1.17-1.5-.02-2.13Z" />
+      <path fill="#EA4335" d="M1.5 2.2 10.8 12l3.4-4.24L3.6 2.1c-.85-.46-1.62-.41-2.1.1Z" />
+    </svg>
+  )
+}
+
+/** Android robot mark for existing Android platform labels. */
 export function AndroidIcon({ title, className, ...props }: IconProps) {
   return (
     <svg

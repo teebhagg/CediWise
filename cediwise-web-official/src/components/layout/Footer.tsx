@@ -60,7 +60,7 @@ export function Footer() {
               </span>
             </div>
             <p className="text-zinc-400 text-sm leading-relaxed max-w-xs mb-8">
-              PAYE checks, budgeting, SME ledger. Built for Ghana, not imported templates.
+              Salary estimates, budgeting, and small-business records for Ghana.
             </p>
             <div className="flex gap-4">
               {socialLinks.map((social) => (
@@ -101,7 +101,7 @@ export function Footer() {
           <div className="lg:col-span-1">
             <h2 className="text-white font-bold mb-6">Newsletter</h2>
             <p className="text-zinc-400 text-sm mb-6">
-              A practical weekly brief on PAYE, budgeting, debt, and business money in Ghana.
+              CediWise updates and practical notes on PAYE, budgeting, debt, and business money in Ghana.
             </p>
             <NewsletterSignupForm source="footer" compact />
           </div>
@@ -116,23 +116,23 @@ export function Footer() {
             </span>
           </p>
           <div className="flex items-center gap-8">
-            <div className="flex items-center gap-2">
-              <div className="size-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span className="text-zinc-500 text-xs font-medium">
-                Systems Operational
-              </span>
-            </div>
+            <Link
+              to="/changelog"
+              className="text-zinc-500 text-xs font-medium transition-colors hover:text-white"
+            >
+              Product updates
+            </Link>
             <a
-              href="#about"
+              href="/privacy"
               className="text-zinc-500 text-xs hover:text-white transition-colors"
             >
-              Security
+              Privacy
             </a>
             <a
-              href="#about"
+              href="/terms"
               className="text-zinc-500 text-xs hover:text-white transition-colors"
             >
-              Compliance
+              Terms
             </a>
           </div>
         </div>

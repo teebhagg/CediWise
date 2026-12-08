@@ -4,12 +4,12 @@ import { DAILY_CALCULATOR_LIMIT } from '@/lib/salaryCalculatorUsage'
 export const HOME_FAQ = [
   {
     question: 'Is the salary calculator free?',
-    answer: `Yes. The web salary calculator is free and gives ${DAILY_CALCULATOR_LIMIT} free checks per day on the website. The limit resets at midnight Ghana time. Smart Budget and SME Ledger are paid app plans, and each includes a 30-day free trial.`,
+    answer: `Yes. The web salary calculator is free, with ${DAILY_CALCULATOR_LIMIT} checks a day that reset at midnight Ghana time. Smart Budget and SME Ledger are paid app plans. Eligible new subscribers get a free trial: 30 days through 19 December 2026, then 15 days from 20 December.`,
   },
   {
     question: 'Does CediWise use the 2026 GRA tax bands?',
     answer:
-      'Yes. PAYE and SSNIT calculations use the GRA 2026 tax bands and SSNIT rules, and the calculator shows each deduction on its own line. Check the figures against official GRA guidance before you file a return or query a payslip.',
+      'The calculator uses the 2026 GRA tax bands and SSNIT rules. It shows each deduction separately. Compare the estimate with your payslip and confirm questions with payroll or GRA.',
   },
   {
     question: 'How do I check my payslip with CediWise?',
@@ -19,12 +19,12 @@ export const HOME_FAQ = [
   {
     question: 'Can CediWise help me budget in cedis?',
     answer:
-      'Yes. Smart Budget sets a safe-to-spend limit after needs, wants, and savings. It includes recurring bills, spending charts by category, a debt dashboard with payoff plans, and offline sync for budget data.',
+      'Smart Budget helps you set category limits, track recurring bills, and review spending charts. It also includes debt tracking and offline access to budget data.',
   },
   {
     question: 'Can CediWise track VAT for a small business?',
     answer:
-      'Yes. The SME Ledger records sales and expenses, applies 20% VAT under VAT Act 1151, and alerts you as turnover nears GHS 750,000. It also produces a monthly profit and loss summary and a CSV export for your accountant.',
+      'The SME Ledger records sales and expenses, calculates VAT on eligible entries, and tracks turnover against the GHS 750,000 goods registration threshold. You can also review a monthly profit and loss summary and export a CSV for your accountant.',
   },
   {
     question: 'Which devices is the app on?',
@@ -34,7 +34,7 @@ export const HOME_FAQ = [
   {
     question: 'Is CediWise built for Ghana only?',
     answer:
-      'CediWise is built around Ghana. It covers GRA tax bands, SSNIT pension rules, mobile money (MoMo) budgeting, and the VAT Act for small businesses. Rules change, so confirm current figures with the relevant Ghanaian authority.',
+      'CediWise is designed for Ghanaian users. It includes GRA and SSNIT salary estimates, MoMo spending categories, and tools for small-business records. Tax rules can change, so confirm current requirements with the relevant authority.',
   },
 ]
 

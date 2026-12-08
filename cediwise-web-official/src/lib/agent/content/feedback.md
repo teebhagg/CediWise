@@ -1,6 +1,6 @@
 # Send feedback
 
-You use the app; we build it. Report bugs, request features, or say what confused you. Honest notes help most.
+Report a problem, suggest a feature, or tell us what was hard to use. Include what you expected to happen and what happened instead.
 
 The HTML page is the form. It asks for:
 

@@ -1,8 +1,9 @@
-import type { H3Event } from 'nitro/h3'
 import { getHeaders } from 'nitro/h3'
-import type { SupabaseClient } from '@supabase/supabase-js'
 import { createAdminClient, createAuthClient } from '../supabase/admin'
+import { safeFailure } from '../safeFailure'
 import { secureCompareHex, sha256Hex } from './crypto'
+import type { SupabaseClient } from '@supabase/supabase-js'
+import type { H3Event } from 'nitro/h3'
 import type { SmsImportBody } from './types'
 
 export type AuthFailureCode =
@@ -47,7 +48,7 @@ export function readAccessTokenFromEvent(event: H3Event): string | null {
   const fromH3 = tokenFromHeaderRecord(merged)
   if (fromH3) return fromH3
 
-  const reqHeaders = event.node?.req?.headers
+  const reqHeaders = event.node?.req.headers
   if (reqHeaders) {
     const normalized: Record<string, string | undefined> = {}
     for (const [key, value] of Object.entries(reqHeaders)) {
@@ -74,10 +75,11 @@ async function validateJwtWithClient(
   label: string,
 ): Promise<{ userId: string } | null> {
   const { data, error } = await client.auth.getUser(token)
-  if (error || !data.user?.id) {
-    console.error(`[sms-import] getUser failed (${label})`, error?.message ?? error)
+  if (error) {
+    console.error(`[sms-import] getUser failed (${label})`, safeFailure(error))
     return null
   }
+  if (!data.user.id) return null
   return { userId: data.user.id }
 }
 
@@ -96,7 +98,7 @@ async function authWithJwt(token: string): Promise<AuthResult> {
         return { ok: true, userId: anonResult.userId, method: 'jwt' }
       }
     } catch (anonConfigError) {
-      console.warn('[sms-import] anon auth client unavailable', anonConfigError)
+      console.warn('[sms-import] anon auth client unavailable', safeFailure(anonConfigError))
     }
 
     return {
@@ -106,7 +108,7 @@ async function authWithJwt(token: string): Promise<AuthResult> {
       code: 'invalid_token',
     }
   } catch (configError) {
-    console.error('[sms-import] auth configuration error', configError)
+    console.error('[sms-import] auth configuration error', safeFailure(configError))
     return {
       ok: false,
       status: 401,

@@ -44,7 +44,7 @@ We may offer promotional or annual pricing from time to time. Current prices are
 
 ### Free trial
 
-Smart Budget and SME Ledger include a 30-day free trial for eligible new subscribers. During the trial you can use paid features without charge. When the trial ends, you must subscribe to keep premium access unless you cancel or downgrade before the trial period expires.
+Eligible new Smart Budget and SME Ledger subscribers get a 30-day free trial through 19 December 2026. The trial changes to 15 days on 20 December 2026. During the trial you can use paid features without charge. Subscribe to keep premium access after it ends, or cancel or downgrade before then. Trial end dates already issued remain unchanged.
 
 ### Billing and payment methods
 

@@ -1,36 +1,36 @@
-# Run your business smarter
+# Keep business records in one ledger
 
-Stay on top of expenses and cash flow. Sales, costs, VAT, and records in one place.
+Record sales and expenses, review cash flow and VAT estimates, and export your ledger.
 
 ## What you get
 
-- **Sales and expenses:** Record money in and money out. Tag by category so reports make sense later.
-- **VAT handled for you:** 20% VAT calculated on eligible amounts. Less manual math, fewer mistakes.
-- **GHS 750K alert:** A running turnover total with a heads-up before you cross VAT registration territory.
-- **Monthly profit snapshot:** Revenue minus expenses for the month. See if the business actually made money.
-- **CSV for your accountant:** Export records instead of handing over a notebook.
-- **Side hustle friendly:** For traders, freelancers, and small shops. No accounting degree required.
+- **Sales and expenses:** Record income and costs, then group entries by category.
+- **VAT estimates:** Review VAT estimates for eligible entries in the ledger.
+- **Turnover tracking:** Compare recorded turnover with the GHS 750,000 goods registration threshold.
+- **Monthly profit summary:** Review monthly sales, expenses, and estimated profit.
+- **CSV export:** Export a file to share your records with an accountant.
+- **For small businesses:** Record transactions for a shop, freelance business, or side business.
 
-VAT rate: 20%, applied automatically under VAT Act 1151.
+The ledger estimates VAT on entries marked as taxable. Check current filing and registration requirements with GRA or a tax professional.
 
 ## What this is
 
-A simple business notebook inside your phone. You record sales (money coming in) and expenses (money going out). CediWise adds up totals, applies VAT where needed, and shows whether the month was profitable.
+Record sales and expenses, then review totals and estimated profit for the month. The ledger is designed for shops, online sellers, freelancers, and other small businesses.
 
 ## How it works
 
-1. Log a sale: amount, date, what you sold. Mark whether VAT applies.
-2. Log an expense: stock, delivery, airtime, packaging, transport.
-3. Check your dashboard: total sales, total costs, estimated profit, and VAT collected or owed where relevant.
-4. Watch turnover. If you sell goods and approach GHS 750,000 in annual turnover, the app warns you. Service businesses often need VAT registration earlier; the ledger still keeps your records straight.
+1. Record a sale. Enter the amount, date, and item. Mark whether VAT applies.
+2. Record an expense, such as stock, delivery, airtime, packaging, or transport.
+3. Review monthly sales, expenses, estimated profit, and VAT totals where they apply.
+4. Track turnover against the GHS 750,000 annual registration threshold for goods businesses. Registration rules can differ for service businesses, so check current GRA guidance.
 
 ## VAT in plain language
 
-VAT is a tax on sales. Registered businesses charge it, file returns, and pay GRA. Getting the math wrong or missing registration can mean penalties. The ledger does the 20% calculation on each entry.
+VAT is a tax on taxable sales. Registered businesses charge it and file returns with GRA. The ledger estimates VAT for entries marked as taxable. Confirm filing and registration obligations with GRA or a tax professional.
 
 ## Why records matter
 
-GRA can ask for proof of income and expenses. Digital records also help when you apply for a loan or need to show a partner how the business is doing.
+Keeping dated sales and expense records makes it easier to review business performance and prepare information for an accountant or lender.
 
 ## Works well with
 

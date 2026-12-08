@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { safeFailure } from '../../server/lib/safeFailure'
 
 export type ChangelogRecord = {
   version: string
@@ -153,6 +154,7 @@ export const getChangelogEntries = createServerFn({ method: 'GET' }).handler(
       url.searchParams.set('order', 'created_at.desc')
 
       const response = await fetch(url, {
+        signal: AbortSignal.timeout(8_000),
         headers: {
           apikey: serviceRoleKey,
           Authorization: `Bearer ${serviceRoleKey}`,
@@ -166,7 +168,7 @@ export const getChangelogEntries = createServerFn({ method: 'GET' }).handler(
       const entries = normalizeRows(await response.json())
       return mergeReleaseHistory(entries)
     } catch (error) {
-      console.error('[changelog] unable to load release history', error)
+      console.error('[changelog] unable to load release history', safeFailure(error))
       return distributionReleases
     }
   },

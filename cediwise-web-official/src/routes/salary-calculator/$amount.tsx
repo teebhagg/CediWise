@@ -1,19 +1,34 @@
 import { FeatureInsightLayout } from '@/components/features/FeatureInsightLayout'
 import { formatGhs } from '@/lib/formatGhs'
 import { GRA_PAYE_REFERENCE_URL } from '@/lib/ghanaTax'
+import { canonicalSalaryAmount, parseSalaryAmount } from '@/lib/salaryAmount'
 import { createPageHead, getAppSchema, getFAQSchema } from '@/lib/seo'
 import { CreditCardIcon } from '@hugeicons/core-free-icons'
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, notFound, redirect } from '@tanstack/react-router'
 
 export const Route = createFileRoute('/salary-calculator/$amount')({
   component: DynamicSalaryPage,
+  // Invalid amounts are a 404; `5,000` and `005000` redirect to `/5000` so each
+  // amount has one canonical URL.
+  beforeLoad: ({ params }) => {
+    const parsed = parseSalaryAmount(params.amount)
+    if (parsed == null) throw notFound()
+    const canonical = canonicalSalaryAmount(parsed)
+    if (params.amount !== canonical) {
+      throw redirect({
+        to: '/salary-calculator/$amount',
+        params: { amount: canonical },
+        statusCode: 301,
+      })
+    }
+  },
   head: ({ params }) => {
     const amount = params.amount
-    const formattedAmount = `GHS ${Number(amount).toLocaleString()}`
+    const formattedAmount = formatGhs(parseSalaryAmount(amount) ?? 0, 0)
     return createPageHead({
       path: `/salary-calculator/${amount}`,
-      title: `${formattedAmount} salary in Ghana — PAYE & SSNIT 2026`,
-      description: `What is take-home pay on a ${formattedAmount} gross monthly salary in Ghana? SSNIT, PAYE, and net explained with 2026 GRA rates.`,
+      title: `Take-home pay on a ${formattedAmount} salary in Ghana`,
+      description: `Estimate PAYE, SSNIT, and take-home pay on a ${formattedAmount} gross monthly salary using 2026 GRA rates.`,
       schemas: [
         getAppSchema(),
         getFAQSchema([
@@ -23,7 +38,7 @@ export const Route = createFileRoute('/salary-calculator/$amount')({
           },
           {
             question: `How much SSNIT is taken from ${formattedAmount}?`,
-            answer: `Employee SSNIT is 5.5% of gross salary up to the statutory cap. Tier 2 pension also applies. The calculator shows both amounts.`,
+            answer: `Employee SSNIT is 5.5% of gross salary up to the statutory cap. The calculator shows SSNIT, PAYE and net pay separately.`,
           },
         ]),
       ],
@@ -33,10 +48,7 @@ export const Route = createFileRoute('/salary-calculator/$amount')({
 
 function DynamicSalaryPage() {
   const { amount } = Route.useParams()
-  const numericAmount = Number(amount.replace(/,/g, ''))
-  const formattedAmount = Number.isFinite(numericAmount)
-    ? formatGhs(numericAmount, 0)
-    : `GHS ${amount}`
+  const formattedAmount = formatGhs(parseSalaryAmount(amount) ?? 0, 0)
 
   return (
     <FeatureInsightLayout

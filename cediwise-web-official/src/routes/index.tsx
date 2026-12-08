@@ -9,9 +9,9 @@ export const Route = createFileRoute('/')({
   head: () => {
     const pageHead = createPageHead({
       path: '/',
-      title: 'CediWise — PAYE Calculator & Budget App for Ghana',
+      title: 'Ghana PAYE calculator and budgeting app',
       description:
-        'Check PAYE and SSNIT against GRA 2026 tables, budget in cedis, and track SME VAT. Free salary calculator on the web. Android and iOS app.',
+        'Estimate your take-home pay with a free Ghana PAYE and SSNIT calculator. The CediWise app adds budgeting, debt tracking, and small-business records.',
       schemas: [getAppSchema(), getFAQSchema(HOME_FAQ)],
       extraLinks: [
         { rel: 'alternate', type: 'text/markdown', href: '/index.md' },

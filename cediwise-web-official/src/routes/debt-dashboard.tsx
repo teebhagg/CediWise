@@ -10,9 +10,9 @@ export const Route = createFileRoute('/debt-dashboard')({
     createPageHead({
       path: '/debt-dashboard',
       extraLinks: markdownAlternateLinks('/debt-dashboard'),
-      title: 'Eliminate debt faster',
+      title: 'Debt tracker and payoff planner',
       description:
-        'Track loans, balances, monthly repayments, and payoff dates in one place. See what extra payments save you.',
+        'Track loan balances and monthly payments. Compare estimated payoff dates and see how extra payments may affect the time to repay.',
     }),
 })
 
@@ -23,11 +23,6 @@ const APP_JSON_LD = {
   applicationCategory: 'FinanceApplication',
   operatingSystem: 'Android, iOS',
   url: absoluteUrl('/debt-dashboard'),
-  offers: {
-    '@type': 'Offer',
-    price: '0.00',
-    priceCurrency: 'GHS',
-  },
   areaServed: {
     '@type': 'Country',
     name: 'Ghana',
@@ -36,12 +31,12 @@ const APP_JSON_LD = {
 
 const highlights = [
   {
-    title: 'Everything in one list',
+    title: 'Track different debts',
     description:
-      'Bank loan, salary advance, susu, owing a friend. One total instead of five mental notes.',
+      'Record a bank loan, salary advance, susu contribution, or personal debt in the same list.',
   },
   {
-    title: 'Monthly load',
+    title: 'Monthly repayments',
     description:
       'See how much of your salary goes to debt repayments each month.',
   },
@@ -51,17 +46,17 @@ const highlights = [
       'Know when each loan ends if you keep paying as planned.',
   },
   {
-    title: 'Interest in plain GHS',
+    title: 'Estimated interest',
     description:
-      'Total interest over the life of the loan, not just the monthly instalment.',
+      'Review the estimated interest over the loan term alongside each monthly payment.',
   },
   {
-    title: 'Extra payment math',
+    title: 'Compare extra payments',
     description:
-      'See what happens if you add GHS 50 or GHS 200 to one payment.',
+      'Compare payoff estimates with an extra amount added to a payment.',
   },
   {
-    title: 'Tied to your budget',
+    title: 'Include payments in your budget',
     description:
       'Debt payments count as spending in your monthly plan.',
   },
@@ -71,51 +66,46 @@ function DebtDashboardPage() {
   return (
     <>
       <FeatureInsightLayout
-        title="Eliminate debt faster."
+        title="Plan your debt payments."
         tagline="Debt"
-        description="Track balances, repayments, and progress. See what you owe, what it costs, and what to pay first."
+        description="Track loan balances and repayments. Compare estimated payoff dates and see how extra payments may affect the schedule."
         icon={TrendingDown}
         iconBgColor="bg-rose-500/20"
         image="/assets/ios/img-12.webp"
         highlights={highlights}
       >
-        <h2>What this is</h2>
+        <h2>What the debt dashboard tracks</h2>
         <p>
-          Most people know they have debt. Few know the full number. The debt dashboard is a single
-          screen for every loan, advance, and balance you are paying down. You enter what you owe,
-          what you pay monthly, and the app does the rest.
+          Add each loan or balance, along with its repayment amount and interest rate when you know
+          it. The dashboard totals what you owe and what you pay each month.
         </p>
 
-        <h2>How it works (step by step)</h2>
+        <h2>Review your payoff plan</h2>
         <p>
-          <strong>1. Add each debt.</strong> Name it (e.g. &quot;Fidelity personal loan&quot;), enter
-          remaining balance, interest if you know it, and monthly payment.
+          <strong>Add each debt.</strong> Enter its name, remaining balance, interest rate if known,
+          and monthly payment.
         </p>
         <p>
-          <strong>2. See the totals.</strong> Total owed across all debts. Total going out each month.
-          That is your real debt load.
+          <strong>Check the totals.</strong> Review your combined balance and monthly repayments.
         </p>
         <p>
-          <strong>3. Watch progress.</strong> Each payment reduces the balance. You see which debts are
-          almost done and which are barely moving.
+          <strong>Record payments.</strong> Update each balance after you pay to see your progress.
         </p>
         <p>
-          <strong>4. Try &quot;what if&quot;.</strong> Add an extra GHS 100 this month. The app shows
-          how much interest you skip and how much sooner you finish.
+          <strong>Compare an extra payment.</strong> Enter an additional amount to see how it may
+          change the estimated payoff date and interest.
         </p>
 
         <h2>Debt-to-income (in plain language)</h2>
         <p>
-          If half your salary goes to loans, saving and emergencies get hard. CediWise compares your
-          debt payments to your income and flags when the ratio is high. It is a simple health check,
-          not a lecture.
+          Debt-to-income compares your monthly debt payments with your income. Use the ratio as one
+          part of your budget review. It does not determine whether a loan is affordable on its own.
         </p>
 
         <h2>Common in Ghana</h2>
         <p>
-          Salary advances from work. Mobile money loans. Susu or informal borrowing. Credit from shops.
-          Keeping these in your head is stressful. Writing them in one app is how you decide what to
-          clear first and when to stop borrowing.
+          Record salary advances, MoMo loans, susu obligations, and shop credit alongside bank loans.
+          Seeing the balances together can help you compare repayment priorities.
         </p>
 
         <h2>Works well with</h2>

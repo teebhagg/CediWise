@@ -10,9 +10,9 @@ export const Route = createFileRoute('/budgeting-tool')({
     createPageHead({
       path: '/budgeting-tool',
       extraLinks: markdownAlternateLinks('/budgeting-tool'),
-      title: 'Budget with clarity',
+      title: 'Ghana budgeting app for monthly expenses',
       description:
-        'See where your money goes, how much you can spend today, and when cash might run low. Ghana budgeting app in cedis.',
+        'Plan a monthly budget in cedis. Set category limits, record MoMo or cash expenses, and check how much remains for the month.',
     }),
 })
 
@@ -23,11 +23,6 @@ const APP_JSON_LD = {
   applicationCategory: 'FinanceApplication',
   operatingSystem: 'Android, iOS',
   url: absoluteUrl('/budgeting-tool'),
-  offers: {
-    '@type': 'Offer',
-    price: '0.00',
-    priceCurrency: 'GHS',
-  },
   areaServed: {
     '@type': 'Country',
     name: 'Ghana',
@@ -36,34 +31,34 @@ const APP_JSON_LD = {
 
 const highlights = [
   {
-    title: 'Categories that make sense',
+    title: 'Set category limits',
     description:
-      'Food, transport, rent, MoMo, savings. Set a limit per category instead of guessing.',
+      'Set limits for food, transport, rent, MoMo, and savings.',
   },
   {
-    title: 'Spent vs left',
+    title: 'See what remains',
     description:
-      'A simple bar shows what you have used and what is still available this month.',
+      'Check how much of each category you have spent and how much is left this month.',
   },
   {
     title: 'Safe to spend today',
     description:
-      'The app tells you how much you can spend today without breaking the month.',
+      'Check the daily amount available based on your budget for the month.',
   },
   {
-    title: 'Run-out date',
+    title: 'Spending estimate',
     description:
-      'If you keep spending at this pace, you see roughly when money might finish.',
+      'See an estimate of when your available money may run out if spending continues at the same pace.',
   },
   {
     title: 'Spending charts',
     description:
-      'Bar, line, and donut views so you can spot what ate your salary.',
+      'Use bar, line, and donut charts to review spending by category and period.',
   },
   {
     title: 'Works offline',
     description:
-      'Log expenses on the go. Sync when you are back online.',
+      'Record expenses offline and sync them when you reconnect.',
   },
 ]
 
@@ -71,51 +66,42 @@ function BudgetingToolPage() {
   return (
     <>
       <FeatureInsightLayout
-        title="Budget with clarity."
+        title="Plan your monthly budget."
         tagline="Budgeting"
-        description="See where your money goes and plan the month ahead. Built for cedis, MoMo, and real Ghana spending."
+        description="Set spending limits in cedis, track MoMo and cash expenses, and see what remains for the month."
         icon={ChartLineDataIcon}
         iconBgColor="bg-primary/30"
         image="/assets/ios/img-2.webp"
         highlights={highlights}
       >
-        <h2>What this is</h2>
+        <h2>What the budget tracks</h2>
         <p>
-          A budget is just a plan for your money. You decide how much goes to rent, food, transport,
-          church, family support, savings, and everything else. Then you log what you actually spend.
-          CediWise shows the gap between the plan and reality before you are surprised on the 25th.
+          Add your income, choose spending categories, and set a limit for each one. As you log
+          expenses, CediWise shows how your spending compares with the plan.
         </p>
 
-        <h2>How it works (step by step)</h2>
+        <h2>Set up a budget</h2>
         <p>
-          <strong>1. Start with your take-home pay.</strong> Use the salary calculator or type your net
-          income. That is the pot you are working with this month.
+          <strong>Start with your take-home pay.</strong> Use the salary calculator or enter your net
+          income for the month.
         </p>
         <p>
-          <strong>2. Split it into categories.</strong> Needs (rent, utilities, food), wants (eating out,
-          data bundles), and savings. You can use the 50/30/20 idea as a starting point or set your own
-          numbers.
+          <strong>Set category limits.</strong> Add rent, utilities, food, data, savings, and other
+          expenses. Use the 50/30/20 rule as a guide or choose your own amounts.
         </p>
         <p>
-          <strong>3. Log spending as it happens.</strong> GHS 45 on trotro, GHS 200 MoMo transfer, GHS 80
-          at the market. Each entry updates your progress bars.
+          <strong>Record expenses.</strong> Add cash and MoMo spending as it happens. Each entry
+          updates the amounts left in your categories.
         </p>
         <p>
-          <strong>4. Check safe-to-spend.</strong> The app answers: &quot;If I keep going like this, when
-          does money run out?&quot; and &quot;How much can I spend today?&quot;
-        </p>
-
-        <h2>Spending insights (built in)</h2>
-        <p>
-          Charts break down spending by category and by week or month. That is how you catch the small
-          leaks: daily food, ride fares, subscriptions you forgot, repeated MoMo charges. No separate
-          tool to learn. It lives inside your budget.
+          <strong>Review what remains.</strong> Check your daily spending estimate and how much is
+          left for the rest of the month.
         </p>
 
-        <h2>Who this helps</h2>
+        <h2>Review spending</h2>
         <p>
-          Salaried workers who earn okay but still run dry before month end. People paid in cash and
-          MoMo who never see a bank statement. Anyone tired of opening Notes or Excel every evening.
+          Charts group your logged expenses by category and time period. Review food, transport,
+          subscriptions, and MoMo entries from the same budget screen.
         </p>
 
         <h2>Works well with</h2>

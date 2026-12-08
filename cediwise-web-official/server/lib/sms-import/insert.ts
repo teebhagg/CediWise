@@ -2,12 +2,20 @@ import { pickCategoryForSms } from './categoryRules'
 import { buildDedupeKey, parseGhanaMoMoSms } from './parser'
 import { hmacSha256Hex } from './crypto'
 import type { PostgrestError, SupabaseClient } from '@supabase/supabase-js'
-import type { ImportStatus, ParsedSms, SmsImportResult, StructuredCandidate } from './types'
+import type {
+  ImportStatus,
+  ParsedSms,
+  SmsImportCaptureMethod,
+  SmsImportQuotaErrorCode,
+  SmsImportResult,
+  StructuredCandidate,
+} from './types'
 
 type ImportMessageInput = {
   message: string
   sender?: string
   receivedAt?: string
+  captureMethod?: SmsImportCaptureMethod
 }
 
 type ImportLogRow = {
@@ -42,6 +50,33 @@ export class ClientImportConflictError extends Error {
   }
 }
 
+export class SmsImportQuotaExceededError extends Error {
+  readonly errorCode: SmsImportQuotaErrorCode
+  readonly userMessage: string
+
+  constructor(limit: 'total' | 'automatic') {
+    const errorCode = limit === 'total'
+      ? 'sms_import_total_limit_exceeded'
+      : 'sms_import_automatic_limit_exceeded'
+    const userMessage = limit === 'total'
+      ? 'You have used the Free plan’s 20 SMS imports for this month. Upgrade to Smart Budget for unlimited imports.'
+      : 'You have used the Free plan’s 10 automatic SMS imports for this month. Paste imports can use any remaining monthly allowance, or upgrade for unlimited imports.'
+    super(errorCode)
+    this.name = 'SmsImportQuotaExceededError'
+    this.errorCode = errorCode
+    this.userMessage = userMessage
+  }
+}
+
+function quotaLimitFromDatabaseError(error: { message?: string; details?: string | null; hint?: string | null }): 'total' | 'automatic' | null {
+  const databaseMessage = [error.message, error.details, error.hint]
+    .filter(Boolean)
+    .join(' ')
+  if (databaseMessage.includes('sms_import_total_limit_exceeded')) return 'total'
+  if (databaseMessage.includes('sms_import_automatic_limit_exceeded')) return 'automatic'
+  return null
+}
+
 function canonicalCandidate(candidate: StructuredCandidate): string {
   return JSON.stringify([
     candidate.schemaVersion,
@@ -62,6 +97,7 @@ export async function importStructuredCandidate(
   admin: SupabaseClient,
   userId: string,
   candidate: StructuredCandidate,
+  captureMethod: SmsImportCaptureMethod = 'manual',
 ): Promise<SmsImportResult> {
   if (
     candidate.eventType === 'p2p_send' &&
@@ -117,11 +153,13 @@ export async function importStructuredCandidate(
   const { data, error } = await admin.rpc('import_structured_momo_expense', {
     p_user_id: userId,
     p_candidate: legacyDedupeKey
-      ? { ...candidateForStorage, legacyDedupeKey }
-      : candidateForStorage,
+      ? { ...candidateForStorage, legacyDedupeKey, captureMethod }
+      : { ...candidateForStorage, captureMethod },
     p_fallback_hmac: fallbackHmac,
   })
   if (error) {
+    const quotaLimit = quotaLimitFromDatabaseError(error)
+    if (quotaLimit) throw new SmsImportQuotaExceededError(quotaLimit)
     if (error.message.includes('no_active_budget_cycle')) {
       throw new NoActiveBudgetCycleError()
     }
@@ -233,6 +271,16 @@ function buildNote(parsed: ParsedSms): string {
   const who = parsed.counterparty?.trim() || 'Unknown'
   const suffix = parsed.txId ? ` (#${parsed.txId})` : ''
   return `MoMo → ${who}${suffix}`
+}
+
+function buildStoredParseMetadata(parsed: ParsedSms): Pick<ParsedSms, 'txId' | 'reference'> {
+  // These identifiers are needed only to link legacy imports to later reversal
+  // alerts. Amount, balance, counterparty, and confidence already have their
+  // owning transaction/outcome fields and are not duplicated in the audit log.
+  return {
+    txId: parsed.txId,
+    reference: parsed.reference,
+  }
 }
 
 function parseOccurredAt(receivedAt: string | undefined): string {
@@ -358,11 +406,15 @@ async function insertImportLog(
   const now = new Date().toISOString()
   const updateValues = {
     provider: parsed.provider,
-    sender: input.sender ?? null,
-    raw_message: input.message,
+    sender: null,
+    // Parse the SMS in memory, but never retain its body in the import log.
+    // The database constraint added with the privacy migration enforces this
+    // invariant for every writer, including older application instances.
+    raw_message: null,
+    capture_method: input.captureMethod ?? 'manual',
     parse_status: isExpenseAttempt ? 'processing' : row.parse_status,
     parse_error: row.parse_error ?? null,
-    parsed,
+    parsed: buildStoredParseMetadata(parsed),
     attempt_started_at: isExpenseAttempt ? now : null,
   }
   const selectFields = 'id, budget_transaction_id, parse_status, parse_error, created_at, attempt_started_at'
@@ -377,6 +429,8 @@ async function insertImportLog(
     .single()
 
   if (error) {
+    const quotaLimit = quotaLimitFromDatabaseError(error)
+    if (quotaLimit) throw new SmsImportQuotaExceededError(quotaLimit)
     if (isUniqueViolation(error)) {
       const existing = await fetchImportLogByDedupeKey(admin, userId, dedupeKey)
       if (existing && isStalePendingLog(existing)) {

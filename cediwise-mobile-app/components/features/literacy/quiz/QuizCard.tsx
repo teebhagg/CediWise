@@ -489,6 +489,6 @@ const styles = StyleSheet.create({
   nextButtonText: {
     fontSize: 15,
     fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
+    color: "#000000",
   },
 });

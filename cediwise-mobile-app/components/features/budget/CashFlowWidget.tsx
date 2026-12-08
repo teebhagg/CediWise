@@ -242,7 +242,7 @@ export function CashFlowWidget({
             accessibilityLabel="Set up cash flow"
             accessibilityHint="Add your balance to see safe-to-spend and projections"
             className="py-3 rounded-xl bg-emerald-500 active:bg-emerald-600 items-center">
-            <Text className="text-slate-900 font-bold text-sm">
+            <Text className="text-black font-bold text-sm">
               Set up in under a minute
             </Text>
           </Pressable>

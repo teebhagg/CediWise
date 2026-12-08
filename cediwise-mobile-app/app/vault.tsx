@@ -215,7 +215,7 @@ function VaultScreenInner() {
             className="rounded-full bg-emerald-500"
             accessibilityLabel="Set or edit starting balance"
             accessibilityRole="button">
-            <Plus size={22} color="#020617" />
+            <Plus size={22} color="#000000" />
           </Pressable>,
         ]}
       />

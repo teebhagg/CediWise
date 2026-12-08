@@ -713,7 +713,7 @@ export default function BudgetScreen() {
                       onPress={() => router.push("/budget/categories")}
                       className="mt-3 flex-row items-center justify-center gap-2 py-3 rounded-xl bg-emerald-500 border border-emerald-400/50 active:bg-emerald-600">
                       <Plus size={16} color="#020617" />
-                      <Text className="text-slate-900 font-semibold">Add categories</Text>
+                      <Text className="text-black font-semibold">Add categories</Text>
                     </Pressable>
                   </Card>
                 ) : null}

@@ -53,7 +53,7 @@ export function CancelPlanDialog({
       description={description}
       primaryLabel={isCard ? "Open Paystack" : isInGracePeriod ? "Stop my plan" : "Cancel plan"}
       primaryButtonClassName={isCard ? "bg-emerald-500" : "bg-danger"}
-      primaryLabelClassName={isCard ? "text-slate-950" : "text-danger-foreground"}
+      primaryLabelClassName={isCard ? "text-black" : "text-danger-foreground"}
       primaryDisabled={methodIsUnknown || !date}
       onPrimary={onConfirm}
       secondaryLabel="Not now"

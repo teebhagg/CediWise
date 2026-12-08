@@ -31,7 +31,7 @@ export function PrimaryButton({
   onPress,
   className,
   style,
-  activityIndicatorColor = '#020617',
+  activityIndicatorColor = '#000000',
   accessibilityLabel,
   accessibilityHint,
   accessibilityRole = 'button',
@@ -73,7 +73,7 @@ export function PrimaryButton({
       {loading ? (
         <ActivityIndicator color={activityIndicatorColor} />
       ) : typeof children === 'string' ? (
-        <ButtonText className="text-slate-900 text-base">
+        <ButtonText className="text-black text-base">
           {children}
         </ButtonText>
       ) : (

@@ -117,7 +117,7 @@ export function SalaryResetModal({
             <ActivityIndicator size="small" color="#020617" />
           ) : null}
           <Text
-            className={`font-bold text-base ${isValid && !isSubmitting ? "text-slate-900" : "text-slate-500"
+            className={`font-bold text-base ${isValid && !isSubmitting ? "text-black" : "text-slate-500"
               }`}>
             {isSubmitting ? "Resetting…" : "Reset my month"}
           </Text>

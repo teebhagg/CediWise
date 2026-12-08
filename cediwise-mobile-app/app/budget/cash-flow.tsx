@@ -217,7 +217,7 @@ export default function BudgetCashFlowScreen() {
             <Pressable
               onPress={() => setShowSetupModal(true)}
               className="py-3 rounded-xl bg-emerald-500 active:bg-emerald-600 items-center">
-              <Text className="text-slate-900 font-bold text-sm">
+              <Text className="text-black font-bold text-sm">
                 Find my run-out date
               </Text>
             </Pressable>

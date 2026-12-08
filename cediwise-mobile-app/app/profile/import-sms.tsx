@@ -804,7 +804,7 @@ export default function ImportSmsScreen() {
                           onPress={() => void resolveQueueItem(item, "expense")}
                           className="min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 px-3"
                         >
-                          <Text className="font-semibold text-emerald-950">Add as expense</Text>
+                          <Text className="font-semibold text-black">Add as expense</Text>
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
@@ -901,8 +901,8 @@ export default function ImportSmsScreen() {
                 onPress={() => void scanHistory()}
                 className={`mt-3 min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-emerald-500 ${scanButton.disabled ? "opacity-70" : ""}`}
               >
-                {scanButton.showSpinner ? <ActivityIndicator color="#052e22" accessibilityElementsHidden importantForAccessibility="no" /> : <RefreshCw color="#052e22" size={18} />}
-                <Text className="font-bold text-emerald-950">{scanButton.title}</Text>
+                {scanButton.showSpinner ? <ActivityIndicator color="#000000" accessibilityElementsHidden importantForAccessibility="no" /> : <RefreshCw color="#052e22" size={18} />}
+                <Text className="font-bold text-black">{scanButton.title}</Text>
               </Pressable>
             </Card>
           </>

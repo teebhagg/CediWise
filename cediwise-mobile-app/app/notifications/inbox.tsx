@@ -345,7 +345,7 @@ export default function AnnouncementInboxScreen() {
               onPress={handleOpenDeepLink}
               className="h-12 rounded-xl bg-emerald-500"
             >
-              <Button.Label className="text-slate-900 font-semibold">
+              <Button.Label className="text-black font-semibold">
                 Open in app
               </Button.Label>
             </Button>

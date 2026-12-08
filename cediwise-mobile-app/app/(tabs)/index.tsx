@@ -691,8 +691,8 @@ export default function DashboardScreen() {
                     accessibilityHint="Opens expense entry."
                     accessibilityRole="button"
                     className="w-full min-h-[48px] rounded-full py-3 bg-emerald-500 flex-row items-center justify-center gap-2">
-                      <Plus size={20} color="#020617" />
-                    <Text className="font-normal text-base text-slate-900 text-center" style={{ flexShrink: 0 }}>Add expense</Text>
+                      <Plus size={20} color="#000000" />
+                    <Text className="font-normal text-base text-black text-center" style={{ flexShrink: 0 }}>Add expense</Text>
                   </Pressable>
                 </View>
               ) : null}

@@ -320,7 +320,7 @@ export default function BudgetTemplatesScreen() {
                     onPress={closeApplyModal}
                     className="w-full h-12 rounded-xl bg-slate-600/80 border-0"
                   >
-                    <Button.Label className="text-white font-semibold">Cancel</Button.Label>
+                    <Button.Label className="text-black font-semibold">Cancel</Button.Label>
                   </Button>
                 </View>
               )}
@@ -407,7 +407,7 @@ const FilterChip = React.memo(function FilterChip({
       }
     >
       <Text
-        className={selected ? "text-white" : "text-slate-400"}
+        className={selected ? "text-black" : "text-slate-400"}
         style={{ fontFamily: "Figtree-Medium", fontSize: 14 }}
       >
         {label}
@@ -498,10 +498,10 @@ const TemplateCard = React.memo(function TemplateCard({
           onPress={() => onApply(template)}
           className="flex-row items-center justify-center gap-2 py-3.5 px-5 rounded-xl bg-emerald-500 active:opacity-60"
         >
-          <Text className="text-white text-[15px]" style={{ fontFamily: "Figtree-SemiBold" }}>
+          <Text className="text-black text-[15px]" style={{ fontFamily: "Figtree-SemiBold" }}>
             Apply Template
           </Text>
-          <ChevronRight size={20} color="#FFFFFF" />
+          <ChevronRight size={20} color="#000000" />
         </Pressable>
       </Card>
     </Animated.View>

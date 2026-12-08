@@ -102,7 +102,7 @@ export function AIActionCard({
         {renderFooter(
           "Confirm Payment",
           "bg-emerald-500",
-          "text-slate-900",
+          "text-black",
           parseFiniteMoney(message.payload.amount) === null,
         )}
       </Card>
@@ -195,7 +195,7 @@ export function AIActionCard({
             Savings: <Text className="text-amber-400 font-bold">{savings}%</Text>
           </Text>
         </View>
-        {renderFooter("Apply Changes", "bg-amber-500", "text-slate-900")}
+        {renderFooter("Apply Changes", "bg-amber-500", "text-black")}
       </Card>
     );
   }
@@ -282,7 +282,7 @@ export function AIActionCard({
       {renderFooter(
         "Confirm",
         "bg-emerald-500",
-        "text-slate-900",
+        "text-black",
         blocked > 0 || lines.length === 0 || anyAmtInvalid,
       )}
     </Card>

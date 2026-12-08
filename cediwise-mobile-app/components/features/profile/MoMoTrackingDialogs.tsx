@@ -298,7 +298,7 @@ export function MoMoSmsExpenseReviewDialog({
       onSecondary={onCancel}
       loading={saving}
       primaryButtonClassName="bg-emerald-500"
-      primaryLabelClassName="text-slate-950"
+      primaryLabelClassName="text-black"
       secondaryButtonClassName="bg-rose-500/15 border-0"
       secondaryLabelClassName="text-rose-300 font-semibold"
     >

@@ -111,7 +111,7 @@ export function AppDialog({
   scrollableChildren = false,
   childrenMaxHeight,
   primaryButtonClassName = "bg-emerald-500",
-  primaryLabelClassName = "text-slate-950",
+  primaryLabelClassName = "text-black",
   secondaryButtonClassName = "bg-slate-600/80 border-0",
   secondaryLabelClassName = "text-white font-semibold",
   primaryDisabled = false,

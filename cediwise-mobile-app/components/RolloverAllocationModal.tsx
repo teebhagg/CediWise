@@ -520,7 +520,7 @@ export function RolloverAllocationModal({
                 isDisabled={!isValid}
                 className="h-12 rounded-full bg-emerald-500"
               >
-                <Button.Label className="text-slate-900 font-semibold">
+                <Button.Label className="text-black font-semibold">
                   {totalAmount > 0 && destinations.length > 0
                     ? "Confirm allocation"
                     : "Start cycle"}

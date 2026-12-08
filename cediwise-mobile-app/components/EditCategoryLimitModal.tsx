@@ -166,7 +166,7 @@ export function EditCategoryLimitModal({
                   </View>
 
                   <Button variant="primary" onPress={handleSave} className="mt-1.5 h-12 rounded-full bg-emerald-500">
-                    <Button.Label className="text-slate-900 font-semibold">Save limit</Button.Label>
+                    <Button.Label className="text-black font-semibold">Save limit</Button.Label>
                   </Button>
                 </View>
               </ScrollView>

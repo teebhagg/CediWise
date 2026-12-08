@@ -159,7 +159,7 @@ export function AIChatHistoryPopover(props: AIChatHistoryPopoverProps) {
                         <Menu.ItemTitle
                           numberOfLines={1}
                           className={`text-sm ${
-                            isActive ? "text-white font-semibold" : "text-slate-300"
+                            isActive ? "text-black font-semibold" : "text-slate-300"
                           }`}
                         >
                           {session.title}

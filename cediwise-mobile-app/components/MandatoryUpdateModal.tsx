@@ -118,7 +118,7 @@ export function MandatoryUpdateModal({
                     onPress={onUpdatePress}
                     className="w-full h-12 rounded-xl bg-emerald-500"
                   >
-                    <Button.Label className="text-slate-950 font-semibold">
+                    <Button.Label className="text-black font-semibold">
                       Update CediWise
                     </Button.Label>
                   </Button>

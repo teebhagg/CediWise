@@ -124,7 +124,7 @@ export function BudgetReconcileSheet({
             {rebalanceLoading ? (
               <ActivityIndicator color="#020617" />
             ) : (
-              <Button.Label className="font-semibold text-slate-950">
+              <Button.Label className="font-semibold text-black">
                 Balance for me
               </Button.Label>
             )}

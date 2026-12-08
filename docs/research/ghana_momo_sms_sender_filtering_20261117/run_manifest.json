@@ -1,0 +1,95 @@
+{
+  "run_date": "2026-11-17",
+  "query": "Research current MTN Mobile Money, Telecel Cash, and AirtelTigo/AT Money SMS sender names; improve Android inbox scan and auto-capture filters; test realistic and adversarial failure modes.",
+  "mode": "deep research with local implementation and test review",
+  "scope": {
+    "project": "CediWise",
+    "platform": "Android",
+    "backend": "local source only; no remote Supabase access"
+  },
+  "assumptions": [
+    "Official sender evidence is limited to the exact scope stated by the carrier page.",
+    "Community parser examples inform compatibility but do not certify carrier sender IDs.",
+    "Synthetic fixture success does not establish physical-device or live-carrier behavior."
+  ],
+  "sources": {
+    "public": 18,
+    "local_repository_or_tests": 5,
+    "local_emulator_runtime": 1,
+    "total": 24,
+    "registry": "sources.jsonl"
+  },
+  "evidence_files": [
+    "evidence.jsonl",
+    "claims.jsonl"
+  ],
+  "artifacts": [
+    "research_report_20261117_ghana_momo_sms_sender_filtering.md",
+    "research_report_20261117_ghana_momo_sms_sender_filtering.html",
+    "research_report_20261117_ghana_momo_sms_sender_filtering.pdf",
+    "sources.jsonl",
+    "evidence.jsonl",
+    "claims.jsonl",
+    "run_manifest.json"
+  ],
+  "verification": [
+    {
+      "command": "npx jest --runInBand --coverage=false services/__tests__/smsImportClient.test.ts services/__tests__/smsAdversarial100.test.ts services/__tests__/androidMoMoQueue.test.ts services/__tests__/momoSmsFilters.test.ts services/__tests__/momoImportCandidate.test.ts services/__tests__/momoSmsExpensePreview.test.ts services/__tests__/useSmsImport.test.ts",
+      "result": "PASS: 7 suites, 182 tests"
+    },
+    {
+      "command": "npx jest --runInBand --coverage=false",
+      "result": "PASS: 83 suites, 915 tests"
+    },
+    {
+      "command": "npx tsc --noEmit",
+      "result": "BLOCKED: TS2532 at pre-existing unrelated untracked contexts/IOSHeaderCoordinatorContext.tsx:271"
+    },
+    {
+      "command": "npx tsc --noEmit --project /private/tmp/cediwise-sms-tsconfig.json --typeRoots /Users/mac/Documents/Projects/CediWise/cediwise-mobile-app/node_modules/@types",
+      "result": "PASS: changed MoMo SMS TypeScript sources and tests only"
+    },
+    {
+      "command": "./gradlew :app:compileDebugKotlin --no-daemon",
+      "result": "PASS: canonical parser sources synchronized into generated Android tree; 572 tasks, 5 executed"
+    },
+    {
+      "command": "git diff --check -- [SMS source and test files]",
+      "result": "PASS"
+    },
+    {
+      "command": "git diff --check",
+      "result": "WARN: reports whitespace in unrelated pre-existing cediwise-mobile-app/patches/react-native-calendar-datepicker+1.2.2.patch; that file was not changed"
+    },
+    {
+      "command": "validate_report.py --report research_report_20261117_ghana_momo_sms_sender_filtering.md",
+      "result": "PASS: all report checks"
+    },
+    {
+      "command": "verify_citations.py --report research_report_20261117_ghana_momo_sms_sender_filtering.md",
+      "result": "NETWORK-LIMITED: all 18 URL checks failed at DNS resolution in this shell; sources were researched through live web retrieval during this task"
+    },
+    {
+      "command": "verify_html.py --html research_report_20261117_ghana_momo_sms_sender_filtering.html --md research_report_20261117_ghana_momo_sms_sender_filtering.md",
+      "result": "PASS: all section and content checks"
+    },
+    {
+      "command": "Android emulator SMS import screen: Scan SMS after injecting one unique emulator-console fixture",
+      "result": "PASS WITH LIMITED SCOPE: one GHS 40.25 MobileMoney candidate surfaced; canceled without submission and deleted the tagged row; inbox had 100 total rows (99 pre-existing) and displayed 43 candidates, 42 others unaudited"
+    },
+    {
+      "command": "Parse each line of sources.jsonl, evidence.jsonl, and claims.jsonl as JSON",
+      "result": "PASS: 24 source records, 32 evidence records, and 14 claim records"
+    }
+  ],
+  "not_tested": [
+    "Background worker authentication, retries, or upload",
+    "Auto-capture runtime; release flag remains disabled",
+    "Remote Supabase project or production data",
+    "Ghana carrier SIM transaction or authenticated carrier sender header",
+    "Permission-denial/revocation path, native auto-capture receiver processing, and background worker upload",
+    "The 99 pre-existing emulator inbox rows; scan showed 43 candidates but only the unique synthetic test row was attributed"
+  ],
+  "pdf_status": "Regenerated from the final Markdown-rendered HTML via LibreOffice headless conversion; 16 A4 pages. Fontconfig reported unavailable writable cache directories, but PDF export succeeded and pdfinfo confirmed a valid 16-page PDF.",
+  "environment_cleanup": "The uniquely tagged emulator SMS was deleted after scan verification; adb was restored to non-root mode; CediWise was left on the SMS import screen. No remote Supabase was contacted."
+}

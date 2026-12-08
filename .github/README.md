@@ -4,11 +4,11 @@
 
 ## Workflows (summary)
 
-| File | Role |
-| ---- | ---- |
-| `mobile-app-pr-check.yml` | PRs to `main`: mobile ESLint + TypeScript check |
-| `build-android-release.yml` | EAS Android AAB (local build), Play Store submit, `app_versions` update |
-| `build-ios-release.yml` | EAS iOS production build + App Store Connect auto-submit, `app_versions` update |
+| File                        | Role                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| `mobile-app-pr-check.yml`   | PRs to `main`: mobile ESLint + TypeScript check                                 |
+| `build-android-release.yml` | EAS Android AAB (cloud) + Play `--auto-submit`, `app_versions` update (local path commented in workflow) |
+| `build-ios-release.yml`     | EAS iOS production build + App Store Connect auto-submit, `app_versions` update |
 
 ## Secrets (GitHub → Settings → Secrets and variables → Actions)
 

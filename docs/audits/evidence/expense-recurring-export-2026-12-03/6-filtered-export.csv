@@ -1,0 +1,22 @@
+﻿CediWise expense history
+Exported at (UTC): 2026-12-03T16:50:43.671Z
+Records included: 11
+Currency: GHS
+Search: All
+Bucket: All
+Month: All time
+Category: Groceries
+Time zone: Africa/Accra
+
+Occurred at (UTC),Bucket,Category,Note,Amount (GHS)
+2026-12-03T08:47:42.156Z,needs,Groceries,"'=SUM(1,2) ""quoted"", comma",7.00
+2026-12-03T02:56:16.369Z,needs,Groceries,,30.00
+2026-12-03T02:30:19.101Z,needs,Groceries,,16.00
+2026-12-03T02:05:23.031Z,needs,Groceries,,22.00
+2026-12-03T02:05:11.514Z,needs,Groceries,,14.00
+2026-12-03T00:38:53.083Z,needs,Groceries,,11.00
+2026-12-02T23:34:52.715Z,needs,Groceries,,1.00
+2026-12-02T23:31:54.495Z,needs,Groceries,,2.00
+2026-12-02T23:20:44.509Z,needs,Groceries,,3.00
+2026-12-02T22:52:03.729Z,needs,Groceries,,7.00
+2026-12-02T19:55:22.267Z,needs,Groceries,,25.00

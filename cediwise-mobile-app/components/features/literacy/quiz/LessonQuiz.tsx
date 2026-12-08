@@ -18,7 +18,8 @@ import type { QuizQuestion } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
 import { Brain } from "lucide-react-native";
 import React, { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
 type QuizState = "idle" | "active" | "results";

@@ -1,16 +1,11 @@
+import { Button } from '@/components/PlatformButton';
 import { GlassView } from '@/components/GlassView';
 import * as Haptics from 'expo-haptics';
-import { Button, Dialog } from 'heroui-native';
+import { Dialog } from 'heroui-native';
 import { AlertTriangle, Check, Trash2 } from 'lucide-react-native';
 import { useCallback, useState } from 'react';
-import {
-  ActivityIndicator,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 type Step = 'warning' | 'confirm' | 'deleting';
 

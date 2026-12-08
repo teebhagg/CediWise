@@ -4,13 +4,9 @@ import { useCashFlowStore } from "@/stores/cashFlowStore";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { usePostHog } from "posthog-react-native";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 type Props = {
   visible: boolean;
@@ -33,7 +29,7 @@ export function SalaryResetModal({
   const [balance, setBalance] = useState(prefillAmount);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const balanceInputRef = useRef<TextInput>(null);
+  const balanceInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -104,9 +100,9 @@ export function SalaryResetModal({
       </View>
 
       {error ? (
-        <View className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 mb-4">
+        <Card tone="danger" padding="sm" className="mb-4">
           <Text className="text-red-400 text-sm">{error}</Text>
-        </View>
+        </Card>
       ) : null}
 
       <View className="gap-3">

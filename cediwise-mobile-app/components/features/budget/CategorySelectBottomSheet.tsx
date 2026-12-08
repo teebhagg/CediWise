@@ -14,7 +14,8 @@ import type { BudgetBucket } from '@/types/budget';
 import * as Haptics from 'expo-haptics';
 import { ArrowLeft, Plus } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 type CategorySelectBottomSheetProps = {
   visible: boolean;

@@ -12,12 +12,9 @@ import type { QuizQuestion } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
 import { CheckCircle2, Lightbulb, XCircle } from "lucide-react-native";
 import React, { memo, useCallback, useMemo, useState } from "react";
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Surface } from "heroui-native";
 import Animated, {
   FadeInDown,
   FadeInLeft,
@@ -28,6 +25,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 const OPTION_LETTERS = ["A", "B", "C", "D"];
+const AnimatedSurface = Animated.createAnimatedComponent(Surface);
 
 type OptionState = "idle" | "selected" | "correct" | "wrong" | "reveal_correct";
 
@@ -101,7 +99,11 @@ export const QuizCard = memo(function QuizCard({
   }
 
   return (
-    <Animated.View entering={FadeInLeft.duration(300).springify()} style={styles.card}>
+    <AnimatedSurface
+      variant="transparent"
+      entering={FadeInLeft.duration(300).springify()}
+      style={styles.card}
+    >
       {/* Progress pip row */}
       <View style={styles.progressRow}>
         {Array.from({ length: totalQuestions }).map((_, i) => (
@@ -208,7 +210,7 @@ export const QuizCard = memo(function QuizCard({
           </PrimaryButton>
         </Animated.View>
       )}
-    </Animated.View>
+    </AnimatedSurface>
   );
 });
 
@@ -250,7 +252,7 @@ const OptionRow = memo(function OptionRow({
 
   return (
     <Animated.View
-      entering={FadeInDown.delay(index * 50).springify()}
+      entering={FadeInDown.delay(Math.min(index * 30, 150)).duration(220)}
     >
       <Pressable
         onPress={onPress}

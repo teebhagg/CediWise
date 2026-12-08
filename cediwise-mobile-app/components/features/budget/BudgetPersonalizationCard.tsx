@@ -39,7 +39,7 @@ export function BudgetPersonalizationCard({
 
   if (showCta) {
     return (
-      <Card className="">
+      <Card>
         <View className="flex-row justify-between gap-3 items-center">
           <View className="flex-1">
             <Text className="text-white text-base font-semibold">Personalize your budget</Text>
@@ -64,7 +64,7 @@ export function BudgetPersonalizationCard({
   if (showSummary && vitalsSummary) {
     const { v, netIncome, fixedCosts, ratio } = vitalsSummary;
     return (
-      <Card className="">
+      <Card>
         <View className="flex-row justify-between items-center gap-3">
           <View className="flex-1">
             <Text className="text-white text-lg font-semibold">Personalization</Text>

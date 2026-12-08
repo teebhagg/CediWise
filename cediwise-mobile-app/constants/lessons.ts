@@ -1,5 +1,5 @@
 /**
- * Canonical lesson registry — 34 lessons across 7 modules
+ * Canonical lesson registry — 41 lessons across 9 modules
  * Phase 8: Full curriculum per FRD §30
  *
  * Lesson IDs follow pattern: mod{NN}-{topic}-{NN}
@@ -124,13 +124,13 @@ export const LESSON_DEFS: LessonDef[] = [
     calculator_id: null,
     sources: [
       {
-        organization: "Ghana Revenue Authority",
-        url: "https://www.gra.gov.gh",
+        organization: "GRA — TIN FAQ",
+        url: "https://gra.gov.gh/tin/tin-faq/",
       },
     ],
     verified_by: null,
-    version: "1.0.0",
-    last_updated: "2026-02-17",
+    version: "1.1.0",
+    last_updated: "2026-11-28",
   },
   {
     id: "mod02-tax-02",
@@ -143,11 +143,11 @@ export const LESSON_DEFS: LessonDef[] = [
     content_url: null,
     calculator_id: "paye-ssnit-v1",
     sources: [
-      { organization: "GRA — PAYE Guidelines", url: "https://www.gra.gov.gh" },
+      { organization: "GRA — 2026 PAYE bands", url: "https://gra.gov.gh/domestic-tax/tax-types/paye/" },
     ],
     verified_by: null,
-    version: "1.0.0",
-    last_updated: "2026-02-17",
+    version: "1.1.0",
+    last_updated: "2026-11-27",
   },
   {
     id: "mod02-tax-03",
@@ -189,10 +189,10 @@ export const LESSON_DEFS: LessonDef[] = [
     tags: ["vat", "sme", "business", "gra"],
     content_url: null,
     calculator_id: null,
-    sources: [{ organization: "GRA — VAT", url: "https://www.gra.gov.gh" }],
+    sources: [{ organization: "GRA — VAT Act 1151 guidance", url: "https://gra.gov.gh/domestic-tax/tax-types/vat-/" }],
     verified_by: null,
-    version: "1.0.0",
-    last_updated: "2026-02-17",
+    version: "1.1.0",
+    last_updated: "2026-11-28",
   },
 
   // ── MOD-03: Investing (6 lessons) ───────────────────────────────────────────
@@ -241,10 +241,13 @@ export const LESSON_DEFS: LessonDef[] = [
     tags: ["bonds", "government", "fixed income"],
     content_url: null,
     calculator_id: null,
-    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    sources: [
+      { organization: "Bank of Ghana", url: "https://www.bog.gov.gh" },
+      { organization: "GRA — E-Levy repeal", url: "https://gra.gov.gh/news/portfolio/electronic-transfer-levy-repealed-in-april-2025/" },
+    ],
     verified_by: null,
-    version: "1.0.0",
-    last_updated: "2026-02-17",
+    version: "1.1.0",
+    last_updated: "2026-11-28",
   },
   {
     id: "mod03-invest-04",
@@ -391,7 +394,7 @@ export const LESSON_DEFS: LessonDef[] = [
     languages: ["en"],
     tags: ["cash flow", "sme", "management", "business"],
     content_url: null,
-    calculator_id: "cash-flow-tool-v1",
+    calculator_id: "cash-flow-v1",
     sources: [{ organization: "GEA Ghana", url: "https://gea.org.gh" }],
     verified_by: null,
     version: "1.0.0",

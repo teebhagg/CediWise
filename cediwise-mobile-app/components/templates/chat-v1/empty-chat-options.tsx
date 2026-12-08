@@ -2,10 +2,10 @@ import React from "react";
 import {
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
   Platform,
 } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import type { IChipGrid } from "./types";
 import { chatTheme } from "@/constants/chatTheme";
 
@@ -27,15 +27,15 @@ export const EmptyChipGrid: React.FC<IChipGrid> = ({
           style={[styles.row, { marginTop: rowIdx === 0 ? 0 : gap }]}
         >
           {row.map((item, colIdx) => (
-            <TouchableOpacity
+            <Pressable
               key={`${rowIdx}-${colIdx}`}
-              activeOpacity={0.7}
               onPress={item.onPress}
-              style={[
+              style={({ pressed }) => [
                 styles.chip,
                 chipStyle,
                 {
                   marginLeft: colIdx === 0 ? 0 : gap,
+                  opacity: pressed ? 0.7 : 1,
                 },
               ]}
             >
@@ -43,7 +43,7 @@ export const EmptyChipGrid: React.FC<IChipGrid> = ({
               <Text style={[styles.label, labelStyle]} numberOfLines={1}>
                 {item.text}
               </Text>
-            </TouchableOpacity>
+            </Pressable>
           ))}
           {row.length < columns &&
             Array.from({ length: columns - row.length }).map((_, i) => (

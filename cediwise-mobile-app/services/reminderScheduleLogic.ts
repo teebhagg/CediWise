@@ -8,16 +8,37 @@ export type ReminderSlotDay = "monday" | "thursday";
 export const REMINDER_SCHEDULE_VERSION = "v10";
 
 /** Fixed reminder slots — users do not pick days. Expo weekday: 1=Sun, 2=Mon, 5=Thu. */
-export const REMINDER_SLOTS: ReadonlyArray<{
+export const REMINDER_SLOTS: readonly {
   day: ReminderSlotDay;
   expoWeekday: number;
-}> = [
+}[] = [
   { day: "monday", expoWeekday: 2 },
   { day: "thursday", expoWeekday: 5 },
 ] as const;
 
 /** @deprecated Use REMINDER_SLOTS. Kept for tests referencing Monday default. */
 export const DEFAULT_WEEKLY_WEEKDAY = 2;
+
+/** Reminder delivery requires an explicit account-level opt-in. */
+export function hasExplicitReminderOptIn(preferences: unknown): boolean {
+  if (!preferences || typeof preferences !== "object" || Array.isArray(preferences)) {
+    return false;
+  }
+  return (preferences as Record<string, unknown>)["N-REMINDER"] === true;
+}
+
+/** A failed or missing profile read is not evidence of reminder consent. */
+export function hasReminderOptInAfterProfileRead(
+  profile: unknown,
+  error: unknown,
+): boolean {
+  if (error || !profile || typeof profile !== "object" || Array.isArray(profile)) {
+    return false;
+  }
+  return hasExplicitReminderOptIn(
+    (profile as Record<string, unknown>).notification_preferences,
+  );
+}
 
 export function normalizeLegacyReminderFrequency(
   _stored: string | null,

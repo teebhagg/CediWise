@@ -87,6 +87,8 @@ export const analytics = {
     emit("ai_suggestion_chip_tapped", payload),
   aiActionConfirmed: (payload?: EventPayload) =>
     emit("ai_action_confirmed", payload),
+  aiActionFailed: (payload?: EventPayload) =>
+    emit("ai_action_failed", payload),
   aiActionCancelled: (payload?: EventPayload) =>
     emit("ai_action_cancelled", payload),
   track: (eventName: string, payload?: EventPayload) =>

@@ -1,10 +1,12 @@
 import { History, ShieldCheck, Smartphone, Sparkles } from "lucide-react-native";
-import { Linking, Platform, Pressable, StyleSheet, Switch, Text, View } from "react-native";
+import { Linking, Platform, StyleSheet, Switch, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import { AppDialog } from "@/components/AppDialog";
 import type { SmsExpenseCaptureItem } from "@/services/momoSmsExpensePreview";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { formatLastChecked } from "@/utils/formatLastChecked";
+import { Card } from "@/components/Card";
 
 type SyncSummary = {
   found: number;
@@ -43,7 +45,7 @@ export function formatSyncResultMessage(summary: SyncSummary): string {
 }
 
 function InsetSurface({ children }: { children: React.ReactNode }) {
-  return <View style={styles.insetSurface}>{children}</View>;
+  return <Card padding="sm" style={styles.insetSurface}>{children}</Card>;
 }
 
 function StatusPanel({
@@ -301,7 +303,7 @@ export function MoMoSmsExpenseReviewDialog({
       secondaryLabelClassName="text-rose-300 font-semibold"
     >
       {items.map((item) => (
-        <View key={item.id} style={styles.reviewItem}>
+        <Card padding="sm" key={item.id} style={styles.reviewItem}>
           <View style={styles.reviewItemHeader}>
             <Text style={styles.reviewAmount}>
               ₵{formatCurrency(item.amount)}
@@ -340,7 +342,7 @@ export function MoMoSmsExpenseReviewDialog({
               </View>
             </View>
           ) : null}
-        </View>
+        </Card>
       ))}
     </AppDialog>
   );
@@ -351,14 +353,7 @@ export function openAndroidAppSettings(): void {
 }
 
 const styles = StyleSheet.create({
-  insetSurface: {
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.14)",
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    ...Platform.select({
+  insetSurface: { ...Platform.select({
       ios: {
         shadowColor: "#020617",
         shadowOpacity: 0.35,
@@ -366,8 +361,7 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 2 },
       },
       android: { elevation: 1 },
-    }),
-  },
+    }) },
   enableStack: {
     gap: 10,
   },
@@ -478,14 +472,7 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     color: "#94a3b8",
   },
-  reviewItem: {
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.14)",
-    backgroundColor: "rgba(15, 23, 42, 0.55)",
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    ...Platform.select({
+  reviewItem: { ...Platform.select({
       ios: {
         shadowColor: "#020617",
         shadowOpacity: 0.35,
@@ -493,8 +480,7 @@ const styles = StyleSheet.create({
         shadowOffset: { width: 0, height: 2 },
       },
       android: { elevation: 1 },
-    }),
-  },
+    }) },
   reviewItemHeader: {
     flexDirection: "row",
     alignItems: "baseline",

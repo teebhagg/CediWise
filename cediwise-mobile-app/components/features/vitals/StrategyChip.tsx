@@ -1,6 +1,7 @@
 import { Check, type LucideIcon } from "lucide-react-native";
 import { memo, useEffect } from "react";
-import { Pressable, Text } from "react-native";
+import { Text } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   Easing,
   interpolateColor,

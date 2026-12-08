@@ -1,7 +1,8 @@
 import * as Haptics from "expo-haptics";
 import { CalendarClock } from "lucide-react-native";
 import { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import type {
   BudgetBucket,
@@ -11,10 +12,25 @@ import type {
 } from "@/types/budget";
 import {
   parseOptionalRecurringEndDateYmd,
+  recurringEndDateError,
   toMonthlyEquivalentAmount,
 } from "@/utils/recurringHelpers";
+import { reconcileBudgetCategorySelection } from "@/utils/budgetCategorySelection";
 import { AppDialog } from "./AppDialog";
 import { AppTextField } from "./AppTextField";
+import { ButtonText } from "./ButtonText";
+import { PrimaryButton } from "./PrimaryButton";
+import { CustomBottomSheet } from "./common/CustomBottomSheet";
+import { NativeDateSelection } from "./common/NativeDateSelection";
+
+const toYmd = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** Local calendar date; `new Date("YYYY-MM-DD")` would be read as UTC. */
+const fromYmd = (ymd: string) => {
+  const [year, month, day] = ymd.split("-").map(Number);
+  return new Date(year, month - 1, day);
+};
 
 const FREQUENCIES: { value: RecurringExpenseFrequency; label: string }[] = [
   { value: "weekly", label: "Weekly" },
@@ -37,6 +53,7 @@ export type RecurringExpenseModalPayload = {
   bucket: BudgetBucket;
   autoAllocate?: boolean;
   categoryId?: string | null;
+  startDate: string;
   endDate?: string | null;
 };
 
@@ -46,6 +63,7 @@ type Props = {
   onSubmit: (payload: RecurringExpenseModalPayload) => void | Promise<void>;
   editing?: RecurringExpense | null;
   cycleCategories?: BudgetCategory[];
+  preservedCategory?: BudgetCategory | null;
   peerRecurring?: RecurringExpense[];
   netIncomeMonthly?: number;
 };
@@ -56,6 +74,7 @@ export function AddRecurringExpenseModal({
   onSubmit,
   editing = null,
   cycleCategories = [],
+  preservedCategory = null,
   peerRecurring = [],
   netIncomeMonthly,
 }: Props) {
@@ -66,14 +85,19 @@ export function AddRecurringExpenseModal({
   const [bucket, setBucket] = useState<BudgetBucket>("wants");
   const [autoAllocate, setAutoAllocate] = useState(false);
   const [categoryId, setCategoryId] = useState<string | null>(null);
+  const [startDate, setStartDate] = useState(() => toYmd(new Date()));
   const [endDate, setEndDate] = useState("");
   const [error, setError] = useState<string | undefined>();
   const [submitting, setSubmitting] = useState(false);
 
   const bucketCategories = useMemo(
-    () => cycleCategories.filter((c) => c.bucket === bucket),
+    () => cycleCategories.filter((c) => c.bucket === bucket && !c.isArchived),
     [cycleCategories, bucket],
   );
+  const preservedUnavailableCategory = editing && preservedCategory?.id === categoryId && preservedCategory.bucket === bucket &&
+    !bucketCategories.some((category) => category.id === categoryId)
+    ? preservedCategory
+    : undefined;
 
   useEffect(() => {
     if (!visible) return;
@@ -85,6 +109,7 @@ export function AddRecurringExpenseModal({
       setBucket(editing.bucket);
       setAutoAllocate(editing.autoAllocate);
       setCategoryId(editing.categoryId ?? null);
+      setStartDate(editing.startDate);
       setEndDate(editing.endDate ?? "");
     } else {
       setName("");
@@ -93,15 +118,19 @@ export function AddRecurringExpenseModal({
       setBucket("wants");
       setAutoAllocate(false);
       setCategoryId(null);
+      setStartDate(toYmd(new Date()));
       setEndDate("");
     }
   }, [visible, editing]);
 
   useEffect(() => {
-    if (!categoryId) return;
-    const still = bucketCategories.some((c) => c.id === categoryId);
-    if (!still) setCategoryId(null);
-  }, [bucket, bucketCategories, categoryId]);
+    const next = reconcileBudgetCategorySelection(categoryId, bucketCategories.map((category) => category.id), {
+      editing: !!editing,
+    });
+    if (next !== categoryId) setCategoryId(next);
+  }, [bucketCategories, categoryId, editing]);
+
+  const startYmd = startDate;
 
   const incomeCapWarning = useMemo(() => {
     const parsed = parseFloat(String(amount).replace(/,/g, ""));
@@ -164,7 +193,8 @@ export function AddRecurringExpenseModal({
     }
 
     if (autoAllocate && categoryId) {
-      const cat = cycleCategories.find((c) => c.id === categoryId);
+      const cat = cycleCategories.find((c) => c.id === categoryId) ??
+        (editing?.categoryId === categoryId ? preservedCategory ?? undefined : undefined);
       if (!cat || cat.bucket !== bucket) {
         setError("Pick a category in the selected bucket, or clear category");
         return;
@@ -176,6 +206,11 @@ export function AddRecurringExpenseModal({
       setError(endParsed.error);
       return;
     }
+    const rangeError = recurringEndDateError(endParsed.value, startYmd);
+    if (rangeError) {
+      setError(rangeError);
+      return;
+    }
 
     const payload: RecurringExpenseModalPayload = {
       name: trimmed,
@@ -184,6 +219,7 @@ export function AddRecurringExpenseModal({
       bucket,
       autoAllocate,
       categoryId: autoAllocate ? categoryId : null,
+      startDate: startYmd,
       endDate: endParsed.value,
     };
 
@@ -198,13 +234,245 @@ export function AddRecurringExpenseModal({
           ? err.message
           : "Could not save. Check your connection and try again.";
       setError(msg);
-      throw err;
     } finally {
       setSubmitting(false);
     }
   };
 
   const title = editing ? "Edit Recurring Expense" : "Add Recurring Expense";
+
+  const form = (
+    <View className="gap-3">
+      {error ? (
+        <Text
+          style={styles.errorText}
+          accessibilityRole="alert"
+          accessibilityLiveRegion="assertive"
+        >
+          {error}
+        </Text>
+      ) : null}
+
+      <View style={styles.field}>
+        <AppTextField
+          label="Name"
+          value={name}
+          onChangeText={setName}
+          placeholder="e.g. Netflix, Gym"
+        />
+      </View>
+
+      <View style={styles.field}>
+        <AppTextField
+          label="Amount (GHS)"
+          value={amount}
+          onChangeText={setAmount}
+          keyboardType="decimal-pad"
+          placeholder="0.00"
+          returnKeyType="done"
+        />
+      </View>
+
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>Frequency</Text>
+        <View style={styles.rowWrap}>
+          {FREQUENCIES.map((f) => (
+            <Pressable
+              key={f.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: frequency === f.value }}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setFrequency(f.value);
+              }}
+              style={[
+                styles.chip,
+                frequency === f.value && styles.chipActive,
+              ]}>
+              <Text
+                style={[
+                  styles.chipText,
+                  frequency === f.value && styles.chipTextActive,
+                ]}>
+                {f.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>Bucket</Text>
+        <View style={styles.row}>
+          {BUCKETS.map((b) => (
+            <Pressable
+              key={b.value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: bucket === b.value }}
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                if (b.value !== bucket) setCategoryId(null);
+                setBucket(b.value);
+              }}
+              style={[styles.chip, bucket === b.value && styles.chipActive]}>
+              <Text
+                style={[
+                  styles.chipText,
+                  bucket === b.value && styles.chipTextActive,
+                ]}>
+                {b.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>Starts</Text>
+        {editing ? (
+          <Text style={styles.dateValue}>{startYmd}</Text>
+        ) : (
+          <NativeDateSelection
+            value={fromYmd(startYmd)}
+            onChange={(date) => setStartDate(toYmd(date))}
+          />
+        )}
+        <Text style={styles.dateHint}>This is a budget plan. It will not create expense entries automatically.</Text>
+      </View>
+
+      {autoAllocate && (bucketCategories.length > 0 || preservedUnavailableCategory) ? (
+        <View style={styles.field}>
+          <Text style={styles.fieldLabel}>
+            Category (optional — reserves limit when set)
+          </Text>
+          <View style={styles.rowWrap}>
+            <Pressable
+              onPress={() => {
+                Haptics.selectionAsync().catch(() => {});
+                setCategoryId(null);
+              }}
+              accessibilityRole="button"
+              accessibilityState={{ selected: categoryId == null }}
+              style={[styles.chip, categoryId == null && styles.chipActive]}>
+              <Text
+                style={[
+                  styles.chipText,
+                  categoryId == null && styles.chipTextActive,
+                ]}>
+                None
+              </Text>
+            </Pressable>
+            {preservedUnavailableCategory ? (
+              <View key={preservedUnavailableCategory.id} style={[styles.chip, styles.archivedChip]}>
+                <Text style={styles.archivedChipText} numberOfLines={1}>{preservedUnavailableCategory.name} ({preservedUnavailableCategory.isArchived ? "archived" : "past cycle"})</Text>
+              </View>
+            ) : null}
+            {bucketCategories.map((c) => (
+              <Pressable
+                key={c.id}
+                accessibilityRole="button"
+                accessibilityState={{ selected: categoryId === c.id }}
+                onPress={() => {
+                  Haptics.selectionAsync().catch(() => {});
+                  setCategoryId(c.id);
+                }}
+                style={[
+                  styles.chip,
+                  categoryId === c.id && styles.chipActive,
+                ]}>
+                <Text
+                  style={[
+                    styles.chipText,
+                    categoryId === c.id && styles.chipTextActive,
+                  ]}
+                  numberOfLines={1}>
+                  {c.name}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      <View style={styles.field}>
+        <Text style={styles.fieldLabel}>End date (optional)</Text>
+        {endDate ? (
+          <>
+            <NativeDateSelection
+              value={fromYmd(endDate)}
+              minimumDate={fromYmd(startYmd)}
+              onChange={(date) => setEndDate(toYmd(date))}
+            />
+            <Pressable onPress={() => setEndDate("")} accessibilityRole="button" style={styles.chip}>
+              <Text style={styles.chipText}>Remove end date</Text>
+            </Pressable>
+          </>
+        ) : (
+          <Pressable
+            onPress={() => {
+              const today = toYmd(new Date());
+              setEndDate(today < startYmd ? startYmd : today);
+            }}
+            accessibilityRole="button"
+            accessibilityHint="Ongoing until you add an end date"
+            style={styles.chip}>
+            <Text style={styles.chipText}>Ongoing · Add end date</Text>
+          </Pressable>
+        )}
+      </View>
+
+      <Pressable
+        onPress={() => {
+          Haptics.selectionAsync().catch(() => {});
+          if (autoAllocate) setCategoryId(null);
+          setAutoAllocate(!autoAllocate);
+        }}
+        accessibilityRole="switch"
+        accessibilityState={{ checked: autoAllocate }}
+        style={styles.toggleRow}>
+        <View style={styles.toggleCopy}>
+          <Text style={styles.toggleLabel}>Auto-allocate to category</Text>
+          <Text style={styles.toggleHint}>
+            Optional — reserves category limit; log under Expenses when paid.
+          </Text>
+        </View>
+        <View style={[styles.toggle, autoAllocate && styles.toggleOn]}>
+          <View
+            style={[styles.toggleThumb, autoAllocate && styles.toggleThumbOn]}
+          />
+        </View>
+      </Pressable>
+
+      {incomeCapWarning ? (
+        <Text style={styles.warnText}>{incomeCapWarning}</Text>
+      ) : null}
+    </View>
+  );
+
+  if (Platform.OS === "android") {
+    return (
+      <CustomBottomSheet
+        title={title}
+        titleIcon={<CalendarClock size={22} color="#10B981" />}
+        description="Subscriptions, memberships, or regular payments"
+        isOpen={visible}
+        onOpenChange={handleOpenChange}
+        initialDetent="large"
+        interactiveDismissDisabled={submitting}
+      >
+        {form}
+        <View style={styles.sheetAction}>
+          <PrimaryButton
+            onPress={handleSubmit}
+            loading={submitting}
+            disabled={submitting}
+          >
+            <ButtonText>{editing ? "Save" : "Add"}</ButtonText>
+          </PrimaryButton>
+        </View>
+      </CustomBottomSheet>
+    );
+  }
 
   return (
     <AppDialog
@@ -217,161 +485,17 @@ export function AddRecurringExpenseModal({
       onPrimary={handleSubmit}
       onClose={handleClose}
       loading={submitting}
+      // Keep Save/Add fixed while the fields scroll above the keyboard on iOS.
+      scrollableChildren
+      revealActionsOnKeyboard
     >
-      <View className="gap-3">
-        <View style={styles.field}>
-          <AppTextField
-            label="Name"
-            value={name}
-            onChangeText={setName}
-            placeholder="e.g. Netflix, Gym"
-          />
-        </View>
-
-        <View style={styles.field}>
-          <AppTextField
-            label="Amount (GHS)"
-            value={amount}
-            onChangeText={setAmount}
-            keyboardType="decimal-pad"
-            placeholder="0.00"
-            returnKeyType="done"
-          />
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Frequency</Text>
-          <View style={styles.rowWrap}>
-            {FREQUENCIES.map((f) => (
-              <Pressable
-                key={f.value}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setFrequency(f.value);
-                }}
-                style={[
-                  styles.chip,
-                  frequency === f.value && styles.chipActive,
-                ]}>
-                <Text
-                  style={[
-                    styles.chipText,
-                    frequency === f.value && styles.chipTextActive,
-                  ]}>
-                  {f.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        <View style={styles.field}>
-          <Text style={styles.fieldLabel}>Bucket</Text>
-          <View style={styles.row}>
-            {BUCKETS.map((b) => (
-              <Pressable
-                key={b.value}
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setBucket(b.value);
-                }}
-                style={[styles.chip, bucket === b.value && styles.chipActive]}>
-                <Text
-                  style={[
-                    styles.chipText,
-                    bucket === b.value && styles.chipTextActive,
-                  ]}>
-                  {b.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View>
-
-        {autoAllocate && bucketCategories.length > 0 ? (
-          <View style={styles.field}>
-            <Text style={styles.fieldLabel}>
-              Category (optional — reserves limit when set)
-            </Text>
-            <View style={styles.rowWrap}>
-              <Pressable
-                onPress={() => {
-                  Haptics.selectionAsync().catch(() => {});
-                  setCategoryId(null);
-                }}
-                style={[styles.chip, categoryId == null && styles.chipActive]}>
-                <Text
-                  style={[
-                    styles.chipText,
-                    categoryId == null && styles.chipTextActive,
-                  ]}>
-                  None
-                </Text>
-              </Pressable>
-              {bucketCategories.map((c) => (
-                <Pressable
-                  key={c.id}
-                  onPress={() => {
-                    Haptics.selectionAsync().catch(() => {});
-                    setCategoryId(c.id);
-                  }}
-                  style={[
-                    styles.chip,
-                    categoryId === c.id && styles.chipActive,
-                  ]}>
-                  <Text
-                    style={[
-                      styles.chipText,
-                      categoryId === c.id && styles.chipTextActive,
-                    ]}
-                    numberOfLines={1}>
-                    {c.name}
-                  </Text>
-                </Pressable>
-              ))}
-            </View>
-          </View>
-        ) : null}
-
-        <View style={styles.field}>
-          <AppTextField
-            label="End date (optional, YYYY-MM-DD)"
-            value={endDate}
-            onChangeText={setEndDate}
-            placeholder="Leave empty if ongoing"
-            autoCapitalize="none"
-          />
-        </View>
-
-        <Pressable
-          onPress={() => {
-            Haptics.selectionAsync().catch(() => {});
-            setAutoAllocate((v) => !v);
-          }}
-          style={styles.toggleRow}>
-          <View style={styles.toggleCopy}>
-            <Text style={styles.toggleLabel}>Auto-allocate to category</Text>
-            <Text style={styles.toggleHint}>
-              Optional — reserves category limit; log under Expenses when paid.
-            </Text>
-          </View>
-          <View style={[styles.toggle, autoAllocate && styles.toggleOn]}>
-            <View
-              style={[styles.toggleThumb, autoAllocate && styles.toggleThumbOn]}
-            />
-          </View>
-        </Pressable>
-
-        {incomeCapWarning ? (
-          <Text style={styles.warnText}>{incomeCapWarning}</Text>
-        ) : null}
-        {error ? <Text style={styles.errorText}>{error}</Text> : null}
-      </View>
+      {form}
     </AppDialog>
   );
 }
 
 const styles = StyleSheet.create({
+  sheetAction: { marginTop: 16, marginHorizontal: 24 },
   field: { gap: 6 },
   fieldLabel: {
     fontSize: 12,
@@ -399,6 +523,10 @@ const styles = StyleSheet.create({
     color: "#CBD5F5",
   },
   chipTextActive: { color: "#F8FAFC" },
+  archivedChip: { backgroundColor: "rgba(245, 158, 11, 0.10)", borderColor: "rgba(245, 158, 11, 0.4)" },
+  archivedChipText: { color: "#FEF3C7", fontSize: 13 },
+  dateValue: { color: "#F8FAFC", fontSize: 15, paddingVertical: 8 },
+  dateHint: { color: "#94A3B8", fontSize: 12, lineHeight: 17 },
   toggleRow: {
     flexDirection: "row",
     alignItems: "center",

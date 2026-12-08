@@ -1,44 +1,71 @@
+import { AppTextField } from "@/components/AppTextField";
+import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
+import { ButtonText } from "@/components/ButtonText";
+import { CategoryIcon } from "@/components/CategoryIcon";
+import { categoryIconBackgroundColor, getCategoryIcon, type CategoryIconName } from "@/constants/categoryIcons";
+import { PrimaryButton } from "@/components/PrimaryButton";
+import { FeatureLockSheet } from "@/components/FeatureLockSheet";
+import { NativeFilterChip } from "@/components/common/NativeFilterChip";
 import * as Haptics from "expo-haptics";
 import { Stack } from "expo-router";
-import { Menu } from "heroui-native";
-import { Calendar, ListPlus, Pencil, Plus, Trash2 } from "lucide-react-native";
-import moment, { type Moment } from "moment";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { Pressable, SectionList, StyleSheet, Text, View } from "react-native";
-import CalendarPicker from "react-native-calendar-datepicker";
+import { Calendar, Download, Pencil, Search, Trash2, WifiOff } from "lucide-react-native";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Platform, ScrollView, SectionList, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { KeyboardAvoidingView, useKeyboardState } from "react-native-keyboard-controller";
+import { MonthYearPickerModal } from "@/components/common/MonthYearPickerModal";
+import { EditConflictDialog } from "@/components/features/expenses/EditConflictDialog";
+import { EDIT_CONFLICT_ERROR } from "@/utils/editConflicts";
+import { confirmConflictWriteSaved } from "@/utils/editConflictResolution";
+import { confirmExpenseDelete } from "@/utils/expenseDeleteFlow";
+import { AddExpenseMenu } from "@/components/features/expenses/AddExpenseMenu";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/BackButton";
 import { BatchTransactionModal } from "@/components/BatchTransactionModal";
 import { BudgetTransactionModal } from "@/components/BudgetTransactionModal";
 import { Card } from "@/components/Card";
-import {
-  CediCalendarPickerModal,
-  cediCalendarPickerStyles,
-} from "@/components/CediCalendarPickerModal";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { useAppToast } from "@/hooks/useAppToast";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import { useAuth } from "@/hooks/useAuth";
+import { useTierContext } from "@/contexts/TierContext";
 import { useBudget } from "@/hooks/useBudget";
 import { useBudgetStore } from "@/stores/budgetStore";
 import type { BudgetBucket, BudgetTransaction } from "@/types/budget";
 import { bucketLabel } from "@/utils/budgetHelpers";
+import { assertExpenseHistoryOwner, summarizeExpenseRowsByMonth, useExpenseHistory, type ExpenseMonthTotal } from "@/utils/expenseHistory";
+import { filterLocalExpenseExportRows } from "@/utils/expenseLocalExport";
+import { createExportOwnerGuard } from "@/utils/expenseExportOwnerGuard";
+import { presentAfterSheetSettles } from "@/utils/exportSharePresentation";
+import { observeExpenseExportCacheCleanup, expenseExportUnavailableMessage, loadAllExpenseExportRows, saveExpenseHistoryCsv, shareExpenseHistoryCsv, UNCATEGORIZED_CATEGORY_FILTER, type ExpenseExportFilters } from "@/utils/expenseHistoryExport";
 import { formatCurrency } from "@/utils/formatCurrency";
-import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { createReconnectRetryGate } from "@/utils/reconnectRetry";
+import { unsyncedExpenseStatus } from "@/utils/unsyncedExpenses";
+import { confirmExportAllowed, shouldInvalidatePreparedExpenseExport } from "@/utils/expenseExportEntitlement";
+import { getStandardHeaderBodyOffsetTop, getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 
 type ExpenseSection = {
   monthKey: string;
   title: string;
-  subtotal: number;
+  subtotal: ExpenseMonthTotal;
   data: BudgetTransaction[];
 };
 
-function monthYearKey(iso: string | Date): string {
+/**
+ * Width reserved on each side of the centred header title. The header actions
+ * (offline icon, calendar, add) must fit inside it; otherwise they overflow
+ * into the title, which is what made the Offline pill overlap "Expenses".
+ */
+const EXPENSES_HEADER_SIDE_WIDTH = 128;
+
+function monthYearKey(iso: string | Date, timeZone: string): string {
   const d = new Date(iso);
-  const y = d.getFullYear();
-  const m = d.getMonth() + 1;
-  return `${y}-${String(m).padStart(2, "0")}`;
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone, year: "numeric", month: "2-digit" }).formatToParts(d);
+  const year = parts.find((part) => part.type === "year")?.value;
+  const month = parts.find((part) => part.type === "month")?.value;
+  return year && month ? `${year}-${month}` : "";
 }
 
 function formatMonthYearTitle(key: string): string {
@@ -52,16 +79,22 @@ function formatMonthYearTitle(key: string): string {
   });
 }
 
-function getMonthYearKeysFromExpenses(expenses: BudgetTransaction[]) {
-  const keys = new Set<string>();
-  expenses.forEach((e) => keys.add(monthYearKey(e.occurredAt)));
-  return Array.from(keys).sort((a, b) => b.localeCompare(a));
+function expenseDateAndNoteLabel(transaction: BudgetTransaction): string {
+  const date = new Date(transaction.occurredAt).toLocaleDateString("en-GB", {
+    month: "short",
+    day: "numeric",
+  });
+  const note = transaction.note?.trim();
+  return note ? `${date} • ${note}` : date;
 }
 
 export default function ExpensesScreen() {
   const { user } = useAuth();
+  const { canExportExpenses, isLoading: tierLoading, refreshTierForDecision } = useTierContext();
+  const { isConnected } = useConnectivity();
   const {
     state,
+    queue,
     activeCycle,
     addTransaction,
     updateTransaction,
@@ -71,71 +104,282 @@ export default function ExpensesScreen() {
   } = useBudget(user?.id);
 
   const [filter, setFilter] = useState<"all" | BudgetBucket>("all");
+  const [searchText, setSearchText] = useState("");
+  const [debouncedSearch, setDebouncedSearch] = useState("");
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
+  const [preparedExport, setPreparedExport] = useState<{
+    ownerId: string;
+    revision: string;
+    filters: ExpenseExportFilters;
+    categoryNames: Record<string, string>;
+    rows: BudgetTransaction[];
+    complete?: boolean;
+    generation: number;
+    source: "local" | "server";
+  } | null>(null);
+  const [preparingExport, setPreparingExport] = useState(false);
+  const [exportFooterHeight, setExportFooterHeight] = useState(0);
+  const [sharingExport, setSharingExport] = useState(false);
+  const [showExportUpgrade, setShowExportUpgrade] = useState(false);
+  const [categoryHistory, setCategoryHistory] = useState<{ queryKey: string; rows?: BudgetTransaction[]; error?: string } | null>(null);
+  const [categoryRetryVersion, setCategoryRetryVersion] = useState(0);
   const [showAddModal, setShowAddModal] = useState(false);
   const [showBatchModal, setShowBatchModal] = useState(false);
   const [editingTx, setEditingTx] = useState<BudgetTransaction | null>(null);
   const [txToDelete, setTxToDelete] = useState<BudgetTransaction | null>(null);
+  const actionOwnerRef = useRef(user?.id);
+  const exportGenerationRef = useRef(0);
+  useEffect(() => {
+    if (actionOwnerRef.current === user?.id) return;
+    actionOwnerRef.current = user?.id;
+    exportGenerationRef.current += 1;
+    setEditingTx(null);
+    setTxToDelete(null);
+    setShowAddModal(false);
+  }, [user?.id]);
   const [selectedMonthAndYear, setSelectedMonthAndYear] = useState<
     string | null
   >(null);
   const [tempSelectedMonthAndYear, setTempSelectedMonthAndYear] = useState<
     string | null
   >(null);
-  const [monthAndYearOptions, setMonthAndYearOptions] = useState<string[]>([]);
   const [showMonthPicker, setShowMonthPicker] = useState(false);
+  const keyboardVisible = useKeyboardState((keyboard) => keyboard.isVisible);
   const insets = useSafeAreaInsets();
   const { showError, showInfo, showSuccess } = useAppToast();
+  const isActionOwnerCurrent = actionOwnerRef.current === user?.id;
+  const visibleEditingTx = isActionOwnerCurrent && editingTx?.userId === user?.id ? editingTx : null;
+  const visibleTxToDelete = isActionOwnerCurrent && txToDelete?.userId === user?.id ? txToDelete : null;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const hasPendingHistoryWrite = (queue?.items ?? []).some((item) =>
+    ["insert_transaction", "update_transaction", "delete_transaction", "upsert_category", "archive_category", "update_category_limit", "delete_category"].includes(item.kind),
+  );
+  const expenseHistory = useExpenseHistory(user?.id ? {
+    userId: user.id,
+    search: debouncedSearch,
+    bucket: filter,
+    month: selectedMonthAndYear,
+    timeZone,
+  } : null, hasPendingHistoryWrite);
+  const refreshExpenseHistory = expenseHistory.refresh;
+  const categoryQueryKey = JSON.stringify([user?.id, debouncedSearch, filter, selectedMonthAndYear, timeZone, selectedCategoryId, expenseHistory.revision, categoryRetryVersion]);
+
+  useEffect(() => {
+    const subscription = observeExpenseExportCacheCleanup((listener) => AppState.addEventListener("change", listener));
+    return () => subscription.remove();
+  }, []);
 
   const activeCycleId = activeCycle?.id ?? null;
   const cycleCategories = useMemo(() => {
     if (!state || !activeCycleId) return [];
-    return state.categories.filter((c) => c.cycleId === activeCycleId);
+    return state.categories.filter((c) => c.cycleId === activeCycleId && !c.isArchived);
   }, [state, activeCycleId]);
 
-  const allTransactions = useMemo(() => {
-    if (!state) return [];
-    return state.transactions;
-  }, [state]);
+  useEffect(() => {
+    const timeout = setTimeout(() => setDebouncedSearch(searchText), 250);
+    return () => clearTimeout(timeout);
+  }, [searchText]);
 
-  const displayedTransactions = useMemo(() => {
-    let list = allTransactions;
-
-    if (selectedMonthAndYear) {
-      list = list.filter(
-        (t) => monthYearKey(t.occurredAt) === selectedMonthAndYear,
-      );
+  const pendingTransactionMutations = useMemo(() => (queue && queue.userId === user?.id ? queue.items : []).filter((item) =>
+    ["insert_transaction", "update_transaction", "delete_transaction"].includes(item.kind),
+  ), [queue?.items, queue?.userId, user?.id]);
+  const unsyncedStatus = useMemo(() => unsyncedExpenseStatus(pendingTransactionMutations), [pendingTransactionMutations]);
+  const pendingTransactionIds = useMemo(() => new Set(
+    pendingTransactionMutations.map((item) => String(item.payload.id ?? "")),
+  ), [pendingTransactionMutations]);
+  const deletedTransactionIds = useMemo(() => new Set(pendingTransactionMutations
+    .filter((item) => item.kind === "delete_transaction")
+    .map((item) => String(item.payload.id ?? ""))), [pendingTransactionMutations]);
+  const pendingLocalTransactions = useMemo(() => (state && state.userId === user?.id ? state.transactions : []).filter((transaction) =>
+    pendingTransactionIds.has(transaction.id) && !deletedTransactionIds.has(transaction.id),
+  ), [deletedTransactionIds, pendingTransactionIds, state?.transactions, state?.userId, user?.id]);
+  // A complete on-device ledger lets export run offline, so the blocking message only applies without it.
+  const localLedgerComplete = useBudgetStore((s) => s.state?.historyCoverage?.state === "complete");
+  const exportUnavailableMessage = localLedgerComplete
+    ? null
+    : expenseExportUnavailableMessage(hasPendingHistoryWrite, expenseHistory.cachedFallback);
+  useEffect(() => {
+    if (!shouldInvalidatePreparedExpenseExport({
+      hasPreparedExport: preparedExport !== null,
+      tierLoading,
+      canExportExpenses,
+    })) return;
+    setPreparedExport(null);
+  }, [canExportExpenses, preparedExport, tierLoading]);
+  useEffect(() => {
+    if (!selectedCategoryId || !user?.id || !expenseHistory.revision) {
+      return;
     }
-
-    if (filter === "all") return list;
-    return list.filter((t) => t.bucket === filter);
-  }, [allTransactions, selectedMonthAndYear, filter]);
+    if (hasPendingHistoryWrite || expenseHistory.cachedFallback) {
+      return;
+    }
+    let active = true;
+    void loadAllExpenseExportRows({ userId: user.id, search: debouncedSearch, bucket: filter, month: selectedMonthAndYear, timeZone }, selectedCategoryId)
+      .then((result) => {
+        if (!active) return;
+        if (result.revision !== expenseHistory.revision) {
+          refreshExpenseHistory();
+          return;
+        }
+        setCategoryHistory({ queryKey: categoryQueryKey, rows: result.rows });
+      })
+      .catch((error) => { if (active) setCategoryHistory({ queryKey: categoryQueryKey, error: error instanceof Error ? error.message : "Complete history could not be loaded." }); });
+    return () => { active = false; };
+  }, [selectedCategoryId, user?.id, hasPendingHistoryWrite, expenseHistory.cachedFallback, expenseHistory.revision, refreshExpenseHistory, debouncedSearch, filter, selectedMonthAndYear, timeZone, categoryQueryKey, categoryRetryVersion]);
+  const categorySnapshotCurrent = categoryHistory?.queryKey === categoryQueryKey && categoryHistory.rows !== undefined;
+  const categorySnapshotError = categoryHistory?.queryKey === categoryQueryKey ? categoryHistory.error : undefined;
+  const loadingCategoryHistory = Boolean(selectedCategoryId && user?.id && expenseHistory.revision && !hasPendingHistoryWrite && !expenseHistory.cachedFallback && !categorySnapshotCurrent && !categorySnapshotError);
+  const categoryMonthTotals = useMemo(() => {
+    if (!categorySnapshotCurrent || hasPendingHistoryWrite || expenseHistory.cachedFallback || !categoryHistory?.rows) return {};
+    return summarizeExpenseRowsByMonth(categoryHistory.rows, timeZone);
+  }, [categoryHistory?.rows, categorySnapshotCurrent, expenseHistory.cachedFallback, hasPendingHistoryWrite, timeZone]);
+  const displayedTransactions = useMemo(() => {
+    const historyRows = selectedCategoryId && !hasPendingHistoryWrite && !expenseHistory.cachedFallback
+      ? categoryHistory?.queryKey === categoryQueryKey && categoryHistory.rows ? categoryHistory.rows : []
+      : expenseHistory.rows;
+    const byId = new Map(historyRows
+      .filter((transaction) => !pendingTransactionIds.has(transaction.id))
+      .map((transaction) => [transaction.id, transaction]));
+    const search = debouncedSearch.trim().toLocaleLowerCase();
+    for (const transaction of pendingLocalTransactions) {
+      if (filter !== "all" && transaction.bucket !== filter) continue;
+      if (selectedMonthAndYear && monthYearKey(transaction.occurredAt, timeZone) !== selectedMonthAndYear) continue;
+      const category = transaction.categoryId
+        ? state?.categories.find((item) => item.id === transaction.categoryId)?.name ?? "Uncategorized"
+        : "Uncategorized";
+      if (search && !transaction.note?.toLowerCase().includes(search) && !category.toLowerCase().includes(search)) continue;
+      if (selectedCategoryId === UNCATEGORIZED_CATEGORY_FILTER && (transaction.categoryId || transaction.debtId)) continue;
+      if (selectedCategoryId && selectedCategoryId !== UNCATEGORIZED_CATEGORY_FILTER && transaction.categoryId !== selectedCategoryId) continue;
+      byId.set(transaction.id, transaction);
+    }
+    return [...byId.values()].filter((transaction) => selectedCategoryId === UNCATEGORIZED_CATEGORY_FILTER
+      ? !transaction.categoryId && !transaction.debtId
+      : !selectedCategoryId || transaction.categoryId === selectedCategoryId);
+  }, [categoryHistory, categoryQueryKey, debouncedSearch, expenseHistory.cachedFallback, expenseHistory.rows, filter, hasPendingHistoryWrite, pendingLocalTransactions, pendingTransactionIds, selectedCategoryId, selectedMonthAndYear, state?.categories, timeZone]);
 
   const expenseSections = useMemo((): ExpenseSection[] => {
     const txs = [...displayedTransactions];
     txs.sort(
-      (a, b) =>
-        new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
+      (a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime(),
     );
     const byMonth = new Map<string, BudgetTransaction[]>();
     for (const t of txs) {
-      const key = monthYearKey(t.occurredAt);
+      const key = monthYearKey(t.occurredAt, timeZone);
       if (!byMonth.has(key)) byMonth.set(key, []);
       byMonth.get(key)!.push(t);
     }
     const keys = Array.from(byMonth.keys()).sort((a, b) => b.localeCompare(a));
     return keys.map((monthKey) => {
       const data = byMonth.get(monthKey)!;
-      const subtotal = data.reduce((sum, t) => sum + t.amount, 0);
       return {
         monthKey,
         title: formatMonthYearTitle(monthKey),
-        subtotal,
+        subtotal: selectedCategoryId
+          ? categoryMonthTotals[monthKey] ?? { status: "unavailable" }
+          : expenseHistory.monthTotals[monthKey] ?? { status: "unavailable" },
         data,
       };
     });
-  }, [displayedTransactions]);
+  }, [categoryMonthTotals, displayedTransactions, expenseHistory.monthTotals, selectedCategoryId, timeZone]);
 
-  const txModalVisible = showAddModal || !!editingTx;
+  const exportFilters = useMemo<ExpenseExportFilters>(() => ({
+    search: debouncedSearch, bucket: filter, month: selectedMonthAndYear, timeZone, categoryId: selectedCategoryId,
+  }), [debouncedSearch, filter, selectedMonthAndYear, timeZone, selectedCategoryId]);
+  const exportFiltersKey = JSON.stringify(exportFilters);
+  useEffect(() => {
+    exportGenerationRef.current += 1;
+  }, [exportFiltersKey]);
+  useEffect(() => () => { exportGenerationRef.current += 1; }, []);
+  const prepareExport = useCallback(async () => {
+    if (tierLoading) return;
+    if (!canExportExpenses) {
+      setShowExportUpgrade(true);
+      return;
+    }
+    if (!user?.id) return;
+    const requestedOwner = user.id;
+    const requestedFilters = { ...exportFilters };
+    const requestGeneration = ++exportGenerationRef.current;
+    const offlineNow = isConnected === false || expenseHistory.cachedFallback;
+    if (offlineNow) {
+      // Offline: export from the on-device ledger when its history is complete.
+      const local = useBudgetStore.getState().state;
+      const localExport = filterLocalExpenseExportRows(
+        local?.transactions ?? [],
+        { userId: requestedOwner, ...requestedFilters },
+        local?.historyCoverage,
+        Object.fromEntries((local?.categories ?? []).map((category) => [category.id, category.name])),
+      );
+      if (localExport) {
+        if (requestGeneration !== exportGenerationRef.current) return;
+        setPreparedExport({ ownerId: requestedOwner, revision: localExport.revision, filters: requestedFilters, categoryNames: localExport.categoryNames, rows: localExport.rows, complete: localExport.complete, generation: requestGeneration, source: "local" });
+        return;
+      }
+      showInfo("Export unavailable", "Your saved expenses do not cover the full history yet. Reconnect so they can load, then export.");
+      return;
+    }
+    if (hasPendingHistoryWrite) {
+      showInfo("Export unavailable", "Sync pending changes before exporting a complete history.");
+      return;
+    }
+    setPreparingExport(true);
+    try {
+      const loaded = await loadAllExpenseExportRows({ userId: requestedOwner, ...requestedFilters }, requestedFilters.categoryId);
+      if (requestGeneration !== exportGenerationRef.current) return;
+      setPreparedExport({ ownerId: requestedOwner, revision: loaded.revision, filters: requestedFilters, categoryNames: loaded.categoryNames, rows: loaded.rows, generation: requestGeneration, source: "server" });
+    } catch (error) {
+      showError("Could not prepare export", error instanceof Error ? error.message : "Expense history could not be loaded completely.");
+    } finally {
+      setPreparingExport(false);
+    }
+  }, [tierLoading, canExportExpenses, user, hasPendingHistoryWrite, expenseHistory.cachedFallback, isConnected, showInfo, showError, exportFilters]);
+
+  const confirmExport = useCallback(async () => {
+    if (tierLoading) return;
+    // Re-read the entitlement before sharing: a downgrade may have happened since
+    // the preview was prepared, and the in-memory tier only updates on foreground.
+    const fresh = await refreshTierForDecision().catch(() => null);
+    if (!confirmExportAllowed(fresh, canExportExpenses)) {
+      setPreparedExport(null);
+      setShowExportUpgrade(true);
+      return;
+    }
+    if (!preparedExport || preparedExport.ownerId !== user?.id || preparedExport.generation !== exportGenerationRef.current || JSON.stringify(preparedExport.filters) !== exportFiltersKey) {
+      showInfo("Export expired", "The account or filters changed. Prepare the export again.");
+      return;
+    }
+    setSharingExport(true);
+    try {
+      const assertExportOwner = createExportOwnerGuard({
+        source: preparedExport.source,
+        ownerId: preparedExport.ownerId,
+        currentUserId: () => user?.id ?? null,
+        verifyServerOwner: assertExpenseHistoryOwner,
+      });
+      const assertCanExport = async () => {
+        if (preparedExport.generation !== exportGenerationRef.current) throw new Error("The export changed. Prepare it again before saving or sharing.");
+        await assertExportOwner();
+        if (preparedExport.generation !== exportGenerationRef.current) throw new Error("The export changed. Prepare it again before saving or sharing.");
+      };
+      if (Platform.OS === "android") {
+        const filename = await saveExpenseHistoryCsv(preparedExport.rows, preparedExport.categoryNames, preparedExport.filters, assertCanExport);
+        if (filename) {
+          showSuccess(`Saved ${filename} to your selected folder.`);
+          setPreparedExport(null);
+        }
+      } else {
+        // Present only after the confirm sheet has torn down; see presentAfterSheetSettles.
+        await presentAfterSheetSettles(() => shareExpenseHistoryCsv(preparedExport.rows, preparedExport.categoryNames, preparedExport.filters, assertCanExport));
+        setPreparedExport(null);
+      }
+    } catch (error) {
+      showError(Platform.OS === "android" ? "Could not save export" : "Could not share export", error instanceof Error ? error.message : "The CSV export could not be completed.");
+    } finally {
+      setSharingExport(false);
+    }
+  }, [tierLoading, canExportExpenses, refreshTierForDecision, preparedExport, user?.id, exportFiltersKey, showInfo, showError, showSuccess]);
+
+  const txModalVisible = (isActionOwnerCurrent && showAddModal) || !!visibleEditingTx;
 
   const handleCloseTxModal = useCallback(() => {
     setShowAddModal(false);
@@ -153,9 +397,10 @@ export default function ExpensesScreen() {
         ...payload,
         occurredAt: new Date(),
       });
+      refreshExpenseHistory();
       handleCloseTxModal();
     },
-    [addTransaction, handleCloseTxModal],
+    [addTransaction, handleCloseTxModal, refreshExpenseHistory],
   );
 
   const handleUpdateSubmit = useCallback(
@@ -169,84 +414,50 @@ export default function ExpensesScreen() {
         occurredAt: string;
       },
     ) => {
-      await updateTransaction(id, payload);
+      const result = await updateTransaction(id, {
+        ...payload,
+        expectedVersion: visibleEditingTx?.version,
+        seenRow: visibleEditingTx ?? undefined,
+      });
+      refreshExpenseHistory();
       handleCloseTxModal();
+      // A refused edit is handled by the conflict prompt, not a toast.
+      if (result?.syncError && result.syncError !== EDIT_CONFLICT_ERROR) {
+        if (result.syncError.includes("removed on another device")) {
+          showError("Expense no longer available", result.syncError);
+        } else {
+          showInfo("Edit saved", result.syncError);
+        }
+      }
     },
-    [updateTransaction, handleCloseTxModal],
+    [updateTransaction, visibleEditingTx, handleCloseTxModal, refreshExpenseHistory, showError, showInfo],
   );
 
   const handleDeleteConfirm = useCallback(async () => {
-    if (!txToDelete) return;
-    await deleteTransaction(txToDelete.id);
-    try {
-      await Haptics.notificationAsync(
-        Haptics.NotificationFeedbackType.Success,
-      );
-    } catch {
-      // ignore
-    }
-    setTxToDelete(null);
-  }, [deleteTransaction, txToDelete]);
+    if (!visibleTxToDelete) return;
+    await confirmExpenseDelete(visibleTxToDelete, {
+      close: () => setTxToDelete(null),
+      remove: (tx) => deleteTransaction(tx.id, tx.version, tx),
+      refresh: refreshExpenseHistory,
+      onError: (message) => showError("Couldn't delete expense", message),
+      onQueued: () => showInfo("Deleted on this device", "It will sync when the connection is back."),
+      onSuccess: () => {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      },
+    });
+  }, [deleteTransaction, refreshExpenseHistory, showError, visibleTxToDelete]);
 
   const expenseItemSeparator = useCallback(
     () => <View className="h-3 shrink-0" />,
     [],
   );
 
-  useEffect(() => {
-    setMonthAndYearOptions(getMonthYearKeysFromExpenses(allTransactions));
-  }, [allTransactions]);
+  const monthAndYearOptions = expenseHistory.months;
 
   /** Chronological keys for calendar min/max (picker spans first → last month with data). */
   const monthKeysChrono = useMemo(
     () => [...monthAndYearOptions].sort((a, b) => a.localeCompare(b)),
     [monthAndYearOptions],
-  );
-
-  const expenseMonthPickerBounds = useMemo((): {
-    minDate: Moment;
-    maxDate: Moment;
-  } | null => {
-    if (monthKeysChrono.length === 0) return null;
-    const first = monthKeysChrono[0];
-    const last = monthKeysChrono[monthKeysChrono.length - 1];
-    return {
-      minDate: moment(`${first}-01`, "YYYY-MM-DD").startOf("month"),
-      maxDate: moment(`${last}-01`, "YYYY-MM-DD").endOf("month"),
-    };
-  }, [monthKeysChrono]);
-
-  const expenseMonthPickerSelected = useMemo((): Moment => {
-    if (monthKeysChrono.length === 0) {
-      return moment().startOf("month");
-    }
-    if (
-      tempSelectedMonthAndYear &&
-      monthAndYearOptions.includes(tempSelectedMonthAndYear)
-    ) {
-      return moment(`${tempSelectedMonthAndYear}-01`, "YYYY-MM-DD");
-    }
-    const fallback = selectedMonthAndYear ?? monthKeysChrono[monthKeysChrono.length - 1];
-    return moment(`${fallback}-01`, "YYYY-MM-DD");
-  }, [tempSelectedMonthAndYear, selectedMonthAndYear, monthAndYearOptions, monthKeysChrono]);
-
-  const handleExpenseMonthCalendarChange = useCallback(
-    (date: Moment) => {
-      const key = `${date.year()}-${String(date.month() + 1).padStart(2, "0")}`;
-      if (!monthAndYearOptions.includes(key)) {
-        showInfo(
-          "No expenses in that month",
-          "Only months you’ve already logged appear in your filter. Try another month.",
-        );
-        void Haptics.notificationAsync(
-          Haptics.NotificationFeedbackType.Warning,
-        );
-        return;
-      }
-      setTempSelectedMonthAndYear(key);
-      void Haptics.selectionAsync();
-    },
-    [monthAndYearOptions, showInfo],
   );
 
   const openMonthPicker = useCallback(() => {
@@ -263,21 +474,43 @@ export default function ExpensesScreen() {
     setShowMonthPicker(true);
   }, [monthKeysChrono.length, selectedMonthAndYear, showInfo]);
 
+  // Replace the offline snapshot with live history once the network returns.
+  const { cachedFallback, retry: retryHistory } = expenseHistory;
+  const [shouldRetryOnReconnect] = useState(createReconnectRetryGate);
+  useEffect(() => {
+    if (shouldRetryOnReconnect(isConnected !== false, cachedFallback)) retryHistory();
+  }, [cachedFallback, isConnected, retryHistory, shouldRetryOnReconnect]);
+
   const categoryName = useCallback(
     (tx: BudgetTransaction) => {
       if (tx.debtId) return "Debt Payment";
       const categoryId = tx.categoryId;
       if (!categoryId) return "Uncategorized";
-      const c = cycleCategories.find((x) => x.id === categoryId);
-      return c?.name ?? "Uncategorized";
+      return expenseHistory.categoryNames[categoryId] ??
+        state?.categories.find((item) => item.id === categoryId)?.name ?? "Uncategorized";
     },
-    [cycleCategories],
+    [expenseHistory.categoryNames, state?.categories],
+  );
+
+  const categoryIconProps = useCallback(
+    (tx: BudgetTransaction) => {
+      const category = state?.categories.find((item) => item.id === tx.categoryId);
+      const name = categoryName(tx);
+      return {
+        icon: tx.debtId
+          ? ("Receipt" as const)
+          : ((category?.icon as CategoryIconName | null | undefined) ?? getCategoryIcon(name)),
+        backgroundColor: categoryIconBackgroundColor(tx.categoryId ?? name),
+      };
+    },
+    [categoryName, state?.categories],
   );
 
   const renderExpenseItem = useCallback(
     ({ item: t }: { item: BudgetTransaction }) => (
       <Card>
         <View className="flex-row items-start justify-between gap-3">
+          <CategoryIcon {...categoryIconProps(t)} size={40} />
           <View className="flex-1 min-w-0 space-y-1">
             <View className="flex-row items-center gap-2 flex-wrap">
               <Text
@@ -286,11 +519,6 @@ export default function ExpensesScreen() {
                 ellipsizeMode="tail">
                 {categoryName(t)}
               </Text>
-              <View className="bg-slate-500/25 px-2 py-0.5 rounded">
-                <Text className="text-slate-300 text-xs font-medium">
-                  {bucketLabel(t.bucket)}
-                </Text>
-              </View>
               {t.source === "sms_webhook" ? (
                 <View className="bg-emerald-500/15 px-2 py-0.5 rounded">
                   <Text className="text-emerald-300 text-xs font-medium">
@@ -300,17 +528,30 @@ export default function ExpensesScreen() {
               ) : null}
             </View>
             <View className="mt-1 flex-row flex-wrap items-center gap-2">
+              <View className="bg-slate-500/25 px-2 py-0.5 rounded">
+                <Text className="text-slate-300 text-xs font-medium">
+                  {bucketLabel(t.bucket)}
+                </Text>
+              </View>
+              {unsyncedStatus.has(t.id) ? (
+                <View className={unsyncedStatus.get(t.id) === "failed" ? "bg-red-500/20 px-2 py-0.5 rounded" : "bg-amber-500/20 px-2 py-0.5 rounded"}>
+                  <Text className={unsyncedStatus.get(t.id) === "failed" ? "text-red-300 text-xs font-medium" : "text-amber-300 text-xs font-medium"}>
+                    {unsyncedStatus.get(t.id) === "failed" ? "Sync failed" : "Not synced yet"}
+                  </Text>
+                </View>
+              ) : null}
               {t.source === "sms_webhook" ? (
                 <View className="rounded-md border border-emerald-500/25 bg-emerald-500/10 px-2 py-0.5">
                   <Text className="text-[10px] font-semibold uppercase tracking-wider text-emerald-300">MoMo</Text>
                 </View>
               ) : null}
-              <Text className="text-slate-500 text-xs">
-                {new Date(t.occurredAt).toLocaleDateString("en-GB", {
-                  month: "short",
-                  day: "numeric",
-                })}
-                {t.note?.trim() ? ` • ${t.note.trim()}` : ""}
+              <Text
+                className="text-slate-500 text-xs"
+                style={{ flexShrink: 1, minWidth: 0 }}
+                numberOfLines={1}
+                ellipsizeMode="tail"
+                accessibilityLabel={expenseDateAndNoteLabel(t)}>
+                {expenseDateAndNoteLabel(t)}
               </Text>
             </View>
           </View>
@@ -318,35 +559,49 @@ export default function ExpensesScreen() {
             <Text className="text-red-300 font-bold">
               -₵{formatCurrency(t.amount)}
             </Text>
-            <Pressable
-              onPress={() => {
-                try {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                } catch {
-                  // ignore
-                }
-                setEditingTx(t);
-              }}
-              className="p-2 rounded-full bg-slate-500/20">
-              <Pencil size={16} color="#94a3b8" />
-            </Pressable>
-            <Pressable
-              onPress={() => {
-                try {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                } catch {
-                  // ignore
-                }
-                setTxToDelete(t);
-              }}
-              className="p-2 rounded-full bg-red-500/20">
-              <Trash2 size={16} color="#f87171" />
-            </Pressable>
+            {t.debtId ? (
+              <Text className="max-w-[110px] text-right text-slate-500 text-[10px]">
+                Linked debt payment · manage in Debt Dashboard
+              </Text>
+            ) : (
+              <>
+                <Pressable
+                  onPress={() => {
+                    try {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                    } catch {
+                      // ignore
+                    }
+                    setEditingTx(t);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit ${categoryName(t)} expense, ₵${formatCurrency(t.amount)}`}
+                  hitSlop={6}
+                  className="p-2.5 rounded-full bg-slate-500/20">
+                  <Pencil size={16} color="#94a3b8" />
+                </Pressable>
+                <Pressable
+                  onPress={() => {
+                    try {
+                      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+                    } catch {
+                      // ignore
+                    }
+                    setTxToDelete(t);
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete ${categoryName(t)} expense, ₵${formatCurrency(t.amount)}`}
+                  hitSlop={6}
+                  className="p-2.5 rounded-full bg-red-500/20">
+                  <Trash2 size={16} color="#f87171" />
+                </Pressable>
+              </>
+            )}
           </View>
         </View>
       </Card>
     ),
-    [categoryName],
+    [categoryIconProps, categoryName, unsyncedStatus],
   );
 
   const renderExpenseSectionHeader = useCallback(
@@ -357,10 +612,15 @@ export default function ExpensesScreen() {
           <Text className="text-emerald-400 font-semibold text-base">
             {section.title}
           </Text>
-          <Text className="text-slate-500 text-xs mt-1">
-            {section.data.length} expense{section.data.length === 1 ? "" : "s"}{" "}
-            · ₵{formatCurrency(section.subtotal)}
-          </Text>
+          {section.subtotal.status === "exact" ? (
+            <Text className="text-slate-500 text-xs mt-1">
+              {section.subtotal.count} expense{section.subtotal.count === 1 ? "" : "s"} · ₵{formatCurrency(section.subtotal.total)}
+            </Text>
+          ) : (
+            <Text className="text-slate-500 text-xs mt-1">
+              {section.data.length} loaded · full month total unavailable
+            </Text>
+          )}
         </View>
       </View>
     ),
@@ -389,21 +649,38 @@ export default function ExpensesScreen() {
   }
 
   const categoryFilter = (
-    <View className="flex-row flex-wrap gap-2.5 px-1">
+    <View style={{ gap: 12, paddingHorizontal: 4 }}>
+      <AppTextField
+        value={searchText}
+        onChangeText={setSearchText}
+        placeholder="Search expenses"
+        accessibilityLabel="Search expenses by note or category"
+        maxLength={200}
+        returnKeyType="search"
+        prefixIcon={<Search size={17} color="#94a3b8" />}
+        inputClassName="pl-10"
+      />
+      {/* One scrolling row per group, so filters never push the list off screen. */}
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, marginHorizontal: -24 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
         {(["all", "needs", "wants", "savings"] as const).map((f) => (
-          <Pressable
+          <NativeFilterChip
             key={f}
+            label={f === "all" ? "All" : bucketLabel(f)}
+            selected={filter === f}
             onPress={() => setFilter(f)}
-            className={`px-3 py-2 rounded-full border ${filter === f
-                ? "bg-emerald-500/20 border-emerald-500/45"
-                : "bg-slate-400/15 border-slate-400/25"
-              }`}>
-            <Text
-              className={`text-sm ${filter === f ? "text-slate-50 font-medium" : "text-slate-300"}`}>
-              {f === "all" ? "All" : bucketLabel(f)}
-            </Text>
-          </Pressable>
+          />
         ))}
+      </ScrollView>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0, marginHorizontal: -24 }} contentContainerStyle={{ gap: 8, paddingHorizontal: 24 }}>
+        {[{ id: null, name: "All categories" }, ...Object.entries(expenseHistory.categoryNames).map(([id, name]) => ({ id, name })), { id: UNCATEGORIZED_CATEGORY_FILTER, name: "Uncategorized" }].map((category) => (
+          <NativeFilterChip
+            key={category.id ?? "all-categories"}
+            label={category.name}
+            selected={selectedCategoryId === category.id}
+            onPress={() => setSelectedCategoryId(category.id)}
+          />
+        ))}
+      </ScrollView>
     </View>
   );
 
@@ -434,8 +711,19 @@ export default function ExpensesScreen() {
         <StandardHeader
           title="Expenses"
           centered={true}
+          centeredSideWidth={EXPENSES_HEADER_SIDE_WIDTH}
           leading={<BackButton />}
           actions={[
+            isConnected === false && (
+              <View
+                key="offline"
+                accessible
+                accessibilityRole="image"
+                accessibilityLabel="Offline"
+                className="mr-1 w-7 h-7 rounded-full bg-rose-500/15 border border-rose-500/30 items-center justify-center">
+                <WifiOff size={14} color="#FCA5A5" />
+              </View>
+            ),
             <Pressable
               key="month-select"
               style={expensesHeaderStyles.actionTrigger}
@@ -456,95 +744,53 @@ export default function ExpensesScreen() {
                 }
               />
             </Pressable>,
-            <Menu
+            <AddExpenseMenu
               key="add-menu"
-              onOpenChange={(isOpen) => {
-                if (isOpen) {
-                  void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-                }
-              }}
-            >
-              <Menu.Trigger asChild>
-                <Pressable
-                  style={expensesHeaderStyles.actionTrigger}
-                  className="rounded-full bg-emerald-500"
-                  accessibilityLabel="Add expense"
-                  accessibilityRole="button"
-                >
-                  <Plus size={22} color="#020617" />
-                </Pressable>
-              </Menu.Trigger>
-              <Menu.Portal>
-                <Menu.Overlay />
-                <Menu.Content
-                  presentation="popover"
-                  placement="bottom"
-                  align="center"
-                  className="bg-[rgba(18,22,33,0.98)] rounded-lg min-w-[200px]"
-                >
-                  <Menu.Group>
-                    <Menu.Item
-                      id="batch-add"
-                      onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                        setShowBatchModal(true);
-                      }}
-                      style={expensesHeaderStyles.menuItem}
-                    >
-                      <ListPlus size={18} color="#f8fafc" />
-                      <Menu.ItemTitle className="font-semibold text-slate-50">
-                        Batch Add
-                      </Menu.ItemTitle>
-                    </Menu.Item>
-                    <Menu.Item
-                      id="single-expense"
-                      onPress={() => {
-                        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                        setShowAddModal(true);
-                      }}
-                      style={expensesHeaderStyles.menuItem}
-                    >
-                      <Plus size={18} color="#f8fafc" />
-                      <Menu.ItemTitle className="font-semibold text-slate-50">
-                        Single Expense
-                      </Menu.ItemTitle>
-                    </Menu.Item>
-                  </Menu.Group>
-                </Menu.Content>
-              </Menu.Portal>
-            </Menu>,
+              onBatchAdd={() => setShowBatchModal(true)}
+              onSingleExpense={() => setShowAddModal(true)}
+            />,
           ]}
-          bottom={categoryFilter}
         />
 
-        {/* <View className="px-5 pb-4" style={{ paddingTop: 64 + insets.top }}>
-          <View className="mt-4 flex-row flex-wrap gap-2">
-            {(["all", "needs", "wants", "savings"] as const).map((f) => (
-              <Pressable
-                key={f}
-                onPress={() => setFilter(f)}
-                className={`px-3 py-2 rounded-full border ${
-                  filter === f
-                    ? "bg-emerald-500/20 border-emerald-500/45"
-                    : "bg-slate-400/15 border-slate-400/25"
-                }`}>
-                <Text
-                  className={`text-sm ${filter === f ? "text-slate-50 font-medium" : "text-slate-300"}`}>
-                  {f === "all" ? "All" : bucketLabel(f)}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
-        </View> */}
-
-        <View className="flex-1 px-5">
-          {expenseSections.length === 0 ? (
-            <View style={{ marginTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top), paddingTop: 20 }}>
+        <KeyboardAvoidingView enabled={Platform.OS === "ios" && keyboardVisible} behavior="padding" style={{ flex: 1 }}>
+        <View className="flex-1 px-5" style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top), paddingBottom: Platform.OS === "ios" && keyboardVisible ? 0 : exportFooterHeight }}>
+          {/* Filters sit in normal flow: their height varies with the category count. */}
+          {categoryFilter}
+          {(expenseHistory.loading || loadingCategoryHistory) && displayedTransactions.length === 0 ? (
+            <View style={{ paddingTop: 24 }}>
+              <ActivityIndicator color="#34d399" />
+            </View>
+          ) : expenseHistory.error && displayedTransactions.length === 0 ? (
+            <View style={{ paddingTop: 20 }}>
+              <Card>
+                <Text style={{ color: "#94a3b8", paddingBottom: 12 }}>{expenseHistory.error}</Text>
+                <Pressable onPress={expenseHistory.retry} accessibilityRole="button" style={{ borderRadius: 8, backgroundColor: "rgba(16,185,129,0.2)", paddingHorizontal: 16, paddingVertical: 12 }}>
+                  <Text style={{ color: "#6ee7b7", fontWeight: "600" }}>Retry</Text>
+                </Pressable>
+              </Card>
+            </View>
+          ) : expenseSections.length === 0 ? (
+            <View style={{ paddingTop: 20 }}>
+              {expenseHistory.cachedFallback ? <View style={{ marginBottom: 12, padding: 12, borderRadius: 10, backgroundColor: "#422006" }}><Text style={{ color: "#fde68a" }}>Showing saved history that may be incomplete while offline. Reconnect and retry for the full list.</Text></View> : null}
+              {selectedCategoryId && !categorySnapshotCurrent && hasPendingHistoryWrite ? <View style={{ marginBottom: 12, padding: 12, borderRadius: 10, backgroundColor: "#422006" }}><Text style={{ color: "#fde68a" }}>Category matches are limited to loaded history while changes are pending. Load older expenses to continue.</Text></View> : null}
               {monthScopeBanner}
               <Card>
-                <Text className="text-slate-400 py-4">
-                  No expenses match your filters.
-                </Text>
+                {categorySnapshotError ? (
+                  <>
+                    <Text className="text-slate-400 py-4">{categorySnapshotError}</Text>
+                    <Pressable onPress={() => setCategoryRetryVersion((version) => version + 1)} accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: "#6ee7b7" }}>Retry category filter</Text></Pressable>
+                  </>
+                ) : selectedCategoryId && !categorySnapshotCurrent && expenseHistory.hasMore ? (
+                  <>
+                    <Text className="text-slate-400 py-4">No matching expenses on the loaded page yet. Continue loading older expenses.</Text>
+                    <Pressable onPress={() => { void expenseHistory.loadMore(); }} disabled={expenseHistory.loadingMore} accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: "#6ee7b7" }}>{expenseHistory.loadingMore ? "Loading…" : "Load older expenses"}</Text></Pressable>
+                  </>
+                ) : expenseHistory.error && expenseHistory.hasMore ? (
+                  <>
+                    <Text className="text-slate-400 py-4">{expenseHistory.error}</Text>
+                    <Pressable onPress={expenseHistory.retry} accessibilityRole="button" style={{ minHeight: 44, justifyContent: "center" }}><Text style={{ color: "#6ee7b7" }}>Retry loading history</Text></Pressable>
+                  </>
+                ) : <Text className="text-slate-400 py-4">No expenses match your filters.</Text>}
               </Card>
             </View>
           ) : (
@@ -555,18 +801,42 @@ export default function ExpensesScreen() {
               renderSectionHeader={renderExpenseSectionHeader}
               ItemSeparatorComponent={expenseItemSeparator}
               stickySectionHeadersEnabled
-              contentContainerStyle={{ paddingBottom: 100 }}
-              style={{ marginTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top), paddingTop: 8 }}
-              ListHeaderComponent={monthScopeBanner}
+              keyboardShouldPersistTaps="handled"
+              contentContainerStyle={{ paddingBottom: 16 }}
+              style={{ marginTop: 8 }}
+              ListHeaderComponent={<>{expenseHistory.cachedFallback ? <View style={{ marginBottom: 12, padding: 12, borderRadius: 10, backgroundColor: "#422006" }}><Text style={{ color: "#fde68a" }}>Showing saved history that may be incomplete while offline. Reconnect and retry for the full list.</Text></View> : null}{selectedCategoryId && !categorySnapshotCurrent && hasPendingHistoryWrite ? <View style={{ marginBottom: 12, padding: 12, borderRadius: 10, backgroundColor: "#422006" }}><Text style={{ color: "#fde68a" }}>Category matches are limited to loaded history while changes are pending. Load older expenses to continue.</Text></View> : null}{expenseHistory.error && expenseHistory.rows.length > 0 && !expenseHistory.cachedFallback ? <View style={{ marginBottom: 12, padding: 12, borderRadius: 10, backgroundColor: "#422006" }}><Text style={{ color: "#fde68a" }}>Some older expenses could not be loaded. Retry to continue loading the history.</Text></View> : null}{monthScopeBanner}</>}
+              onEndReached={() => { void expenseHistory.loadMore(); }}
+              onEndReachedThreshold={0.5}
+              ListFooterComponent={expenseHistory.loadingMore ? <ActivityIndicator color="#34d399" style={{ padding: 20 }} /> : expenseHistory.error ? (
+                <Pressable onPress={expenseHistory.retry} accessibilityRole="button" style={{ marginVertical: 16, borderRadius: 8, backgroundColor: "#1e293b", paddingHorizontal: 16, paddingVertical: 12 }}>
+                  <Text style={{ textAlign: "center", color: "#6ee7b7" }}>Could not load more. Tap to retry.</Text>
+                </Pressable>
+              ) : null}
             />
           )}
         </View>
+        </KeyboardAvoidingView>
+        {/* Android resizes the viewport for the keyboard; iOS hides the footer while typing. */}
+        {Platform.OS === "ios" && keyboardVisible ? null : (
+        <View onLayout={(event) => setExportFooterHeight(event.nativeEvent.layout.height)} style={{ position: "absolute", left: 0, right: 0, bottom: 0, paddingHorizontal: 20, paddingTop: 8, paddingBottom: Math.max(insets.bottom, 12) }}>
+          {exportUnavailableMessage ? (
+            <Text accessibilityRole="alert" style={{ color: "#fcd34d", fontSize: 14, lineHeight: 20, marginBottom: 8, textAlign: "center" }}>
+              {exportUnavailableMessage}
+            </Text>
+          ) : null}
+          <PrimaryButton onPress={() => { void prepareExport(); }} loading={tierLoading || preparingExport} disabled={tierLoading || (canExportExpenses && (localLedgerComplete ? (isConnected !== false && hasPendingHistoryWrite) : (hasPendingHistoryWrite || expenseHistory.cachedFallback)))} accessibilityLabel={tierLoading ? "Checking expense export access" : canExportExpenses ? "Prepare CSV export of matching expenses" : "Export CSV, paid feature"}>
+            <Download size={16} color="#020617" />
+            <ButtonText className="text-slate-900 text-base">{tierLoading ? "Checking access…" : canExportExpenses ? "Export CSV" : "Export CSV · Paid"}</ButtonText>
+          </PrimaryButton>
+        </View>
+        )}
       </View>
 
       <BudgetTransactionModal
         visible={txModalVisible}
-        categories={cycleCategories}
-        initialTransaction={editingTx}
+        categories={state?.userId === user?.id ? cycleCategories : []}
+        preservedCategory={state && state.userId === user?.id ? state.categories.find((category) => category.id === visibleEditingTx?.categoryId) ?? null : null}
+        initialTransaction={visibleEditingTx}
         onClose={handleCloseTxModal}
         onSubmit={handleAddSubmit}
         onUpdate={handleUpdateSubmit}
@@ -574,7 +844,7 @@ export default function ExpensesScreen() {
 
       <BatchTransactionModal
         visible={showBatchModal}
-        categories={cycleCategories}
+        categories={state?.userId === user?.id ? cycleCategories : []}
         onClose={() => {
           setShowBatchModal(false);
         }}
@@ -586,6 +856,7 @@ export default function ExpensesScreen() {
             useBudgetStore.getState().getDraftBatchTransactions().length;
 
           if (result.success) {
+            refreshExpenseHistory();
             setShowBatchModal(false);
             if (result.count > 0) {
               showSuccess(`${result.count} expenses added to queue`);
@@ -600,6 +871,7 @@ export default function ExpensesScreen() {
           }
 
           if (result.count > 0) {
+            refreshExpenseHistory();
             showSuccess(
               "Partial save",
               `${result.count} expense${result.count === 1 ? "" : "s"} queued.`,
@@ -628,82 +900,67 @@ export default function ExpensesScreen() {
         }}
       />
 
-      <CediCalendarPickerModal
+      <MonthYearPickerModal
         visible={showMonthPicker}
-        onRequestClose={() => setShowMonthPicker(false)}
-        title="Filter by month"
-        subtitle="Change year from the header, then tap a month. Months without any logged expense cannot be applied."
-        footer={
-          <View style={expensesMonthModalFooter.row}>
-            <Pressable
-              style={[
-                expensesMonthModalFooter.btn,
-                expensesMonthModalFooter.btnGhost,
-              ]}
-              onPress={() => {
-                setTempSelectedMonthAndYear(null);
-                setSelectedMonthAndYear(null);
-                setShowMonthPicker(false);
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Show all months"
-            >
-              <Text style={expensesMonthModalFooter.btnGhostText}>
-                All time
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[
-                expensesMonthModalFooter.btn,
-                expensesMonthModalFooter.btnSolid,
-              ]}
-              onPress={() => {
-                setSelectedMonthAndYear(tempSelectedMonthAndYear);
-                setShowMonthPicker(false);
-                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Confirm month selection"
-            >
-              <Text style={expensesMonthModalFooter.btnSolidText}>Confirm</Text>
-            </Pressable>
-          </View>
-        }
-      >
-        {expenseMonthPickerBounds ? (
-          <CalendarPicker
-            selected={expenseMonthPickerSelected}
-            onChange={handleExpenseMonthCalendarChange}
-            minDate={expenseMonthPickerBounds.minDate}
-            maxDate={expenseMonthPickerBounds.maxDate}
-            startStage="month"
-            finalStage="month"
-            showArrows
-            style={cediCalendarPickerStyles.calendarWrap}
-            barView={cediCalendarPickerStyles.calendarBar}
-            barText={cediCalendarPickerStyles.calendarBarText}
-            stageView={cediCalendarPickerStyles.calendarStage}
-            monthText={cediCalendarPickerStyles.calendarMonthText}
-            monthDisabledText={cediCalendarPickerStyles.calendarMonthDisabled}
-            monthSelectedText={cediCalendarPickerStyles.calendarMonthSelected}
-            yearMinTintColor="#34D399"
-            yearMaxTintColor="#475569"
-          />
-        ) : null}
-      </CediCalendarPickerModal>
+        months={monthAndYearOptions}
+        value={tempSelectedMonthAndYear ?? selectedMonthAndYear ?? monthKeysChrono.at(-1) ?? ""}
+        onChange={setTempSelectedMonthAndYear}
+        onDismiss={() => setShowMonthPicker(false)}
+        onClear={() => {
+          setTempSelectedMonthAndYear(null);
+          setSelectedMonthAndYear(null);
+          setShowMonthPicker(false);
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }}
+        onConfirm={() => {
+          setSelectedMonthAndYear(tempSelectedMonthAndYear ?? selectedMonthAndYear ?? monthKeysChrono.at(-1) ?? null);
+          setShowMonthPicker(false);
+          void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+        }}
+      />
 
+      <EditConflictDialog
+        userId={user?.id}
+        categoryName={categoryName}
+        onUseMine={async (current, mine) => {
+          const result = await retryOnStateRevisionChange(() =>
+            updateTransaction(current.id, { ...mine, expectedVersion: current.version }),
+          );
+          // An empty result means nothing was written; keep the conflict instead of clearing it.
+          return confirmConflictWriteSaved(result);
+        }}
+        onDeleteAnyway={async (current) =>
+          retryOnStateRevisionChange(() => deleteTransaction(current.id, current.version, current))
+        }
+        onResolved={refreshExpenseHistory}
+      />
       <ConfirmModal
-        visible={!!txToDelete}
+        visible={!!visibleTxToDelete}
         title="Delete expense?"
         description={
-          txToDelete
-            ? `Remove this expense of ₵${formatCurrency(txToDelete.amount)}? This cannot be undone.`
+          visibleTxToDelete
+            ? `Remove this expense of ₵${formatCurrency(visibleTxToDelete.amount)}? This cannot be undone.`
             : "Remove this expense?"
         }
         confirmLabel="Delete"
         onClose={() => setTxToDelete(null)}
         onConfirm={handleDeleteConfirm}
+      />
+      <FeatureLockSheet
+        isOpen={showExportUpgrade}
+        onOpenChange={setShowExportUpgrade}
+        featureName="Expense CSV export"
+        featureDescription="Save or share your expense history with a paid plan."
+        tierRequired="budget"
+      />
+      <ConfirmModal
+        visible={preparedExport !== null && preparedExport.ownerId === user?.id && JSON.stringify(preparedExport.filters) === exportFiltersKey}
+        title={Platform.OS === "android" ? "Save expense history?" : "Share expense history?"}
+        description={preparedExport ? `${preparedExport.rows.length} matching expense${preparedExport.rows.length === 1 ? "" : "s"} will be ${Platform.OS === "android" ? "saved as CSV in a folder you select" : "shared as CSV"}. Currency is GHS. Dates are UTC. ${preparedExport.complete === false ? " Offline: exported from expenses saved on this device, so older history may be missing." : ""} Filters: ${[preparedExport.filters.search.trim() && `search “${preparedExport.filters.search.trim()}”`, preparedExport.filters.bucket !== "all" && bucketLabel(preparedExport.filters.bucket), preparedExport.filters.month, preparedExport.filters.categoryId === UNCATEGORIZED_CATEGORY_FILTER ? "Uncategorized" : preparedExport.filters.categoryId && preparedExport.categoryNames[preparedExport.filters.categoryId]].filter(Boolean).join(", ") || "all expenses"}.` : "Export matching expenses as CSV."}
+        confirmLabel={Platform.OS === "android" ? "Save CSV" : "Share CSV"}
+        loading={sharingExport}
+        onClose={() => setPreparedExport(null)}
+        onConfirm={() => { void confirmExport(); }}
       />
     </>
   );
@@ -717,52 +974,8 @@ const expensesHeaderStyles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  menuItem: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 32,
-  },
 });
 
-const expensesMonthModalFooter = StyleSheet.create({
-  row: {
-    flexDirection: "row",
-    justifyContent: "center",
-    gap: 12,
-    marginTop: 8,
-    paddingTop: 4,
-    flexWrap: "wrap",
-  },
-  btn: {
-    minHeight: 48,
-    paddingVertical: 12,
-    paddingHorizontal: 22,
-    borderRadius: 999,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  btnGhost: {
-    backgroundColor: "rgba(148, 163, 184, 0.12)",
-    borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.25)",
-  },
-  btnGhostText: {
-    color: "#E2E8F0",
-    fontSize: 15,
-    fontWeight: "600",
-  },
-  btnSolid: {
-    backgroundColor: "rgba(16, 185, 129, 0.2)",
-    borderWidth: 1,
-    borderColor: "rgba(52, 211, 153, 0.35)",
-  },
-  btnSolidText: {
-    color: "#6EE7B7",
-    fontSize: 15,
-    fontWeight: "700",
-  },
-});
 
 /** Opaque fill so sticky section headers do not show list content bleeding through. */
 const expensesSectionHeaderStyles = StyleSheet.create({

@@ -1,5 +1,7 @@
 import * as Sentry from "@sentry/react-native";
 
+import { supabasePublicKey } from "@/utils/supabase";
+
 /**
  * Store / “production” EAS builds inject PostHog (see eas.json `build.production.env`).
  * Dev client and preview profiles omit it — analytics stay off without relying on __DEV__ alone.
@@ -37,9 +39,7 @@ export function initProductionPushServices(): void {
   }
 
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const supabaseKey =
-    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ?? process.env.EXPO_PUBLIC_SUPABASE_KEY;
-  if (!supabaseUrl?.trim() || !supabaseKey?.trim()) {
+  if (!supabaseUrl?.trim() || !supabasePublicKey) {
     console.warn(
       "[CediWise] Production push build missing Supabase URL or anon key; AI chat and related features may fail.",
     );

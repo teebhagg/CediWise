@@ -1,9 +1,10 @@
+import { Button } from '@/components/PlatformButton';
 import { Card } from '@/components/Card';
 import type { BudgetBucket, BudgetTransaction } from '@/types/budget';
 import { bucketLabel } from '@/utils/budgetHelpers';
 import { formatCurrency } from '@/utils/formatCurrency';
 import * as Haptics from 'expo-haptics';
-import { Button } from 'heroui-native';
+
 import { ChevronRight, Plus } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Text, View } from 'react-native';
@@ -56,7 +57,7 @@ function BudgetExpensesCardInner({
   if (!visible) return null;
 
   return (
-    <Card className="">
+    <Card>
       <View className="flex-row items-center justify-between">
         <Text className="text-white text-lg font-semibold">Expenses</Text>
         <Button
@@ -89,7 +90,7 @@ function BudgetExpensesCardInner({
 
       <View className="mt-3.5">
         {preview.length === 0 ? (
-          <View className="flex-col items-center justify-center gap-2 p-4 rounded-sm bg-white/5 border border-white/5">
+          <Card padding="sm" className="flex-col items-center justify-center gap-2">
             <Text className="text-slate-500 text-sm text-center">
               {filter === 'all'
                 ? 'No expenses this month yet.'
@@ -98,7 +99,7 @@ function BudgetExpensesCardInner({
             <Text className="text-slate-400 font-medium text-sm text-center">
               Tap above to add one.
             </Text>
-          </View>
+          </Card>
         ) : (
           preview.map((t, index) => {
             const title = t.debtId

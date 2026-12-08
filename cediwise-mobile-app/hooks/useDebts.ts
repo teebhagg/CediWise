@@ -4,7 +4,12 @@ import {
   type AddDebtParams,
   type UpdateDebtParams,
 } from "@/stores/debtStore";
-import type { Debt } from "@/types/budget";
+import type { Debt, DebtPayment } from "@/types/budget";
+import type { DebtPaymentDetails } from "@/stores/debtStore";
+import {
+  calculateLongestPrincipalOnlyPayoffMonths,
+  calculatePrincipalOnlyPayoffDate,
+} from "@/utils/debtPayoff";
 import { useCallback, useEffect, useMemo } from "react";
 
 export type { AddDebtParams, UpdateDebtParams };
@@ -13,19 +18,22 @@ export type DebtInsights = {
   totalDebt: number;
   totalMonthlyPayment: number;
   averageInterestRate: number;
-  projectedPayoffMonths: number;
+  projectedPayoffMonths: number | null;
   debtToIncomeRatio: number | null;
 };
 
 export type UseDebtsReturn = {
   debts: Debt[];
+  payments: DebtPayment[];
+  paymentHistoryError: string | null;
   isLoading: boolean;
   error: string | null;
   insights: DebtInsights;
   addDebt: (params: AddDebtParams) => Promise<void>;
   updateDebt: (id: string, params: UpdateDebtParams) => Promise<void>;
   deleteDebt: (id: string) => Promise<void>;
-  recordPayment: (id: string, amount: number) => Promise<void>;
+  recordPayment: (id: string, amount: number, details: DebtPaymentDetails) => Promise<DebtPayment>;
+  voidPayment: (paymentId: string) => Promise<DebtPayment>;
   calculatePayoffDate: (debt: Debt) => string | null;
   getActiveDebts: () => Debt[];
   refresh: () => Promise<void>;
@@ -33,8 +41,14 @@ export type UseDebtsReturn = {
 
 export function useDebts(monthlyIncome?: number): UseDebtsReturn {
   const { user } = useAuth();
-  const { debts, isLoading, error, loadDebts, addDebt, updateDebt, deleteDebt, recordPayment } =
-    useDebtStore();
+  const store = useDebtStore();
+  const ownsData = store.userId === (user?.id ?? null);
+  const debts = ownsData ? store.debts : [];
+  const payments = ownsData ? store.payments : [];
+  const paymentHistoryError = ownsData ? store.paymentHistoryError : null;
+  const isLoading = !ownsData || store.isLoading;
+  const error = ownsData ? store.error : null;
+  const { loadDebts, addDebt, updateDebt, deleteDebt, recordPayment, voidPayment } = store;
 
   useEffect(() => {
     void useDebtStore.getState().initForUser(user?.id ?? null);
@@ -45,13 +59,7 @@ export function useDebts(monthlyIncome?: number): UseDebtsReturn {
   }, [debts]);
 
   const calculatePayoffDate = useCallback((debt: Debt): string | null => {
-    if (debt.monthlyPayment <= 0 || debt.remainingAmount <= 0) return null;
-    const monthsRemaining = Math.ceil(
-      debt.remainingAmount / debt.monthlyPayment
-    );
-    const payoffDate = new Date();
-    payoffDate.setMonth(payoffDate.getMonth() + monthsRemaining);
-    return payoffDate.toISOString().split("T")[0];
+    return calculatePrincipalOnlyPayoffDate(debt);
   }, []);
 
   const insights = useMemo((): DebtInsights => {
@@ -74,10 +82,12 @@ export function useDebts(monthlyIncome?: number): UseDebtsReturn {
             0
           ) / debtsWithInterest.length
         : 0;
-    const projectedPayoffMonths =
-      totalMonthlyPayment > 0 ? Math.ceil(totalDebt / totalMonthlyPayment) : 0;
+    const projectedPayoffMonths = calculateLongestPrincipalOnlyPayoffMonths(activeDebts);
+    const hasOnlyMonthlySchedules = activeDebts.every(
+      (debt) => (debt.repaymentFrequency ?? "monthly") === "monthly",
+    );
     const debtToIncomeRatio =
-      monthlyIncome != null && monthlyIncome > 0
+      monthlyIncome != null && monthlyIncome > 0 && hasOnlyMonthlySchedules
         ? totalMonthlyPayment / monthlyIncome
         : null;
 
@@ -96,6 +106,8 @@ export function useDebts(monthlyIncome?: number): UseDebtsReturn {
 
   return {
     debts,
+    payments,
+    paymentHistoryError,
     isLoading,
     error,
     insights,
@@ -103,6 +115,7 @@ export function useDebts(monthlyIncome?: number): UseDebtsReturn {
     updateDebt,
     deleteDebt,
     recordPayment,
+    voidPayment,
     calculatePayoffDate,
     getActiveDebts,
     refresh,

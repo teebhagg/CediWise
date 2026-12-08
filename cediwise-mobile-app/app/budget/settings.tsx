@@ -1,3 +1,4 @@
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackButton } from '@/components/BackButton';
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from '@/components/CediWiseHeader';
@@ -16,7 +17,8 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { Settings, Sparkles, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const AUTH_STORAGE_KEYS = [
@@ -30,6 +32,7 @@ function authStorageKeyMatches(key: string): boolean {
 }
 
 export default function BudgetSettingsScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
   const { resetTourSeen } = useTourContext();
   const { showSuccess, showError } = useAppToast();
@@ -51,7 +54,7 @@ export default function BudgetSettingsScreen() {
         await AsyncStorage.multiRemove(keysToRemove);
       }
       await clearOnboardingLocalCache(user.id);
-      router.replace("/(tabs)");
+      router.dismissTo("/(tabs)");
       showSuccess(
         "Cleared",
         "App caches were cleared on this device while preserving auth state. Dev testing state is now clean.",
@@ -64,7 +67,7 @@ export default function BudgetSettingsScreen() {
   if (!user?.id) {
     return (
       <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
-        <StandardHeader title="Budget Settings" leading={<BackButton />} centered />
+        <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
         <View className="px-5 py-4" style={{ paddingTop: headerPadding }}>
           <Text className="text-slate-400 mt-8 text-center">Sign in to manage budget settings.</Text>
         </View>
@@ -74,18 +77,17 @@ export default function BudgetSettingsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
-      <StandardHeader title="Budget Settings" leading={<BackButton />} centered />
-      <View className="px-5 pt-2 pb-4" style={{ paddingTop: headerPadding }}>
-        <Text className="text-slate-400 text-sm mt-1">
-          How your budget behaves, your cycle, and data options.
-        </Text>
-      </View>
-
+      <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
       <ScrollView
         className="px-5"
-        contentContainerStyle={{ paddingBottom: 100 }}
-        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingTop: headerPadding, paddingBottom: 100 }}
+        {...headerScrollIndicator}
       >
+        <View className="pt-2 pb-4">
+          <Text className="text-slate-400 text-sm mt-1">
+          How your budget behaves, your cycle, and data options.
+        </Text>
+        </View>
         <View className="gap-4">
           <BudgetPersonalizationCard
             userId={user.id}
@@ -169,7 +171,7 @@ export default function BudgetSettingsScreen() {
                       Haptics.NotificationFeedbackType.Success,
                     ).catch(() => { });
                     await resetTourSeen();
-                    router.replace("/(tabs)");
+                    router.dismissTo("/(tabs)");
                     showSuccess(
                       "Reset",
                       "Onboarding state cleared locally and in your account. Home will reopen for fresh testing.",
@@ -282,7 +284,7 @@ export default function BudgetSettingsScreen() {
         }}
         onComplete={() => {
           setShowDeleteAllBudgetModal(false);
-          setTimeout(() => router.replace('/(tabs)/budget'), 100);
+          setTimeout(() => router.dismissTo('/(tabs)/budget'), 100);
         }}
       />
     </View>

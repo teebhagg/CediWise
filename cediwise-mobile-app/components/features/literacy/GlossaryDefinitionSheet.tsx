@@ -2,7 +2,8 @@ import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import type { ContentSource } from "@/types/literacy";
 import { ExternalLink } from "lucide-react-native";
 import React from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type GlossaryDefinitionSheetProps = {
   term: string;

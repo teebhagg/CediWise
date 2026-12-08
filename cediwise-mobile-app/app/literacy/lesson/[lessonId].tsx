@@ -1,4 +1,6 @@
 import { BackButton } from "@/components/BackButton";
+import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
@@ -9,29 +11,50 @@ import { LessonFeedbackModal } from "@/components/features/literacy/LessonFeedba
 import { LessonQuiz } from "@/components/features/literacy/quiz/LessonQuiz";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { MODULES } from "@/constants/literacy";
-import { LESSON_QUIZZES } from "@/constants/quizzes";
+import { useLiteracyContent } from "@/hooks/useLiteracyContent";
 import { useTriggerContext } from "@/contexts/TriggerContext";
 import { useAppToast } from "@/hooks/useAppToast";
 import { getBundledContent, useLessons } from "@/hooks/useLessons";
 import { useLiteracyAnalytics } from "@/hooks/useLiteracyAnalytics";
 import { useProgress } from "@/hooks/useProgress";
+import { enqueueLiteracyQuizAttempt } from "@/utils/literacyQuizAttemptQueue";
+import { supabase } from "@/utils/supabase";
+import { useProgressStore } from "@/stores/progressStore";
+import { QuizAttemptInsights } from "@/components/features/literacy/QuizAttemptInsights";
 import type { LessonContent } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
 import { router, useLocalSearchParams } from "expo-router";
 import { CheckCircle2, MessageCircle } from "lucide-react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   FadeInDown,
-  useAnimatedScrollHandler,
-  useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 export default function LessonScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { lessonId } = useLocalSearchParams<{ lessonId: string }>();
   const { lessons } = useLessons();
-  const { saveProgress, isCompleted } = useProgress();
+  const { quizzes, quizVersions } = useLiteracyContent();
+  const {
+    saveProgress,
+    isCompleted,
+    isQuizScoreStale,
+    loadStatus,
+    loadError,
+    lastLoadedAt,
+    refetch,
+  } = useProgress();
   const { showSuccess, showError } = useAppToast();
   const { setViewedModuleId } = useTriggerContext();
   const { trackLessonView, trackLessonComplete, trackQuizAttempt } =
@@ -42,13 +65,10 @@ export default function LessonScreen() {
   const mountedRef = useRef(true);
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [lessonMarkedComplete, setLessonMarkedComplete] = useState(false);
+  const [latestQuizAttempt, setLatestQuizAttempt] = useState<{ score: number; attemptedAt: string } | null>(null);
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
   const scrollRef = useRef<any>(null);
-
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
 
   const scrollToQuiz = useCallback(() => {
     setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 100);
@@ -71,11 +91,13 @@ export default function LessonScreen() {
     return rawContent;
   })();
 
-  const quizQuestions = lessonId ? (LESSON_QUIZZES[lessonId] ?? []) : [];
+  const quizQuestions = lessonId ? (quizzes[lessonId] ?? []) : [];
+  const quizVersion = lessonId ? (quizVersions[lessonId] ?? lesson?.version ?? "1") : "1";
   const hasQuiz = quizQuestions.length > 0;
 
   // Already completed before this session?
   const alreadyCompleted = isCompleted(lessonId ?? "");
+  const quizScoreStale = isQuizScoreStale(lessonId ?? "");
 
   // ── Side effects ────────────────────────────────────────────────────────────
 
@@ -133,13 +155,20 @@ export default function LessonScreen() {
       if (!lessonId || !lesson?.module) return;
 
       const passed = score >= 0.5;
-      const saved = await saveProgress(lessonId, passed, score);
+      const saved = await saveProgress(lessonId, passed, score, quizVersion);
       if (!saved) {
         showError(
           "Couldn't save progress",
           "Check your connection and try again.",
         );
         return;
+      }
+      const attemptedAt = new Date().toISOString();
+      setLatestQuizAttempt({ score, attemptedAt });
+      const userId = useProgressStore.getState().userId;
+      if (userId && supabase) {
+        await enqueueLiteracyQuizAttempt(userId, { lessonId, quizVersion, score, attemptedAt });
+        void useProgressStore.getState().flushPendingProgress();
       }
       trackQuizAttempt(
         lessonId,
@@ -168,6 +197,7 @@ export default function LessonScreen() {
       quizQuestions.length,
       saveProgress,
       trackQuizAttempt,
+      quizVersion,
       showSuccess,
       showError,
       checkModuleComplete,
@@ -212,10 +242,13 @@ export default function LessonScreen() {
 
   if (!lesson) {
     return (
-      <View style={styles.root}>
+      <View
+        collapsable={usesIOS26NativeHeader() ? false : undefined}
+        style={styles.root}>
+        {Platform.OS === "ios" ? <StandardHeader title="Lesson not found" leading={<BackButton />} /> : null}
         <View style={styles.notFound}>
           <Text style={styles.notFoundText}>Lesson not found</Text>
-          <BackButton onPress={() => router.back()} />
+          {Platform.OS !== "ios" ? <BackButton /> : null}
         </View>
       </View>
     );
@@ -225,14 +258,14 @@ export default function LessonScreen() {
 
   // ── UI ──────────────────────────────────────────────────────────────────────
 
-  return (
-    <View style={styles.root}>
+  const screenContent = (
+    <>
       <ExpandedHeader
         scrollY={scrollY}
         title={lesson.title}
         subtitle={`${lesson.duration_minutes} min • ${lesson.difficulty}`}
-        centered={true}
-        leading={<BackButton onPress={() => router.back()} />}
+        centered={false}
+        leading={<BackButton />}
         actions={[
           <Pressable
             key="feedback"
@@ -250,17 +283,29 @@ export default function LessonScreen() {
         ref={scrollRef}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
-        style={styles.scroll}
+        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
+        style={[styles.scroll, usesIOS26NativeHeader() ? styles.root : undefined]}
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 20,
+            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+              expandedHeight,
+              contentGap: 12,
+            }),
           },
         ]}
-        showsVerticalScrollIndicator={false}>
+        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
+        <ProgressLoadNotice
+          loadStatus={loadStatus}
+          loadError={loadError}
+          lastLoadedAt={lastLoadedAt}
+          onRetry={() => void refetch()}
+        />
+
         {/* Lesson header */}
         <View style={styles.lessonHeader}>
           <Text style={styles.lessonTitle}>{lesson.title}</Text>
@@ -297,9 +342,11 @@ export default function LessonScreen() {
               <Animated.View
                 entering={FadeInDown.duration(300).springify()}
                 style={styles.completedQuizCard}>
-                <CheckCircle2 size={20} color="#2D9B5A" />
+                <CheckCircle2 size={20} color={quizScoreStale ? "#D99022" : "#2D9B5A"} />
                 <Text style={styles.completedQuizText}>
-                  Quiz completed. Feel free to retake it below.
+                  {quizScoreStale
+                    ? "Lesson content has changed since this quiz. Retake it to record a score for the current version."
+                    : "Quiz completed. Feel free to retake it below."}
                 </Text>
               </Animated.View>
             ) : null
@@ -313,6 +360,7 @@ export default function LessonScreen() {
               onStartQuiz={scrollToQuiz}
             />
           )}
+          {latestQuizAttempt && lesson && <QuizAttemptInsights lessonId={lessonId ?? ""} quizVersion={quizVersion} score={latestQuizAttempt.score} attemptedAt={latestQuizAttempt.attemptedAt} userId={useProgressStore.getState().userId} />}
 
           {!hasQuiz && !isDone && (
             <PrimaryButton onPress={handleMarkComplete}>
@@ -338,8 +386,12 @@ export default function LessonScreen() {
         visible={showFeedbackModal}
         onClose={() => setShowFeedbackModal(false)}
       />
-    </View>
+    </>
   );
+
+  return usesIOS26NativeHeader()
+    ? screenContent
+    : <View style={styles.root}>{screenContent}</View>;
 }
 
 const styles = StyleSheet.create({

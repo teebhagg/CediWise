@@ -1,3 +1,5 @@
+import { ANDROID_HEADER_CIRCLE } from '@/components/header/androidHeaderStyle';
+import { Button } from '@/components/PlatformButton';
 import { BackButton } from '@/components/BackButton';
 import { AppDialog } from '@/components/AppDialog';
 import { Card } from '@/components/Card';
@@ -7,14 +9,15 @@ import { CategorySelectBottomSheet } from '@/components/features/budget/Category
 import { BudgetReconcileSheet } from '@/components/features/budget/BudgetReconcileSheet';
 import { BudgetNwsAdjustSheet } from '@/components/features/budget/BudgetNwsAdjustSheet';
 import { BudgetSurvivalSheet } from '@/components/features/budget/BudgetSurvivalSheet';
-import { EditCategoryLimitBottomSheet } from '@/components/features/budget/EditCategoryLimitBottomSheet';
+import { EditCategoryLimitBottomSheet, type ChartDataPoint } from '@/components/features/budget/EditCategoryLimitBottomSheet';
 import { BudgetModals } from '@/components/features/budget/BudgetModals';
 import { useBudgetScreenState } from '@/components/features/budget/useBudgetScreenState';
-import { CATEGORY_ICON_COLORS, getCategoryIcon } from '@/constants/categoryIcons';
+import { categoryIconBackgroundColor, getCategoryIcon } from '@/constants/categoryIcons';
 import { ConfirmModal } from '@/components/ConfirmModal';
 import { useAuth } from '@/hooks/useAuth';
 import type { BudgetBucket, BudgetCategory } from '@/types/budget';
 import { computeSuggestedLimit } from '@/utils/spendingPatternsLogic';
+import { getExactCategoryCycleChartData, getExactPriorCycleCategorySpend } from '@/utils/budgetAggregateUi';
 import { formatCurrency } from '@/utils/formatCurrency';
 import * as Haptics from 'expo-haptics';
 import { Check, MoreVertical, AlertTriangle, Trash2 } from 'lucide-react-native';
@@ -29,29 +32,22 @@ import {
 } from '@/components/features/budget/CategoryBucketFilterBar';
 import { categoryListContentStyle } from '@/utils/categoryListLayout';
 import { getStandardHeaderWithBottomBodyOffsetTop, getStandardHeaderBodyOffsetTop } from '@/utils/screenHeaderInsets';
-import { Pressable, Text, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
-import { Button, Menu } from 'heroui-native';
+import { Menu } from 'heroui-native';
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const BUCKET_ORDER: BudgetBucket[] = ['needs', 'wants', 'savings'];
-const CATEGORY_CARD_ESTIMATED_HEIGHT = 88;
-const SECTION_ROW_ESTIMATED_HEIGHT = 36;
-
-function categoryIconBackgroundColor(categoryId: string): string {
-  let hash = 0;
-  for (let i = 0; i < categoryId.length; i++) {
-    hash = (hash + categoryId.charCodeAt(i)) | 0;
-  }
-  return CATEGORY_ICON_COLORS[Math.abs(hash) % CATEGORY_ICON_COLORS.length];
-}
 
 type CategoryListRow =
   | { kind: 'section'; id: string; bucket: BudgetBucket; count: number }
   | { kind: 'category'; id: string; category: BudgetCategory };
 
 export default function BudgetCategoriesScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator(CATEGORY_FILTER_BAR_HEIGHT);
   const router = useRouter();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -84,6 +80,20 @@ export default function BudgetCategoriesScreen() {
     ],
     [derived.categoriesByBucket],
   );
+
+  const editLimitChartData = useMemo<ChartDataPoint[] | null>(() => {
+    const categoryId = modals.editingLimit?.id;
+    if (!categoryId || !budget.state) return null;
+    const category = budget.state.categories.find((item) => item.id === categoryId);
+    if (!category) return null;
+    return getExactCategoryCycleChartData(
+      budget.state.cycles,
+      budget.state.categories,
+      budget.cycleAggregates,
+      category,
+      budget.historyCoverage?.revision,
+    );
+  }, [budget.cycleAggregates, budget.historyCoverage?.revision, budget.state, modals.editingLimit?.id]);
 
   const listRowsByFilter = useMemo(() => {
     const toCategoryRows = (categories: BudgetCategory[]): CategoryListRow[] =>
@@ -308,6 +318,25 @@ export default function BudgetCategoriesScreen() {
         centered
         bottom={filterBar}
         bottomHeight={CATEGORY_FILTER_BAR_HEIGHT}
+        nativeActions={
+          // Android renders its own options menu in `actions`.
+          isManaging || Platform.OS !== 'ios'
+            ? undefined
+            : [
+                {
+                  id: 'category-options',
+                  accessibilityLabel: 'Options',
+                  systemImage: 'ellipsis',
+                  onPress: () => {},
+                  menuItems: [
+                    { label: 'Add new category', systemImage: 'plus', onPress: handleAddNewCategoryPress },
+                    ...(flatCategories.length > 0
+                      ? [{ label: 'Manage', systemImage: 'checklist' as const, onPress: () => setIsManaging(true) }]
+                      : []),
+                  ],
+                },
+              ]
+        }
         actions={
           isManaging
             ? [
@@ -375,60 +404,54 @@ export default function BudgetCategoriesScreen() {
                   ) : null}
                 </Pressable>,
               ]
-            : [
-                <Menu
-                  key="options"
-                  presentation="popover"
-                  isOpen={showOptionsMenu}
-                  onOpenChange={setShowOptionsMenu}
-                >
-                  <Menu.Trigger asChild>
-                    <Pressable
-                      style={({ pressed }) => ({
-                        width: 44,
-                        height: 44,
-                        borderRadius: 22,
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        marginRight: -8,
-                        backgroundColor: pressed ? 'rgba(71,85,105,0.4)' : 'transparent',
-                      })}
-                      accessibilityRole="button"
-                      accessibilityLabel="Options"
-                    >
-                      <MoreVertical size={22} color="#e2e8f0" strokeWidth={2} />
-                    </Pressable>
-                  </Menu.Trigger>
-                  <Menu.Portal>
-                    <Menu.Overlay />
-                    <Menu.Content
-                      presentation="popover"
-                      placement="bottom"
-                      align="end"
-                      width={220}
-                      className="bg-slate-800 border border-slate-600/50 rounded-[22px]"
-                    >
-                      <Menu.Item onPress={handleAddNewCategoryPress}>
-                        <Menu.ItemTitle className="text-slate-100">
-                          Add new category
-                        </Menu.ItemTitle>
-                      </Menu.Item>
-                      {flatCategories.length > 0 && (
-                        <Menu.Item
-                          onPress={() => {
-                            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
-                            setShowOptionsMenu(false);
-                            setIsManaging(true);
-                          }}
-                        >
+            : Platform.OS === 'ios'
+              ? undefined
+              : [
+                  <Menu
+                    key="options-android"
+                    presentation="popover"
+                    isOpen={showOptionsMenu}
+                    onOpenChange={setShowOptionsMenu}
+                  >
+                    <Menu.Trigger asChild>
+                      <Pressable
+                        style={ANDROID_HEADER_CIRCLE}
+                        accessibilityRole="button"
+                        accessibilityLabel="Options"
+                      >
+                        <MoreVertical size={22} color="#e2e8f0" strokeWidth={2} />
+                      </Pressable>
+                    </Menu.Trigger>
+                    <Menu.Portal>
+                      <Menu.Overlay />
+                      <Menu.Content
+                        presentation="popover"
+                        placement="bottom"
+                        align="end"
+                        width={220}
+                        className="bg-slate-800 border border-slate-600/50 rounded-[22px]"
+                      >
+                        <Menu.Item onPress={handleAddNewCategoryPress}>
                           <Menu.ItemTitle className="text-slate-100">
-                            Manage
+                            Add new category
                           </Menu.ItemTitle>
                         </Menu.Item>
-                      )}
-                    </Menu.Content>
-                  </Menu.Portal>
-                </Menu>,
+                        {flatCategories.length > 0 && (
+                          <Menu.Item
+                            onPress={() => {
+                              Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+                              setShowOptionsMenu(false);
+                              setIsManaging(true);
+                            }}
+                          >
+                            <Menu.ItemTitle className="text-slate-100">
+                              Manage
+                            </Menu.ItemTitle>
+                          </Menu.Item>
+                        )}
+                      </Menu.Content>
+                    </Menu.Portal>
+                  </Menu>
               ]
         }
       />
@@ -439,13 +462,6 @@ export default function BudgetCategoriesScreen() {
         data={listRows}
         keyExtractor={(row) => row.id}
         getItemType={(row) => row.kind}
-        estimatedItemSize={CATEGORY_CARD_ESTIMATED_HEIGHT}
-        overrideItemLayout={(layout, row) => {
-          layout.size =
-            row.kind === 'section'
-              ? SECTION_ROW_ESTIMATED_HEIGHT
-              : CATEGORY_CARD_ESTIMATED_HEIGHT;
-        }}
         ListHeaderComponent={categoryListHeader}
         ListEmptyComponent={categoryListEmpty}
         ItemSeparatorComponent={() => <View style={{ height: 12 }} />}
@@ -486,6 +502,7 @@ export default function BudgetCategoriesScreen() {
                 modals.setEditingLimit({
                   id: cat.id,
                   name: cat.name,
+                  bucket: cat.bucket,
                   current: cat.limitAmount,
                   icon: cat.icon ?? null,
                 });
@@ -540,6 +557,7 @@ export default function BudgetCategoriesScreen() {
                           modals.setEditingLimit({
                             id: cat.id,
                             name: cat.name,
+                            bucket: cat.bucket,
                             current: cat.limitAmount,
                             icon: cat.icon ?? null,
                           });
@@ -559,7 +577,7 @@ export default function BudgetCategoriesScreen() {
               </Card>
             </Pressable>
           );
-        }}
+        }} {...headerScrollIndicator}
       />
 
       <ConfirmModal
@@ -607,14 +625,19 @@ export default function BudgetCategoriesScreen() {
         }
         spentLastMonth={
           modals.editingLimit && derived.previousCycle
-            ? (budget.state?.transactions ?? [])
-                .filter(
-                  (t) =>
-                    t.cycleId === derived.previousCycle?.id &&
-                    t.categoryId === modals.editingLimit?.id
-                )
-                .reduce((s, t) => s + t.amount, 0)
-            : 0
+            ? (() => {
+                const aggregate = budget.cycleAggregates?.[derived.previousCycle.id];
+                const currentCategory = budget.state?.categories.find((item) => item.id === modals.editingLimit?.id);
+                if (!currentCategory) return null;
+                return getExactPriorCycleCategorySpend(
+                  budget.state?.categories ?? [],
+                  currentCategory.id,
+                  derived.previousCycle.id,
+                  aggregate,
+                  budget.historyCoverage?.revision,
+                );
+              })()
+            : null
         }
         avgSpent={
           ui.spendingInsights?.find((i) => i.categoryId === modals.editingLimit?.id)?.avgSpent ?? 0
@@ -627,7 +650,9 @@ export default function BudgetCategoriesScreen() {
             : 0
         }
         cycles={budget.state?.cycles ?? []}
-        transactions={budget.state?.transactions ?? []}
+        transactions={[]}
+        chartData={editLimitChartData ?? []}
+        chartDataComplete={editLimitChartData !== null}
         onClose={() => {
           modals.setShowEditLimitModal(false);
           modals.setEditingLimit(null);

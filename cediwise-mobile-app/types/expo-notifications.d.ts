@@ -1,8 +1,11 @@
 declare module "expo-notifications" {
   export type EventSubscription = { remove: () => void };
   export type NotificationResponse = {
+    actionIdentifier: string;
     notification: {
+      date: number;
       request: {
+        identifier: string;
         content: {
           data?: Record<string, unknown>;
         };
@@ -50,8 +53,16 @@ declare module "expo-notifications" {
     }
   ): Promise<void>;
 
-  export function getPermissionsAsync(): Promise<{ granted: boolean }>;
-  export function requestPermissionsAsync(): Promise<{ granted: boolean }>;
+  export function getPermissionsAsync(): Promise<{
+    granted: boolean;
+    status?: "granted" | "denied" | "undetermined";
+    canAskAgain?: boolean;
+  }>;
+  export function requestPermissionsAsync(): Promise<{
+    granted: boolean;
+    status?: "granted" | "denied" | "undetermined";
+    canAskAgain?: boolean;
+  }>;
   export function getExpoPushTokenAsync(options: { projectId: string }): Promise<{ data: string }>;
 
   export function scheduleNotificationAsync(input: {
@@ -90,17 +101,23 @@ declare module "expo-notifications" {
   }): Promise<string>;
 
   export function cancelScheduledNotificationAsync(identifier: string): Promise<void>;
-  export function getAllScheduledNotificationsAsync(): Promise<
-    Array<{
+  export function getAllScheduledNotificationsAsync(): Promise<{
       identifier: string;
       content: {
         data?: Record<string, unknown>;
       };
-    }>
-  >;
+    }[]>;
+  export function getNextTriggerDateAsync(trigger: {
+    type: "weekly";
+    weekday: number;
+    hour: number;
+    minute: number;
+    channelId?: string;
+  }): Promise<number | null>;
   export function addNotificationResponseReceivedListener(
     listener: (response: NotificationResponse) => void
   ): EventSubscription;
   export function addNotificationReceivedListener(listener: (notification: Notification) => void): EventSubscription;
   export function getLastNotificationResponseAsync(): Promise<NotificationResponse | null>;
+  export function clearLastNotificationResponse(): void;
 }

@@ -1,5 +1,5 @@
 /**
- * CediWise Financial Glossary — 75 Ghana-specific terms
+ * CediWise Financial Glossary — Ghana-specific financial terms
  * FR-SRC-005, FR-SRC-006
  *
  * Minimum 60 terms required at launch (FRD §17).
@@ -168,11 +168,11 @@ export const GLOSSARY: GlossaryTerm[] = [
   {
     id: "gls_e_levy",
     term: "e-Levy",
-    full_form: "Electronic Transaction Levy",
+    full_form: "Electronic Transfer Levy",
     definition:
-      "A government levy on electronic money transfers introduced in Ghana in 2022. Currently set at 1% on transfers above the daily free threshold (GHS 100/day). Applies to mobile money transfers, bank-to-mobile transfers, and some merchant payments.",
+      "Ghana's Electronic Transfer Levy, introduced in 2022, was repealed in April 2025. It is no longer charged on electronic transfers. Mobile money providers may still charge their own transaction fees; check the provider's current tariff.",
     tags: ["e-levy", "electronic levy", "mobile money tax", "transfer tax"],
-    source: { label: "Ghana Revenue Authority", url: "https://www.gra.gov.gh" },
+    source: { label: "GRA — E-Levy repeal", url: "https://gra.gov.gh/news/portfolio/electronic-transfer-levy-repealed-in-april-2025/" },
   },
   {
     id: "gls_emergency_fund",
@@ -250,9 +250,9 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "GDPC",
     full_form: "Ghana Deposit Protection Corporation",
     definition:
-      "A statutory body that protects bank depositors. If a licensed bank fails, GDPC pays each depositor up to GHS 20,000 of their deposits. This protection applies only to licensed deposit-taking institutions.",
+      "As of November 28, 2026, GDPC compensation is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI), subject to eligibility and exclusions. New limits take effect January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money.",
     tags: ["gdpc", "deposit protection", "bank failure", "insurance"],
-    source: { label: "GDPC Ghana", url: "https://www.gdpc.gov.gh" },
+    source: { label: "GDPC — Deposit coverage", url: "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage" },
   },
   {
     id: "gls_getfund",
@@ -268,7 +268,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "GRA",
     full_form: "Ghana Revenue Authority",
     definition:
-      "Ghana's national tax collection authority, established by the Ghana Revenue Authority Act, 2009 (Act 791). GRA administers PAYE, VAT, corporate tax, and customs duties. All taxpayers must register with GRA and obtain a TIN.",
+      "Ghana's national tax collection authority, established by the Ghana Revenue Authority Act, 2009 (Act 791). GRA administers PAYE, VAT, corporate tax, and customs duties. Individuals use their Ghana Card PIN as their TIN; companies and organizations use GRA-issued TINs.",
     tags: ["gra", "ghana revenue authority", "tax", "paye", "tin"],
     module_tags: ["MOD-01"],
     source: { label: "GRA Ghana", url: "https://www.gra.gov.gh" },
@@ -482,10 +482,10 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "PAYE",
     full_form: "Pay As You Earn",
     definition:
-      "Ghana's income tax system where your employer deducts income tax from your salary each month and remits it directly to GRA. Tax is calculated on a graduated band system — lower income is taxed at lower rates, with the top rate at 35% for income above GHS 240,000/year (2025 bands).",
+      "Ghana's income tax system where your employer deducts income tax from your salary each month and remits it directly to GRA. Tax is calculated on graduated bands, so each portion is taxed at its own rate. For resident individuals, the 2026 annual schedule has a tax-free first GHS 7,056 and a 35% top rate on chargeable income above GHS 600,000. GRA says the 2026 rates took effect September 1, 2026.",
     tags: ["paye", "pay as you earn", "income tax", "gra", "tax"],
     module_tags: ["MOD-01"],
-    source: { label: "GRA — PAYE Guidelines", url: "https://www.gra.gov.gh" },
+    source: { label: "GRA — 2026 PAYE bands", url: "https://gra.gov.gh/domestic-tax/tax-types/paye/" },
   },
   {
     id: "gls_phishing",
@@ -585,7 +585,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "SSNIT",
     full_form: "Social Security and National Insurance Trust",
     definition:
-      "Ghana's mandatory public pension manager, operating the Tier 1 pension scheme under the National Pensions Act, 2008 (Act 766). Employees contribute 5.5% of gross salary; employers contribute 13%. SSNIT manages the funds and pays monthly pensions to eligible retirees.",
+      "Ghana's mandatory public pension manager, operating the Tier 1 pension scheme under the National Pensions Act, 2008 (Act 766). Workers contribute 5.5% of basic salary and employers contribute 13%, for a combined 18.5% pension contribution. Of the total, 13.5% is remitted to SSNIT for Tier 1 and 5% to the Tier 2 scheme.",
     tags: ["ssnit", "social security", "pension", "tier 1", "retirement"],
     module_tags: ["MOD-01"],
     source: { label: "SSNIT Ghana", url: "https://www.ssnit.org.gh" },
@@ -640,7 +640,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     id: "gls_tier1_pension",
     term: "Tier 1 Pension",
     definition:
-      "The mandatory basic social security scheme managed by SSNIT under the National Pensions Act, 2008. Both employer (13% of gross salary) and employee (5.5%) contribute. Benefits include a monthly pension from age 60, invalidity pension, and survivor benefits.",
+      "The mandatory basic social security scheme managed by SSNIT under the National Pensions Act, 2008. Workers contribute 5.5% of basic salary and employers contribute 13%; 13.5% of the combined 18.5% contribution is remitted to SSNIT for Tier 1, while 5% goes to Tier 2. Benefits include retirement, invalidity and survivor benefits, subject to eligibility rules.",
     tags: ["tier 1", "pension", "ssnit", "retirement", "social security"],
     module_tags: ["MOD-01"],
     source: { label: "SSNIT Ghana" },
@@ -674,9 +674,9 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "TIN",
     full_form: "Tax Identification Number",
     definition:
-      "A unique identifier issued by GRA to all taxpayers — individuals, companies, and NGOs. Required to open a bank account, register a business, obtain a passport, or clear goods at customs. Apply online at gra.gov.gh or at any GRA office.",
+      "A taxpayer identification number. For individuals, the Ghana Card PIN is used as the TIN. Companies and organizations continue to use GRA-issued TINs. Check GRA's current registration guidance for how to register or link tax records.",
     tags: ["tin", "tax identification number", "gra", "taxpayer"],
-    source: { label: "GRA Ghana", url: "https://www.gra.gov.gh" },
+    source: { label: "GRA — TIN FAQ", url: "https://gra.gov.gh/tin/tin-faq/" },
   },
 
   // ── V ───────────────────────────────────────────────────────────────────────
@@ -685,9 +685,9 @@ export const GLOSSARY: GlossaryTerm[] = [
     term: "VAT",
     full_form: "Value Added Tax",
     definition:
-      "Ghana's main consumption tax, applied at a unified rate of 21.9% on taxable goods and services (15% VAT + 2.5% NHIL + 2.5% GETFund + 1% COVID-19 Health Recovery Levy). Businesses with turnover above GHS 200,000/year must register for VAT with GRA.",
+      "Ghana's consumption tax under the Value Added Tax Act, 2025 (Act 1151), effective January 1, 2026. The standard VAT rate is 15%, with NHIL (2.5%) and GETFund levy (2.5%) charged on the same taxable value, for a combined 20%; the COVID-19 Health Recovery Levy was abolished. The GHS 750,000 annual registration threshold applies to businesses supplying goods; taxable service providers generally register within 30 days of starting activity, unless directed otherwise by the Commissioner-General. Exemptions and special rules apply.",
     tags: ["vat", "value added tax", "gra", "tax", "nhil", "getfund"],
-    source: { label: "GRA — VAT", url: "https://www.gra.gov.gh" },
+    source: { label: "GRA — VAT Act 1151 guidance", url: "https://gra.gov.gh/domestic-tax/tax-types/vat-/" },
   },
   {
     id: "gls_vodafone_cash",
@@ -719,7 +719,7 @@ export const GLOSSARY: GlossaryTerm[] = [
   },
 ];
 
-/** Total: 75 terms — satisfies FR-SRC-006 (minimum 60) */
+/** Current curated count is GLOSSARY.length; FR-SRC-006 requires a minimum of 60. */
 
 /** Build a fast lookup map by term ID */
 export const GLOSSARY_MAP: Record<string, GlossaryTerm> = Object.fromEntries(

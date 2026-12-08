@@ -1,8 +1,11 @@
+import { BackButton } from "@/components/BackButton";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import type { AIProfileSuggestions } from "@/types/ai";
 import { ChevronLeft, Info, Wand2, X } from "lucide-react-native";
 import React, { useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeIn, useAnimatedStyle, withTiming } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { expenseMatchesPriority } from "./expenseMatching";
@@ -13,6 +16,8 @@ import {
 } from "./wantsOthersCategory";
 import type { AppliedAISelections, BudgetTemplateKey, RecurringExpense } from "./types";
 import { simulateVitalsBudgetPlan } from "@/utils/simulateVitalsBudgetPlan";
+import { Card } from "@/components/Card";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const CONFIDENCE_PRESELECT = 0.7;
 
@@ -64,6 +69,7 @@ export function AISuggestionsScreen({
   onSkip,
   onBack
 }: AISuggestionsScreenProps) {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const insets = useSafeAreaInsets();
 
   // Selection state (using IDs or types as keys); pre-select high-confidence items
@@ -229,21 +235,34 @@ export function AISuggestionsScreen({
 
   return (
     <View style={styles.container}>
+      {Platform.OS === "ios" ? (
+        <StandardHeader
+          title="AI Suggestions"
+          leading={<BackButton onPress={onBack} />}
+          actions={[
+            <Pressable key="skip" onPress={onSkip} accessibilityRole="button" accessibilityLabel="Skip AI suggestions">
+              <Text style={styles.skipText}>Skip</Text>
+            </Pressable>,
+          ]}
+        />
+      ) : null}
       {/* Header */}
-      <View style={[styles.header, { paddingTop: Math.max(insets.top, 16) }]}>
-        <View style={styles.headerTop}>
-          <Pressable onPress={onBack} hitSlop={12} style={styles.backButton}>
-            <ChevronLeft size={24} color="#F8FAFC" />
-          </Pressable>
-          <Text style={styles.headerTitle}>AI Suggestions</Text>
-          <Pressable onPress={onSkip} hitSlop={12}>
-            <Text style={styles.skipText}>Skip</Text>
-          </Pressable>
-        </View>
-        <View style={styles.subtitleRow}>
+      <View style={[styles.header, { paddingTop: Platform.OS === "ios" ? insets.top + DEFAULT_STANDARD_HEIGHT + 12 : Math.max(insets.top, 16) }]}>
+        {Platform.OS !== "ios" ? (
+          <View style={styles.headerTop}>
+            <Pressable onPress={onBack} hitSlop={12} style={styles.backButton}>
+              <ChevronLeft size={24} color="#F8FAFC" />
+            </Pressable>
+            <Text style={styles.headerTitle}>AI Suggestions</Text>
+            <Pressable onPress={onSkip} hitSlop={12}>
+              <Text style={styles.skipText}>Skip</Text>
+            </Pressable>
+          </View>
+        ) : null}
+        <Card tone="accent" padding="sm" style={styles.subtitleRow}>
           <Wand2 size={16} color="#A7F3D0" />
           <Text style={styles.subtitleText}>{suggestions.templateReason}</Text>
-        </View>
+        </Card>
       </View>
 
       {/* Income Budget Bar (Sticky) */}
@@ -268,10 +287,10 @@ export function AISuggestionsScreen({
       </View>
 
       {/* Content */}
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} {...headerScrollIndicator}>
 
         {showProTip && (
-          <Animated.View entering={FadeIn} style={styles.proTipBanner}>
+          <Animated.View entering={FadeIn}><Card padding="sm" style={styles.proTipBanner}>
             <View style={{ flexDirection: "row", gap: 10, flex: 1 }}>
               <Info size={18} color="#94A3B8" style={{ marginTop: 2 }} />
               <View style={{ flex: 1 }}>
@@ -284,7 +303,7 @@ export function AISuggestionsScreen({
             <Pressable onPress={() => setShowProTip(false)} hitSlop={10} style={styles.proTipClose}>
               <X size={16} color="#64748B" />
             </Pressable>
-          </Animated.View>
+          </Card></Animated.View>
         )}
 
         {suggestions.categories.length > 0 && (
@@ -375,12 +394,12 @@ export function AISuggestionsScreen({
       {/* Bottom Bar */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
         {isOverBudget && (
-          <View style={styles.errorBanner}>
+          <Card tone="danger" padding="sm" style={styles.errorBanner}>
             <Info size={16} color="#FCA5A5" />
             <Text style={styles.errorBannerText}>
               Selections exceed monthly income by {formatCurrency(totalSelected - monthlyIncome)}
             </Text>
-          </View>
+          </Card>
         )}
 
         <PrimaryButton
@@ -429,14 +448,7 @@ const styles = StyleSheet.create({
     fontFamily: "Figtree-Medium",
     fontSize: 15,
   },
-  subtitleRow: {
-    flexDirection: "row",
-    backgroundColor: "rgba(16, 185, 129, 0.1)",
-    padding: 12,
-    borderRadius: 12,
-    alignItems: "center",
-    gap: 8,
-  },
+  subtitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   subtitleText: {
     flex: 1,
     color: "#A7F3D0",
@@ -520,32 +532,13 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: "rgba(148, 163, 184, 0.1)",
   },
-  errorBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(127, 29, 29, 0.3)",
-    padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.4)",
-    marginBottom: 12,
-    gap: 8,
-  },
+  errorBanner: { flexDirection: "row", alignItems: "center", marginBottom: 12, gap: 8 },
   errorBannerText: {
     color: "#FCA5A5",
     fontFamily: "Figtree-Medium",
     fontSize: 13,
   },
-  proTipBanner: {
-    flexDirection: "row",
-    backgroundColor: "rgba(30, 41, 59, 0.4)",
-    padding: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.2)",
-    marginBottom: 20,
-    alignItems: "flex-start",
-  },
+  proTipBanner: { flexDirection: "row", marginBottom: 20, alignItems: "flex-start" },
   proTipTitle: {
     color: "#E2E8F0",
     fontFamily: "Figtree-SemiBold",

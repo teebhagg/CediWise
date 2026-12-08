@@ -8,6 +8,10 @@ import { supabasePublicKey } from "@/utils/supabase";
 const SUPABASE_URL = process.env.EXPO_PUBLIC_SUPABASE_URL ?? null;
 
 export type SmsImportStatus = "parsed" | "duplicate" | "skipped" | "failed" | "needs_review" | "retryable" | "reversed";
+export type SmsImportCaptureMethod = "manual" | "automatic";
+export type SmsImportQuotaErrorCode =
+  | "sms_import_total_limit_exceeded"
+  | "sms_import_automatic_limit_exceeded";
 
 export type SmsImportApiResult = {
   ok: true;
@@ -16,7 +20,7 @@ export type SmsImportApiResult = {
   transactionId?: string;
   parsed?: Record<string, unknown>;
   error?: string;
-  errorCode?: "internal_error" | "no_active_budget_cycle";
+  errorCode?: "internal_error" | "no_active_budget_cycle" | SmsImportQuotaErrorCode;
 };
 
 export type SmsImportBatchSummary = {
@@ -121,12 +125,19 @@ function logTokenDiagnostics(token: string): Record<string, unknown> {
   return diagnostics;
 }
 
-async function resolveAccessToken(): Promise<string> {
+async function resolveAccessToken(expectedUserId?: string): Promise<string> {
   await refreshStoredSession();
   const auth = await getStoredAuthData({ allowExpired: false });
   if (!auth?.accessToken?.trim()) {
     log.warn("smsImportClient: no valid access token after refresh");
     throw new SmsImportClientError("Not signed in", "unauthorized", 401);
+  }
+  if (expectedUserId && auth.user?.id !== expectedUserId) {
+    throw new SmsImportClientError(
+      "The signed-in account changed during this import. Please review and retry.",
+      "unauthorized",
+      401,
+    );
   }
   return auth.accessToken;
 }
@@ -179,6 +190,7 @@ function mapApiError(status: number, body: unknown): SmsImportClientError {
 
 async function postSmsImportBody(
   body: Record<string, unknown>,
+  expectedUserId?: string,
 ): Promise<SmsImportApiResult | SmsImportBatchResult> {
   const url = getSmsImportApiUrl();
   if (!url) {
@@ -187,7 +199,7 @@ async function postSmsImportBody(
       "server",
     );
   }
-  const token = await resolveAccessToken();
+  const token = await resolveAccessToken(expectedUserId);
   const tokenDiagnostics = logTokenDiagnostics(token);
 
   log.warn("smsImportClient: POST request", {
@@ -262,14 +274,21 @@ function unwrapImportResult(result: SmsImportApiResult | SmsImportBatchResult): 
 
 export async function importSmsMessage(
   payload: SmsImportPayload,
+  captureMethod: SmsImportCaptureMethod = "manual",
+  expectedUserId?: string,
 ): Promise<SmsImportApiResult> {
-  const result = await postSmsImportBody(isCandidatePayload(payload) ? { candidate: candidateForApi(payload) } : payload);
+  const result = await postSmsImportBody({
+    ...(isCandidatePayload(payload) ? { candidate: candidateForApi(payload) } : payload),
+    captureMethod,
+  }, expectedUserId);
   return unwrapImportResult(result);
 }
 
 export async function importSmsBatch(
   messages: SmsImportPayload[],
+  options: { captureMethod?: SmsImportCaptureMethod; expectedUserId?: string } = {},
 ): Promise<SmsImportBatchResult> {
+  const captureMethod = options.captureMethod ?? "manual";
   if (messages.length === 0) {
     return {
       ok: true,
@@ -279,7 +298,7 @@ export async function importSmsBatch(
   }
 
   if (messages.length === 1) {
-    const single = await importSmsMessage(messages[0]!);
+    const single = await importSmsMessage(messages[0]!, captureMethod, options.expectedUserId);
     return {
       ok: true,
       results: [single],
@@ -308,7 +327,8 @@ export async function importSmsBatch(
     const batch = await postSmsImportBody({
       ...(rawMessages.length ? { messages: rawMessages } : {}),
       ...(candidates.length ? { candidates } : {}),
-    });
+      captureMethod,
+    }, options.expectedUserId);
     if ("results" in batch) {
       results.push(...batch.results);
     } else {

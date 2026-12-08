@@ -1,5 +1,8 @@
+import { buttonRadiusClass, smoothCorners } from '@/constants/radius';
+import { ButtonText, normalizeButtonContent } from '@/components/ButtonText';
+import { Button } from '@/components/PlatformButton';
+import { DESIGN_TOKENS } from '@/constants/designTokens';
 import * as Haptics from 'expo-haptics';
-import { Button } from 'heroui-native';
 import { ReactNode } from 'react';
 import { ActivityIndicator } from 'react-native';
 
@@ -18,7 +21,7 @@ type Props = {
 };
 
 const primaryClass =
-  'h-[52px] rounded-full items-center justify-center flex-row gap-2 min-h-[44px] bg-emerald-500 focus:bg-emerald-600';
+  `h-auto min-h-[48px] py-3${buttonRadiusClass} items-center justify-center flex-row gap-2 bg-emerald-500 focus:bg-emerald-600`;
 const disabledClass = 'bg-slate-600/80 opacity-80';
 
 export function PrimaryButton({
@@ -55,16 +58,26 @@ export function PrimaryButton({
           ? `${primaryClass} ${disabledClass} ${className ?? ''}`
           : `${primaryClass} ${className ?? ''}`
       }
-      style={style}
+      style={[
+        smoothCorners,
+        {
+          minHeight: Math.max(
+            DESIGN_TOKENS.controls.buttonHeight,
+            DESIGN_TOKENS.controls.minimumTouchTarget,
+          ),
+        },
+        style,
+        { borderRadius: 9999 },
+      ]}
     >
       {loading ? (
         <ActivityIndicator color={activityIndicatorColor} />
       ) : typeof children === 'string' ? (
-        <Button.Label className="text-slate-900 font-semibold text-base">
+        <ButtonText className="text-slate-900 text-base">
           {children}
-        </Button.Label>
+        </ButtonText>
       ) : (
-        <>{children}</>
+        <>{normalizeButtonContent(children)}</>
       )}
     </Button>
   );

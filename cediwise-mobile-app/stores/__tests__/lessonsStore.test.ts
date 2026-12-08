@@ -1,6 +1,6 @@
 /** @jest-environment node */
 
-import { useLessonsStore } from "../lessonsStore";
+import { mergeLessonsWithBundledFallback, useLessonsStore } from "../lessonsStore";
 
 jest.mock("@/utils/supabase", () => ({ supabase: null }));
 jest.mock("@/constants/lessons", () => ({
@@ -67,5 +67,42 @@ describe("lessonsStore", () => {
   it("does not set error on successful load", async () => {
     await useLessonsStore.getState().loadLessons();
     expect(useLessonsStore.getState().error).toBeNull();
+  });
+
+  it("fills lessons missing from a partial remote seed while preferring remote rows", () => {
+    const fallbackLessons = [
+      {
+        id: "lesson-a",
+        title: "Bundled A",
+        module: "MOD-01" as const,
+        difficulty: "beginner" as const,
+        duration_minutes: 5,
+        languages: ["en"],
+        tags: [],
+        sources: [],
+        version: "1.0.0",
+        last_updated: "2026-01-01",
+      },
+      {
+        id: "lesson-b",
+        title: "Bundled B",
+        module: "MOD-02" as const,
+        difficulty: "intermediate" as const,
+        duration_minutes: 5,
+        languages: ["en"],
+        tags: [],
+        sources: [],
+        version: "1.0.0",
+        last_updated: "2026-01-01",
+      },
+    ];
+    const remoteLesson = { ...fallbackLessons[0], title: "Remote A", version: "2.0.0" };
+    const result = mergeLessonsWithBundledFallback([remoteLesson], fallbackLessons);
+
+    expect(result).toHaveLength(2);
+    expect(result.map((lesson) => lesson.id)).toEqual(["lesson-a", "lesson-b"]);
+    expect(result[0].title).toBe("Remote A");
+    expect(result[0].version).toBe("2.0.0");
+    expect(result[1].title).toBe("Bundled B");
   });
 });

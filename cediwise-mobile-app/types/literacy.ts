@@ -36,6 +36,7 @@ export type Lesson = {
   verified_by?: LessonVerifiedBy | null;
   version: string;
   last_updated: string;
+  last_verified_at?: string | null;
   /** Structured content from DB; falls back to bundled if null */
   content?: LessonContent | null;
 };
@@ -46,7 +47,11 @@ export type UserLessonProgress = {
   lessonId: string;
   completedAt?: string | null;
   quizScore?: number | null;
+  staleQuizScore?: number | null;
   quizAttemptedAt?: string | null;
+  lessonVersion?: string | null;
+  quizScoreVersion?: string | null;
+  quizScoreStale?: boolean;
   createdAt: string;
   updatedAt: string;
 };

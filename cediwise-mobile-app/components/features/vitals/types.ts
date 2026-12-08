@@ -1,3 +1,6 @@
+import type { BudgetSplit } from "./resolveBudgetSplit";
+import type { RecurringExpenseFrequency } from "@/types/budget";
+
 export type LifeStage = "student" | "young_professional" | "family" | "retiree";
 
 export type BudgetTemplateKey =
@@ -25,6 +28,9 @@ export type RecurringExpense = {
   name: string;
   bucket: RecurringExpenseBucket;
   amount: string; // stored as string to mirror text input state
+  frequency?: RecurringExpenseFrequency;
+  categoryId?: string | null;
+  autoAllocate?: boolean;
 };
 
 export type BudgetPreview = {
@@ -59,6 +65,8 @@ export type Draft = {
   aiSuggestionsApplied: boolean;
   aiCategories: { name: string; bucket: "needs" | "wants" | "savings"; limit: number }[];
   aiBudgetSplit: { needsPct: number; wantsPct: number; savingsPct: number } | null;
+  /** User-edited split. Overrides AI, template, and engine suggestions in the final preview. */
+  customBudgetSplit?: BudgetSplit | null;
 };
 
 export type UpdateDraft = (patch: Partial<Draft>) => void;

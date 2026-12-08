@@ -3,7 +3,8 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { ClipboardPaste, ExternalLink, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, Switch, Text, View } from "react-native";
+import { Linking, Switch, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import { AppDialog } from "@/components/AppDialog";
 import { Card } from "@/components/Card";
@@ -117,7 +118,7 @@ export function IosMoMoTrackingSetup({ userId }: IosMoMoTrackingSetupProps) {
         MoMo expense import
       </Text>
 
-      <Card className="mb-3 border border-slate-700/60">
+      <Card className="mb-3">
         <View className="flex-row items-start gap-3">
           <IconPrefix icon={Smartphone} color="#60A5FA" />
           <View className="flex-1">

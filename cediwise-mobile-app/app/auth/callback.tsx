@@ -12,7 +12,8 @@ import { supabase } from '@/utils/supabase';
 import * as Linking from 'expo-linking';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, Text } from 'react-native';
+import { ActivityIndicator, Text } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const MAX_RETRIES = 2;
@@ -131,8 +132,11 @@ export default function AuthCallback() {
   }, [runCallback]);
 
   useEffect(() => {
-    runCallback();
-    return () => linkingSubRef.current?.remove?.();
+    const timeout = setTimeout(() => runCallback(), 0);
+    return () => {
+      clearTimeout(timeout);
+      linkingSubRef.current?.remove?.();
+    };
   }, [runCallback]);
 
   if (error) {

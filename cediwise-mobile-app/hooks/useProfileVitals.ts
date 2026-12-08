@@ -4,7 +4,7 @@ import { useEffect } from "react";
 export type UseProfileVitalsReturn = {
   isLoading: boolean;
   vitals: import("../utils/profileVitals").ProfileVitals | null;
-  refresh: () => Promise<void>;
+  refresh: (options?: { force?: boolean }) => Promise<void>;
 };
 
 export function useProfileVitals(

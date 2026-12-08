@@ -1,20 +1,18 @@
+import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
 /**
  * SME Ledger - Transaction List
  * Filtering, date range, CSV export.
  */
 
 import { BackButton } from "@/components/BackButton";
+import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { Card } from "@/components/Card";
 import {
   CediCalendarPickerModal,
-  cediCalendarPickerStyles,
 } from "@/components/CediCalendarPickerModal";
 import {
-  DEFAULT_EXPANDED_HEIGHT,
   ExpandedHeader,
-  getExpandedHeaderHeight,
 } from "@/components/CediWiseHeader";
-import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import {
   type DatePreset,
   SME_TRANSACTION_SORT_DEFAULT,
@@ -27,6 +25,13 @@ import type { PaymentMethod, SMETransaction } from "@/types/sme";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
 import { exportSMETransactionsCSV } from "@/utils/smeExport";
 import { waitWhile } from "@/utils/waitWhile";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { InputGroup } from "heroui-native";
@@ -38,6 +43,8 @@ import {
   Banknote,
   Building2,
   CalendarCheck2,
+  ClipboardPaste,
+  ScanLine,
   CalendarClock,
   CalendarDays,
   Calendar as CalendarIcon,
@@ -62,24 +69,12 @@ import {
 } from "lucide-react-native";
 import moment, { type Moment } from "moment";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Modal,
-  Platform,
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import Calendar from "react-native-calendar-datepicker";
-import Animated, {
-  FadeInDown,
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from "react-native-reanimated";
+import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { NativeDateSelection } from "@/components/common/NativeDateSelection";
+import Animated from "react-native-reanimated";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 /**
  * ExpandedHeader bottom slot: search + active filter pills row.
@@ -218,6 +213,7 @@ function dateChipLabel(
 }
 
 export default function TransactionsScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator(SME_TX_HEADER_BOTTOM_HEIGHT);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sme = useSmeLedger();
@@ -229,6 +225,7 @@ export default function TransactionsScreen() {
   const headerBottomHeight = SME_TX_HEADER_BOTTOM_HEIGHT;
 
   const [refreshing, setRefreshing] = useState(false);
+  const [isExporting, setIsExporting] = useState(false);
   const [filterModalVisible, setFilterModalVisible] = useState(false);
   const [dateModalVisible, setDateModalVisible] = useState(false);
   const [dateModalStep, setDateModalStep] = useState<
@@ -237,19 +234,15 @@ export default function TransactionsScreen() {
   const [draftRangeDate, setDraftRangeDate] = useState<string | null>(null);
   const [pendingRangeFrom, setPendingRangeFrom] = useState<string | null>(null);
 
-  const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
 
   const listPaddingTop = useMemo(
-    () =>
-      getExpandedHeaderHeight({
-        expandedHeight: DEFAULT_EXPANDED_HEIGHT,
+    () => getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+        expandedHeight,
         bottomHeight: headerBottomHeight,
-        insetTop: insets.top,
-      }) + 28,
-    [insets.top, headerBottomHeight]
+        contentGap: 28,
+      }),
+    [headerInsetTop, expandedHeight, headerBottomHeight]
   );
 
   const onRefresh = useCallback(async () => {
@@ -416,13 +409,15 @@ export default function TransactionsScreen() {
   ]);
 
   const onExportCsv = useCallback(async () => {
-    if (filteredTransactions.length === 0) return;
+    if (filteredTransactions.length === 0 || isExporting) return;
+    setIsExporting(true);
     const name = profile?.businessName?.trim() || "Business";
     try {
       await exportSMETransactionsCSV(
         filteredTransactions,
         name,
-        csvFilterSummaryLines
+        csvFilterSummaryLines,
+        transactions.length,
       );
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
     } catch (e) {
@@ -432,8 +427,10 @@ export default function TransactionsScreen() {
           : "Could not prepare the CSV file. Please try again.";
       Alert.alert("Export failed", msg);
       void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
+    } finally {
+      setIsExporting(false);
     }
-  }, [filteredTransactions, profile?.businessName, csvFilterSummaryLines]);
+  }, [filteredTransactions, transactions.length, profile?.businessName, csvFilterSummaryLines, isExporting]);
 
   const formatGHS = useCallback(
     (amount: number) =>
@@ -509,8 +506,8 @@ export default function TransactionsScreen() {
   }, [filters]);
 
   const renderTransaction = useCallback(
-    ({ item, index }: { item: SMETransaction; index: number }) => (
-      <Animated.View entering={FadeInDown.delay(index * 30).duration(300)}>
+    ({ item }: { item: SMETransaction }) => (
+      <Animated.View>
         <Pressable
           onPress={() =>
             router.push({
@@ -519,7 +516,7 @@ export default function TransactionsScreen() {
             })
           }
           accessibilityRole="button"
-          accessibilityLabel={`View transaction, ${item.description}`}
+          accessibilityLabel={`${item.type === "income" ? "Income" : "Expense"}: ${item.description}, ${formatGHS(item.amount)}, ${item.category}, ${formatDate(item.transactionDate)}. View transaction details.`}
         >
           <Card style={styles.txCard} className="flex-row items-center gap-3">
             <View
@@ -657,157 +654,7 @@ export default function TransactionsScreen() {
         ? "Transactions on or after this day."
         : "Transactions on or before this day.";
 
-  return (
-    <View style={styles.container}>
-      <ExpandedHeader
-        scrollY={scrollY}
-        title="Transactions"
-        subtitle="Manage your business cash flow"
-        leading={<BackButton />}
-        actions={[
-          <Pressable
-            key="filters"
-            accessibilityRole="button"
-            accessibilityLabel="Filters and sort"
-            accessibilityHint="Transaction type, date range, category, payment method, and sort order"
-            hitSlop={12}
-            onPress={openFiltersSheet}
-          >
-            <View className="w-11 h-11 items-center justify-center">
-              <ListFilter
-                color={
-                  filters.activeFilterCount > 0 ? ICON_ACTIVE : ICON_MUTED
-                }
-                size={22}
-              />
-              {filters.activeFilterCount > 0 ? (
-                <View className="absolute top-1 right-1 bg-emerald-500/25 border border-emerald-500/40 px-1 min-w-[18px] h-[18px] rounded-full items-center justify-center">
-                  <Text className="text-emerald-300 text-[10px] font-bold leading-none">
-                    {filters.activeFilterCount > 99
-                      ? "99+"
-                      : filters.activeFilterCount}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
-          </Pressable>,
-          ...(filteredTransactions.length > 0
-            ? [
-              <Pressable
-                key="csv"
-                accessibilityRole="button"
-                accessibilityLabel="Export filtered transactions as CSV"
-                hitSlop={12}
-                onPress={() => void onExportCsv()}
-              >
-                <Share2 color="#6EE7B7" size={22} />
-              </Pressable>,
-            ]
-            : []),
-        ]}
-        refreshing={refreshing}
-        refreshTintColor={PULL_REFRESH_EMERALD}
-        bottom={
-          <View className="gap-3 px-4 flex-1 justify-center">
-            <InputGroup className="bg-slate-900/40 border-slate-700 h-[48px] rounded-[14px]">
-              <InputGroup.Prefix className="pl-3">
-                <Search color="#64748b" size={18} />
-              </InputGroup.Prefix>
-              <InputGroup.Input
-                value={filters.searchQuery}
-                onChangeText={filters.setSearchQuery}
-                placeholder="Search transactions..."
-                placeholderTextColor="rgba(148, 163, 184, 0.4)"
-                className="flex-1 text-white text-sm"
-                style={{ fontSize: 14, lineHeight: 18 }}
-                // @ts-ignore
-                showSoftInputOnFocus={true}
-              />
-              {filters.searchQuery.length > 0 && (
-                <InputGroup.Suffix className="pr-3">
-                  <Pressable
-                    onPress={() => filters.setSearchQuery("")}
-                    hitSlop={10}
-                  >
-                    <X color="#64748b" size={16} />
-                  </Pressable>
-                </InputGroup.Suffix>
-              )}
-            </InputGroup>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.pillsScrollContent}
-            >
-              {activePills.map((pill) => {
-                const showRemove =
-                  pill.kind !== "sort" ||
-                  filters.sortBy !== SME_TRANSACTION_SORT_DEFAULT;
-                return (
-                  <View
-                    key={pill.key}
-                    className="flex-row items-center rounded-full border border-white/12 bg-slate-900/55 max-w-[300px]"
-                  >
-                    <View className="w-10 h-10 rounded-full bg-white/10 items-center justify-center ml-1 my-1">
-                      <TxFilterPillGlyph pill={pill} sortBy={filters.sortBy} />
-                    </View>
-                    <Text
-                      className="text-slate-200 text-xs font-semibold px-2.5 flex-shrink"
-                      numberOfLines={1}
-                      style={{ maxWidth: 200 }}
-                    >
-                      {pill.label}
-                    </Text>
-                    {showRemove ? (
-                      <Pressable
-                        onPress={() => {
-                          void Haptics.impactAsync(
-                            Haptics.ImpactFeedbackStyle.Light
-                          );
-                          pill.onRemove();
-                        }}
-                        hitSlop={10}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${pill.label}`}
-                        className="w-10 h-10 rounded-full items-center justify-center mr-0.5 bg-white/5"
-                      >
-                        <X color="#94A3B8" size={15} strokeWidth={2.5} />
-                      </Pressable>
-                    ) : (
-                      <View className="w-2" />
-                    )}
-                  </View>
-                );
-              })}
-            </ScrollView>
-          </View>
-        }
-        bottomHeight={headerBottomHeight}
-      />
-
-      <Modal
-        visible={filterModalVisible}
-        animationType="slide"
-        presentationStyle="pageSheet"
-        onRequestClose={closeFilterModal}
-      >
-        <SafeAreaView
-          style={filterSheet.safe}
-          edges={["top", "left", "right"]}
-        >
-          <View style={filterSheet.headerRow}>
-            <Text style={filterSheet.headerTitle}>Filters & sort</Text>
-            <Pressable
-              onPress={closeFilterModal}
-              style={filterSheet.doneBtn}
-              accessibilityRole="button"
-              accessibilityLabel="Done"
-            >
-              <Text style={filterSheet.doneBtnText}>Done</Text>
-            </Pressable>
-          </View>
-
+  const renderFilterSheetBody = () => (
           <ScrollView
             style={filterSheet.scroll}
             contentContainerStyle={filterSheet.scrollContent}
@@ -1093,9 +940,161 @@ export default function TransactionsScreen() {
               <Text style={filterSheet.clearAllText}>Clear all</Text>
             </Pressable>
           </ScrollView>
-          <SafeAreaView edges={["bottom"]} style={filterSheet.bottomSafe} />
-        </SafeAreaView>
-      </Modal>
+  );
+
+  return (
+    <View
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
+      style={styles.container}>
+      <ExpandedHeader
+        scrollY={scrollY}
+        title="Transactions"
+        subtitle="Manage your business cash flow"
+        leading={<BackButton />}
+        actions={[
+          <Pressable
+            key="filters"
+            accessibilityRole="button"
+            accessibilityLabel="Filters and sort"
+            accessibilityHint="Transaction type, date range, category, payment method, and sort order"
+            hitSlop={12}
+            onPress={openFiltersSheet}
+          >
+            <View className="w-11 h-11 items-center justify-center">
+              <ListFilter
+                color={
+                  filters.activeFilterCount > 0 ? ICON_ACTIVE : ICON_MUTED
+                }
+                size={22}
+              />
+              {filters.activeFilterCount > 0 ? (
+                <View className="absolute top-1 right-1 bg-emerald-500/25 border border-emerald-500/40 px-1 min-w-[18px] h-[18px] rounded-full items-center justify-center">
+                  <Text className="text-emerald-300 text-[10px] font-bold leading-none">
+                    {filters.activeFilterCount > 99
+                      ? "99+"
+                      : filters.activeFilterCount}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </Pressable>,
+          <Pressable
+            key="paste-momo"
+            accessibilityRole="button"
+            accessibilityLabel="Import pasted MoMo transaction messages"
+            accessibilityHint="Opens an on-device parser that creates drafts for review"
+            hitSlop={12}
+            onPress={() => router.push("/(sme)/import-momo-text")}
+          >
+            <ClipboardPaste color="#6EE7B7" size={22} />
+          </Pressable>,
+          <Pressable
+            key="scan-receipt"
+            accessibilityRole="button"
+            accessibilityLabel="Scan receipt with OCR.space"
+            accessibilityHint="Opens receipt scanning and asks before sending an image to OCR.space"
+            hitSlop={12}
+            onPress={() => router.push("/(sme)/scan-receipt")}
+          >
+            <ScanLine color="#6EE7B7" size={22} />
+          </Pressable>,
+          ...(filteredTransactions.length > 0
+            ? [
+              <Pressable
+                key="csv"
+                accessibilityRole="button"
+                accessibilityLabel={isExporting ? "Preparing CSV export" : "Export filtered transactions as CSV"}
+                accessibilityState={{ disabled: isExporting, busy: isExporting }}
+                accessibilityLiveRegion="polite"
+                disabled={isExporting}
+                hitSlop={12}
+                onPress={() => void onExportCsv()}
+              >
+                {isExporting ? <Text className="text-emerald-300 text-xs">Preparing…</Text> : <Share2 color="#6EE7B7" size={22} />}
+              </Pressable>,
+            ]
+            : []),
+        ]}
+        bottom={
+          <View className="gap-3 px-5 flex-1 justify-center">
+            <InputGroup className="bg-slate-900/40 border-slate-700 h-[48px] rounded-[14px]">
+              <InputGroup.Prefix className="pl-3">
+                <Search color="#64748b" size={18} />
+              </InputGroup.Prefix>
+              <InputGroup.Input
+                value={filters.searchQuery}
+                onChangeText={filters.setSearchQuery}
+                placeholder="Search transactions..."
+                placeholderTextColor="rgba(148, 163, 184, 0.4)"
+                className="flex-1 text-white text-sm"
+                style={{ fontSize: 14, lineHeight: 18 }}
+                // @ts-ignore
+                showSoftInputOnFocus={true}
+              />
+              {filters.searchQuery.length > 0 && (
+                <InputGroup.Suffix className="pr-3">
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear transaction search"
+                    onPress={() => filters.setSearchQuery("")}
+                    hitSlop={10}
+                  >
+                    <X color="#64748b" size={16} />
+                  </Pressable>
+                </InputGroup.Suffix>
+              )}
+            </InputGroup>
+
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.pillsScrollContent}
+            >
+              {activePills.map((pill) => {
+                const showRemove =
+                  pill.kind !== "sort" ||
+                  filters.sortBy !== SME_TRANSACTION_SORT_DEFAULT;
+                return (
+                  <View
+                    key={pill.key}
+                    className="flex-row items-center rounded-full border border-white/12 bg-slate-900/55 max-w-[300px]"
+                  >
+                    <View className="w-10 h-10 rounded-full bg-white/10 items-center justify-center ml-1 my-1">
+                      <TxFilterPillGlyph pill={pill} sortBy={filters.sortBy} />
+                    </View>
+                    <Text
+                      className="text-slate-200 text-xs font-semibold px-2.5 flex-shrink"
+                      numberOfLines={1}
+                      style={{ maxWidth: 200 }}
+                    >
+                      {pill.label}
+                    </Text>
+                    {showRemove ? (
+                      <Pressable
+                        onPress={() => {
+                          void Haptics.impactAsync(
+                            Haptics.ImpactFeedbackStyle.Light
+                          );
+                          pill.onRemove();
+                        }}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${pill.label}`}
+                        className="w-10 h-10 rounded-full items-center justify-center mr-0.5 bg-white/5"
+                      >
+                        <X color="#94A3B8" size={15} strokeWidth={2.5} />
+                      </Pressable>
+                    ) : (
+                      <View className="w-2" />
+                    )}
+                  </View>
+                );
+              })}
+            </ScrollView>
+          </View>
+        }
+        bottomHeight={headerBottomHeight}
+      />
 
       <Animated.FlatList
         data={filteredTransactions}
@@ -1103,6 +1102,8 @@ export default function TransactionsScreen() {
         renderItem={renderTransaction}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
+        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
+        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
         removeClippedSubviews={Platform.OS === "android"}
         contentContainerStyle={{
           paddingTop: listPaddingTop,
@@ -1112,23 +1113,27 @@ export default function TransactionsScreen() {
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
+          <PullRefreshControl
+            pullY={pullY} scrollY={scrollY}
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={PULL_REFRESH_EMERALD}
-            colors={[PULL_REFRESH_EMERALD]}
           />
         }
+        ListHeaderComponent={
+          <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+        }
         ListEmptyComponent={
-          <View className="items-center justify-center pt-20 gap-4 px-4">
+          <View className="items-center justify-center pt-20 gap-4 px-4" accessibilityLiveRegion="polite">
             <View className="w-20 h-20 rounded-full bg-white/5 items-center justify-center">
               <CalendarIcon color="#334155" size={40} />
             </View>
             <View className="items-center gap-2">
               <Text className="text-slate-400 font-bold text-lg text-center">
-                No transactions found
+                {sme.isLoading ? "Loading transactions" : sme.error ? "Could not load transactions" : "No transactions found"}
               </Text>
-              {filters.activeFilterCount > 0 ? (
+              {sme.error ? (
+                <Text accessibilityRole="alert" className="text-rose-300 text-sm text-center">{sme.error}</Text>
+              ) : filters.activeFilterCount > 0 ? (
                 <>
                   <Text className="text-slate-500 text-sm text-center">
                     {filters.activeFilterCount} filter
@@ -1136,6 +1141,8 @@ export default function TransactionsScreen() {
                     clearing filters.
                   </Text>
                   <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel="Clear all transaction filters"
                     onPress={filters.clearAllFilters}
                     className="mt-1 px-5 py-3 rounded-full bg-emerald-500/15 border border-emerald-500/40"
                   >
@@ -1152,8 +1159,46 @@ export default function TransactionsScreen() {
               )}
             </View>
           </View>
-        }
+        } {...headerScrollIndicator}
       />
+
+      {Platform.OS === "ios" ? (
+        <CustomBottomSheet
+          title="Filters & sort"
+          isOpen={filterModalVisible}
+          onOpenChange={(open) => open ? setFilterModalVisible(true) : closeFilterModal()}
+          closeAccessibilityLabel="Done"
+          scrollable={false}
+        >
+          {renderFilterSheetBody()}
+        </CustomBottomSheet>
+      ) : (
+        <Modal
+          visible={filterModalVisible}
+          animationType="slide"
+          presentationStyle="pageSheet"
+          onRequestClose={closeFilterModal}
+        >
+          <SafeAreaView
+            style={filterSheet.safe}
+            edges={["top", "left", "right"]}
+          >
+            <View style={filterSheet.headerRow}>
+              <Text style={filterSheet.headerTitle}>Filters & sort</Text>
+              <Pressable
+                onPress={closeFilterModal}
+                style={filterSheet.doneBtn}
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+              >
+                <Text style={filterSheet.doneBtnText}>Done</Text>
+              </Pressable>
+            </View>
+            {renderFilterSheetBody()}
+            <SafeAreaView edges={["bottom"]} style={filterSheet.bottomSafe} />
+          </SafeAreaView>
+        </Modal>
+      )}
 
       <CediCalendarPickerModal
         visible={dateModalVisible}
@@ -1173,36 +1218,21 @@ export default function TransactionsScreen() {
         {dateModalStep === "presets" ? (
           <View>{presetChipsRow}</View>
         ) : (
-          <Calendar
-            selected={selectedMomentPreset}
-            onChange={handleCalendarDraftChange}
-            minDate={
-              dateModalStep === "to"
+          <NativeDateSelection
+            value={selectedMomentPreset.toDate()}
+            onChange={(date) => handleCalendarDraftChange(moment(date))}
+            minimumDate={
+              (dateModalStep === "to"
                 ? calendarBoundsToStep.minDate
                 : calendarBoundsWide.minDate
+              ).toDate()
             }
-            maxDate={
-              dateModalStep === "to"
+            maximumDate={
+              (dateModalStep === "to"
                 ? calendarBoundsToStep.maxDate
                 : calendarBoundsWide.maxDate
+              ).toDate()
             }
-            showArrows
-            style={cediCalendarPickerStyles.calendarWrap}
-            barView={cediCalendarPickerStyles.calendarBar}
-            barText={cediCalendarPickerStyles.calendarBarText}
-            stageView={cediCalendarPickerStyles.calendarStage}
-            dayHeaderText={cediCalendarPickerStyles.calendarDayHeader}
-            dayRowView={cediCalendarPickerStyles.calendarDayRow}
-            dayText={cediCalendarPickerStyles.calendarDayText}
-            dayTodayText={cediCalendarPickerStyles.calendarDayToday}
-            daySelectedText={cediCalendarPickerStyles.calendarDaySelected}
-            daySelectedView={cediCalendarPickerStyles.calendarDaySelectedView}
-            dayDisabledText={cediCalendarPickerStyles.calendarDayDisabled}
-            monthText={cediCalendarPickerStyles.calendarMonthText}
-            monthDisabledText={cediCalendarPickerStyles.calendarMonthDisabled}
-            monthSelectedText={cediCalendarPickerStyles.calendarMonthSelected}
-            yearMinTintColor="#34D399"
-            yearMaxTintColor="#475569"
           />
         )}
       </CediCalendarPickerModal>
@@ -1212,6 +1242,9 @@ export default function TransactionsScreen() {
       >
         <Pressable
           style={[styles.fab]}
+          accessibilityRole="button"
+          accessibilityLabel="Add business transactions"
+          accessibilityHint="Opens the transaction entry form."
           onPress={() => router.push("/(sme)/batch-transaction")}
         >
           <Plus color="white" size={28} />

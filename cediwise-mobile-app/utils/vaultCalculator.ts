@@ -12,6 +12,61 @@ function roundMoney(n: number): number {
   return Math.round(n * 100) / 100;
 }
 
+type DecimalParts = { coefficient: bigint; scale: number };
+
+function decimalParts(value: number | string): DecimalParts | null {
+  if (typeof value === "number" && (!Number.isFinite(value) || value < 0)) return null;
+  const text = String(value).toLowerCase();
+  if (!/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/.test(text)) return null;
+  const [mantissa, exponentText] = text.split("e");
+  const exponent = exponentText ? Number(exponentText) : 0;
+  const [whole, fraction = ""] = mantissa.split(".");
+  let coefficient = BigInt(`${whole}${fraction}`);
+  let scale = fraction.length - exponent;
+  if (scale < 0) {
+    coefficient *= 10n ** BigInt(-scale);
+    scale = 0;
+  }
+  return { coefficient, scale };
+}
+
+function decimalCents(parts: DecimalParts): bigint {
+  if (parts.scale <= 2) return parts.coefficient * 10n ** BigInt(2 - parts.scale);
+  const divisor = 10n ** BigInt(parts.scale - 2);
+  const quotient = parts.coefficient / divisor;
+  const remainder = parts.coefficient % divisor;
+  return quotient + (remainder * 2n >= divisor ? 1n : 0n);
+}
+
+export function roundMoneyExact(value: number): number {
+  const parts = decimalParts(value);
+  return parts ? Number(decimalCents(parts)) / 100 : 0;
+}
+
+function sumDecimalText(values: number[]): string | null {
+  const parts = values.map(decimalParts);
+  if (parts.some((value) => value === null)) return null;
+  const decimals = parts as DecimalParts[];
+  const scale = Math.max(0, ...decimals.map((value) => value.scale));
+  const total = decimals.reduce((sum, value) =>
+    sum + value.coefficient * 10n ** BigInt(scale - value.scale), 0n);
+  const digits = total.toString().padStart(scale + 1, "0");
+  return scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+}
+
+/** Mirrors the existing manual-rollover RPC: round income to cents, subtract exact spending, then round. */
+export function calculateRolloverAmount(disposableIncome: number, totalSpent: number | string): number {
+  const income = decimalParts(disposableIncome);
+  const spending = decimalParts(totalSpent);
+  if (!income || !spending) return 0;
+  const scale = Math.max(2, spending.scale);
+  const incomeAtScale = decimalCents(income) * 10n ** BigInt(scale - 2);
+  const spendingAtScale = spending.coefficient * 10n ** BigInt(scale - spending.scale);
+  const surplus = incomeAtScale - spendingAtScale;
+  if (surplus <= 0n) return 0;
+  return Number(decimalCents({ coefficient: surplus, scale })) / 100;
+}
+
 /** Initial / starting balance always before cycle surpluses; then by `depositedAt` ascending; tie-break by `id`. */
 export function sortDepositsVaultLedgerOrder(deposits: VaultDeposit[]): VaultDeposit[] {
   const sourceRank = (s: VaultDeposit["source"]) => (s === "initial" ? 0 : 1);
@@ -82,11 +137,11 @@ export function computeCycleRolloverDeposit(
   disposableIncome: number,
 ): { amount: number } | null {
   if (!cycleId || disposableIncome <= 0) return null;
-  const totalSpent = transactions
+  const totalSpent = sumDecimalText(transactions
     .filter((t) => t.cycleId === cycleId)
-    .reduce((sum, t) => sum + t.amount, 0);
-  if (totalSpent >= disposableIncome) return null;
-  const amount = roundMoney(Math.max(0, disposableIncome - totalSpent));
+    .map((t) => t.amount));
+  if (totalSpent === null) return null;
+  const amount = calculateRolloverAmount(disposableIncome, totalSpent);
   if (amount <= 0) return null;
   return { amount };
 }

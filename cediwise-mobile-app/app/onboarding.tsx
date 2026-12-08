@@ -2,7 +2,7 @@ import { Image } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useEffect } from "react";
-import { Dimensions, PixelRatio, Text, View } from "react-native";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
@@ -10,27 +10,16 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { DoodleBackdrop } from "../components/launch/DoodleBackdrop";
 import { PrimaryButton } from "../components/PrimaryButton";
+import { getOnboardingWelcomeHeroHeight } from "../utils/onboardingWelcomeLayout";
 
 const HERO_IMAGE = require("../assets/images/onboarding-hero.jpg");
 
-const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get("window");
-
-// Base width for scaling (iPhone 11/12 standard)
-const BASE_WIDTH = 375;
-
-/**
- * Scales font size based on screen width with a moderate factor
- * to prevent text from getting too small on tiny devices.
- */
-const scaleFont = (size: number) => {
-  const scale = SCREEN_WIDTH / BASE_WIDTH;
-  const newSize = size * scale;
-  return Math.round(PixelRatio.roundToNearestPixel(newSize));
-};
-
 export default function OnboardingScreen() {
   const insets = useSafeAreaInsets();
+  const { height: screenHeight, fontScale } = useWindowDimensions();
+  const heroHeight = getOnboardingWelcomeHeroHeight({ screenHeight, fontScale });
   const opacity = useSharedValue(0);
   const translateY = useSharedValue(20);
 
@@ -44,16 +33,9 @@ export default function OnboardingScreen() {
     transform: [{ translateY: translateY.value }],
   }));
 
-  // Responsive sizes
-  const titleSize = scaleFont(24);
-  const brandSize = scaleFont(40);
-  const descSize = scaleFont(17);
-  const footerSize = scaleFont(11);
-  const lineHeightLarge = scaleFont(44);
-  const lineHeightDesc = scaleFont(26);
-
   return (
     <View style={{ flex: 1, backgroundColor: "black" }}>
+      <DoodleBackdrop />
       <LinearGradient
         pointerEvents="none"
         colors={["rgba(0,0,0,0.8)", "transparent"]}
@@ -67,12 +49,24 @@ export default function OnboardingScreen() {
         }}
       />
 
+      <ScrollView
+        contentContainerStyle={{ flexGrow: 1 }}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+      >
+      <View style={{ paddingTop: Math.max(insets.top, 16) }} />
       {/* Hero Image Section */}
-      <View style={{ height: SCREEN_HEIGHT * 0.55 }}>
+      <View style={{ height: heroHeight }}>
         <Image
           source={HERO_IMAGE}
           style={{ width: "100%", height: "100%" }}
           contentFit="cover"
+        />
+        {/* Blend the photo into the wallpaper below it. */}
+        <LinearGradient
+          pointerEvents="none"
+          colors={["transparent", "#000"]}
+          style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 96 }}
         />
       </View>
 
@@ -86,31 +80,25 @@ export default function OnboardingScreen() {
         <Animated.View style={[{ flex: 1 }, animatedStyle]}>
           <View className="flex-1 justify-between p-8 border-white/5">
             <View>
-              <View className="flex-row gap-2">
+              <View className="flex-row flex-wrap gap-2">
                 <Text
                   className="text-white font-medium"
-                  style={{
-                    fontSize: titleSize,
-                    lineHeight: lineHeightLarge,
-                  }}>
+                  style={{ fontSize: 24, lineHeight: 32 }}>
                   Master Your Cedi
                 </Text>
               </View>
-              <View className="flex-row gap-2">
+              <View className="flex-row flex-wrap gap-2">
                 <Text
                   className="text-white font-bold"
-                  style={{
-                    fontSize: brandSize,
-                    lineHeight: lineHeightLarge,
-                  }}>
+                  style={{ fontSize: 40, lineHeight: 48 }}>
                   with
                 </Text>
                 <Text
                   className="text-emerald-500 font-bold"
                   style={{
                     fontFamily: "Figtree-Bold",
-                    fontSize: brandSize,
-                    lineHeight: lineHeightLarge,
+                    fontSize: 40,
+                    lineHeight: 48,
                   }}>
                   CediWise
                 </Text>
@@ -120,11 +108,11 @@ export default function OnboardingScreen() {
                 className="text-slate-300 mt-2"
                 style={{
                   fontFamily: "Figtree-Regular",
-                  fontSize: descSize,
-                  lineHeight: lineHeightDesc,
+                  fontSize: 17,
+                  lineHeight: 26,
                 }}>
-                Intelligent budgeting for the Ghanaian lifestyle—from ECG units
-                to Susu goals.
+                Budget your pay, check your tax and learn to manage money,
+                built for Ghana.
               </Text>
             </View>
 
@@ -135,29 +123,11 @@ export default function OnboardingScreen() {
                 Get Started
               </PrimaryButton>
 
-              <Text
-                className="text-slate-500 text-center mt-4"
-                style={{
-                  fontFamily: "Figtree-Medium",
-                  fontSize: footerSize,
-                }}>
-                By continuing, you agree to our{" "}
-                <Text
-                  onPress={() => router.push("/terms")}
-                  className="text-emerald-500 underline">
-                  Terms
-                </Text>{" "}
-                and{" "}
-                <Text
-                  onPress={() => router.push("/privacy")}
-                  className="text-emerald-500 underline">
-                  Privacy Policy
-                </Text>
-              </Text>
             </View>
           </View>
         </Animated.View>
       </View>
+      </ScrollView>
     </View>
   );
 }

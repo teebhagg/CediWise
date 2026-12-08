@@ -47,7 +47,14 @@ import {
 import { useAuth } from "../hooks/useAuth";
 import { usePersonalizationStatus } from "../hooks/usePersonalizationStatus";
 import { analytics } from "../utils/analytics";
+import {
+  clearHomeTourProgress,
+  hydrateHomeTourProgress,
+  isHomeTourDone,
+  markHomeTourDone,
+} from "../utils/tourHomeProgress";
 import { clearTourSeen } from "../utils/tourStorage";
+import { getHomeTourEndDestination } from "../utils/tourNavigation";
 
 type TourEndReason = "completed" | "skipped";
 type OnboardingSegment = "home" | "budget";
@@ -126,7 +133,6 @@ export function TourProvider({ children }: { children: ReactNode }) {
       if (isLastStep) {
         onTourEndRef.current("completed");
         if (props.step.key === "state1-home-budget-tab") {
-          router.push("/(tabs)/budget");
           props.stop();
           return;
         }
@@ -189,7 +195,13 @@ function TourContextInner({
   const { user, isLoading: authLoading } = useAuth();
   const userId = user?.id ?? null;
   const personalization = usePersonalizationStatus(userId);
-  const { start } = useTour();
+  const { start, currentStep } = useTour();
+  // `start` only knows the steps registered at its render, so the delayed call
+  // below must use the latest one.
+  const startRef = useRef(start);
+  useEffect(() => {
+    startRef.current = start;
+  }, [start]);
 
   const [record, setRecord] = useState<AccountOnboardingRecord | null>(null);
   const [onboardingLoaded, setOnboardingLoaded] = useState(false);
@@ -213,6 +225,7 @@ function TourContextInner({
     resetTourPersistence();
     resumeOnboardingRemotePersist();
     await hydratePostVitalsHomeFirstOnboarding(userId);
+    await hydrateHomeTourProgress(userId);
     const nextRecord = await getAccountOnboardingRecord(userId);
     setRecord(nextRecord);
     setOnboardingLoaded(true);
@@ -247,20 +260,18 @@ function TourContextInner({
         setCurrentReplayState(run.state);
       }
 
-      const currentStatus = getOnboardingStatus(record, run.state);
-      const nextRecord =
-        currentStatus === "never_seen"
-          ? setOnboardingStatus(record, run.state, "in_progress")
-          : record;
-
-      if (nextRecord !== record) {
-        await persistRecord(nextRecord);
-      }
-
-      setTimeout(() => start(run.firstStep), TOUR_START_DELAY_MS);
+      setTimeout(() => startRef.current(run.firstStep), TOUR_START_DELAY_MS);
     },
-    [activeRunRef, persistRecord, record, start, userId]
+    [activeRunRef, record, userId]
   );
+
+  // A run counts as started only once one of its steps is on screen.
+  useEffect(() => {
+    const run = activeRunRef.current;
+    if (!currentStep || !run || !record) return;
+    if (getOnboardingStatus(record, run.state) !== "never_seen") return;
+    void persistRecord(setOnboardingStatus(record, run.state, "in_progress"));
+  }, [activeRunRef, currentStep, persistRecord, record]);
 
   const getActiveState = useCallback(
     (setupCompleted: boolean): OnboardingStateKey =>
@@ -335,6 +346,9 @@ function TourContextInner({
         return;
       }
       if (activeRunRef.current) {
+        return;
+      }
+      if (segment === "home" && isHomeTourDone(userId, activeState)) {
         return;
       }
 
@@ -424,14 +438,24 @@ function TourContextInner({
       setIsTourActive(false);
       setCurrentReplayState(null);
 
+      // Marked before any await so a Home re-focus cannot restart the tour.
+      if (run.segment === "home") {
+        void markHomeTourDone(userId, run.state);
+      }
+
       if (reason === "skipped") {
-        if (
-          run.segment === "home" &&
-          isPostVitalsAwaitingHomeTour(userId)
-        ) {
-          await completePostVitalsHomeTour(userId);
-          router.push("/(tabs)/budget?fromVitals=1");
-          return;
+        if (run.segment === "home") {
+          const awaitingPostVitalsBudgetTour =
+            isPostVitalsAwaitingHomeTour(userId);
+          const destination = getHomeTourEndDestination(
+            reason,
+            awaitingPostVitalsBudgetTour,
+          );
+          if (destination) {
+            await completePostVitalsHomeTour(userId);
+            router.push(destination);
+            return;
+          }
         }
 
         const dismissedRecord = setOnboardingStatus(record, run.state, "dismissed");
@@ -446,12 +470,16 @@ function TourContextInner({
 
       if (run.segment === "home") {
         setActiveOnboardingState(run.state);
-        if (isPostVitalsAwaitingHomeTour(userId)) {
+        const awaitingPostVitalsBudgetTour =
+          isPostVitalsAwaitingHomeTour(userId);
+        const destination = getHomeTourEndDestination(
+          reason,
+          awaitingPostVitalsBudgetTour,
+        );
+        if (awaitingPostVitalsBudgetTour) {
           await completePostVitalsHomeTour(userId);
-          router.push("/(tabs)/budget?fromVitals=1");
-        } else {
-          router.push("/(tabs)/budget");
         }
+        if (destination) router.push(destination);
         return;
       }
 
@@ -474,7 +502,12 @@ function TourContextInner({
 
   const resetTourSeen = useCallback(async () => {
     if (!userId) return;
+    // A reset can be invoked after an interrupted tour whose library stop
+    // callback did not settle. Clear its in-memory run before re-qualifying
+    // onboarding, or the next eligible Home focus is treated as already active.
+    activeRunRef.current = null;
     await clearTourSeen(userId);
+    await clearHomeTourProgress(userId);
     await clearOnboardingLocalCache(userId);
     const baseRecord = record ?? (await getAccountOnboardingRecord(userId));
     const nextRecord: AccountOnboardingRecord = {

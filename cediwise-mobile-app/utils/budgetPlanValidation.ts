@@ -49,7 +49,7 @@ export function computeBucketEnvelopes(
 }
 
 export function sumCategoryLimitsByBucket(
-  categories: Pick<BudgetCategory, "bucket" | "limitAmount">[],
+  categories: (Pick<BudgetCategory, "bucket" | "limitAmount"> & Partial<Pick<BudgetCategory, "isArchived">>)[],
 ): Record<BudgetBucket, number> {
   const sums: Record<BudgetBucket, number> = {
     needs: 0,
@@ -57,6 +57,7 @@ export function sumCategoryLimitsByBucket(
     savings: 0,
   };
   for (const cat of categories) {
+    if (cat.isArchived) continue;
     sums[cat.bucket] += cat.limitAmount;
   }
   return sums;
@@ -64,10 +65,8 @@ export function sumCategoryLimitsByBucket(
 
 export function validateBudgetPlan(params: {
   cycle: Pick<BudgetCycle, "needsPct" | "wantsPct" | "savingsPct">;
-  categories: Pick<
-    BudgetCategory,
-    "bucket" | "limitAmount" | "manualOverride"
-  >[];
+  categories: (Pick<BudgetCategory, "bucket" | "limitAmount" | "manualOverride"> &
+    Partial<Pick<BudgetCategory, "isArchived">>)[];
   incomeSources: IncomeSource[];
   taxConfig?: TaxConfig;
   tolerance?: number;
@@ -86,7 +85,7 @@ export function validateBudgetPlan(params: {
   const unassigned = Math.max(0, takeHome - totalPlanned);
 
   const lockedObligations = params.categories
-    .filter((c) => c.manualOverride && c.limitAmount > 0)
+    .filter((c) => !c.isArchived && c.manualOverride && c.limitAmount > 0)
     .reduce((s, c) => s + c.limitAmount, 0);
 
   const violations: BudgetPlanViolation[] = [];

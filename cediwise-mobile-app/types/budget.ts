@@ -75,6 +75,46 @@ export type BudgetTransaction = {
   /** When set, this transaction represents a payment toward a specific debt */
   debtId?: string | null;
   createdAt: string;
+  /** Server row version. Absent until read from a server that versions expenses. */
+  version?: number;
+};
+
+export type BudgetHistoryCoverage = {
+  revision?: string;
+  windowStart: string;
+  windowEnd: string;
+  state: "partial" | "complete" | "stale" | "unverified";
+  checkedAt?: string;
+};
+
+export type BudgetHistoryStage = {
+  generation: number;
+  revision: string;
+  windowStart: string;
+  windowEnd: string;
+  cycleIds: string[];
+  rows: BudgetTransaction[];
+  /** Exact values projected into transactions during this partial scan. */
+  projectedRows?: BudgetTransaction[];
+  /** Last-known rows replaced by this partial scan, for rollback if it cannot complete. */
+  previousRows?: BudgetTransaction[];
+  /** Rows introduced only by the partial scan, removed on failed revision validation. */
+  insertedIds?: string[];
+  /** Setup before and after the partial refresh, used to roll back an incomplete revision. */
+  previousSetup?: {
+    prefs: BudgetProfilePrefs;
+    incomeSources: IncomeSource[];
+    cycles: BudgetCycle[];
+    categories: BudgetCategory[];
+  };
+  remoteSetup?: {
+    prefs: BudgetProfilePrefs;
+    incomeSources: IncomeSource[];
+    cycles: BudgetCycle[];
+    categories: BudgetCategory[];
+  };
+  cursor: { value: string; id: string } | null;
+  hasMore: boolean;
 };
 
 export type BudgetProfilePrefs = {
@@ -101,11 +141,18 @@ export type BudgetProfilePrefs = {
 export type BudgetState = {
   version: 1;
   userId: string;
+  /** Monotonic local snapshot token used to reject stale full-state writes. */
+  persistenceRevision?: number;
   prefs: BudgetProfilePrefs;
   incomeSources: IncomeSource[];
   cycles: BudgetCycle[];
   categories: BudgetCategory[];
   transactions: BudgetTransaction[];
+  historyCoverage?: BudgetHistoryCoverage;
+  /** Atomic, resumable page-fill metadata stored with the per-user state. */
+  historyStage?: BudgetHistoryStage | null;
+  /** IDs already confirmed as server-owned at a stable history revision. */
+  historyConfirmedIds?: string[];
   updatedAt: string;
 };
 
@@ -131,6 +178,8 @@ export type RecurringExpense = {
   autoAllocate: boolean;
   createdAt: string;
   updatedAt: string;
+  /** Server-owned optimistic concurrency token; absent only in legacy local caches. */
+  version?: number;
 };
 
 export type Debt = {
@@ -141,6 +190,15 @@ export type Debt = {
   remainingAmount: number;
   monthlyPayment: number;
   interestRate?: number | null;
+  loanType?: DebtLoanType;
+  interestRatePeriod?: DebtInterestRatePeriod;
+  quotedTotalRepayable?: number | null;
+  termCount?: number | null;
+  termUnit?: DebtTermUnit | null;
+  repaymentFrequency?: DebtRepaymentFrequency;
+  scheduledPaymentAmount?: number | null;
+  nextPaymentDate?: string | null;
+  prepaymentTreatment?: DebtPrepaymentTreatment;
   startDate: string; // YYYY-MM-DD
   targetPayoffDate?: string | null; // YYYY-MM-DD
   isActive: boolean;
@@ -149,6 +207,51 @@ export type Debt = {
   sourceCycleId?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type DebtLoanType =
+  | "unspecified"
+  | "reducing_balance"
+  | "flat_rate"
+  | "fixed_total";
+export type DebtInterestRatePeriod = "monthly" | "annual" | "unknown";
+export type DebtTermUnit = "days" | "weeks" | "months" | "years" | "unknown";
+export type DebtRepaymentFrequency =
+  | "daily"
+  | "weekly"
+  | "biweekly"
+  | "twice_monthly"
+  | "monthly"
+  | "quarterly"
+  | "other"
+  | "unknown";
+export type DebtPrepaymentTreatment =
+  | "reduces_cost"
+  | "does_not_reduce_total"
+  | "not_allowed"
+  | "unknown";
+
+export type DebtPayment = {
+  id: string;
+  userId: string;
+  debtId: string;
+  amount: number;
+  remainingBefore: number | null;
+  remainingAfter: number | null;
+  interestRateAtPayment: number | null;
+  budgetTransactionId: string;
+  cycleId: string;
+  categoryId: string | null;
+  occurredAt: string;
+  createdAt: string;
+  source: "app" | "legacy";
+  isPending: boolean;
+  /** False when a saved intent is awaiting rejection because its balance projection became invalid. */
+  isBalanceProjected?: boolean;
+  syncError?: string;
+  voidedAt?: string | null;
+  isVoidPending?: boolean;
+  voidSyncError?: string;
 };
 
 export type LifeStage = "student" | "young_professional" | "family" | "retiree";
@@ -262,6 +365,7 @@ export type BudgetMutationKind =
   | "update_debt"
   | "delete_debt"
   | "record_debt_payment"
+  | "void_debt_payment"
   | "apply_template"
   | "apply_reallocation"
   | "log_budget_adjustment"
@@ -312,6 +416,19 @@ export type BudgetMutation = {
   retryCount: number;
   lastAttemptAt?: string;
   lastError?: string;
+  terminalOutcome?: "not_found" | "conflict";
+};
+
+/** Durable, replayable intent for an owner-scoped transaction/category write. */
+export type BudgetMutationIntent = {
+  intentUuid: string;
+  userId: string;
+  entity: "transaction" | "category";
+  operation: "create" | "update" | "delete";
+  recordId: string;
+  /** Immutable database-shaped row payload; delete intents use an empty payload. */
+  payload: Record<string, unknown>;
+  state: "pending" | "unresolved";
 };
 
 export type BudgetQueue = {
@@ -331,6 +448,7 @@ export type ExtendedBudgetState = BudgetState & {
 
 export type DraftBudgetTransaction = {
   tempId: string;
+  cycleId?: string;
   bucket: BudgetBucket;
   categoryId?: string | null;
   amount: number;

@@ -12,6 +12,7 @@ import { SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED } from "@/constants/featureFlags
 import { useAuth } from "@/hooks/useAuth";
 import { useCashFlowStore } from "@/stores/cashFlowStore";
 import { useRecurringExpensesStore } from "@/stores/recurringExpensesStore";
+import { recurringStatus } from "@/utils/recurringHelpers";
 import {
   computeCashFlowProjection,
   formatRunOutDate,
@@ -20,6 +21,7 @@ import {
   toMonthlyEquivalent,
 } from "@/utils/cashFlow";
 import { formatCurrency } from "@/utils/formatCurrency";
+import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
 import { usePostHog } from "posthog-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -29,7 +31,8 @@ import {
   TrendingDown,
   Wallet,
 } from "lucide-react-native";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
 
@@ -54,6 +57,14 @@ export default function BudgetCashFlowScreen() {
 
   const paydayDay = budget.state?.prefs?.paydayDay ?? null;
   const cycleStartDate = derived.activeCycle?.startDate ?? null;
+  const cashFlowHistoryComplete = hasCompleteBudgetCycleHistory(
+    budget.historyCoverage,
+    derived.activeCycleId,
+    cycleStartDate,
+    budget.pendingCount,
+    budget.state?.transactions ?? [],
+    budget.state?.historyConfirmedIds ?? [],
+  );
   const cycleTransactions = useMemo(
     () =>
       derived.activeCycleId
@@ -68,7 +79,7 @@ export default function BudgetCashFlowScreen() {
   const showPaydayReset = needsSalaryReset(paydayDay, lastReset);
 
   const projection = useMemo(() => {
-    if (isLoading || !isSetup || balance == null || !cycleStartDate) return null;
+    if (isLoading || !isSetup || balance == null || !cycleStartDate || !cashFlowHistoryComplete) return null;
     return computeCashFlowProjection(
       balance,
       cycleTransactions.map((t) => ({
@@ -79,6 +90,8 @@ export default function BudgetCashFlowScreen() {
         amount: e.amount,
         frequency: e.frequency,
         isActive: e.isActive,
+        startDate: e.startDate,
+        endDate: e.endDate,
       })),
       cycleStartDate
     );
@@ -89,12 +102,13 @@ export default function BudgetCashFlowScreen() {
     cycleStartDate,
     isSetup,
     isLoading,
+    cashFlowHistoryComplete,
   ]);
 
   const fixedMonthlyTotal = useMemo(
     () =>
       recurringExpenses
-        .filter((e) => e.isActive)
+        .filter((e) => recurringStatus(e) === "active")
         .reduce((sum, e) => sum + toMonthlyEquivalent(e), 0),
     [recurringExpenses]
   );
@@ -207,6 +221,11 @@ export default function BudgetCashFlowScreen() {
                 Find my run-out date
               </Text>
             </Pressable>
+          </Card>
+        ) : !cashFlowHistoryComplete ? (
+          <Card className="border border-amber-500/30">
+            <Text className="text-white font-semibold">Projection unavailable</Text>
+            <Text className="text-slate-400 text-sm mt-2 leading-5">The complete transaction history for this cycle is not available yet. Refresh budget history before using run-out estimates.</Text>
           </Card>
         ) : (
           <>

@@ -3,15 +3,9 @@ import { formatCurrency } from "@/utils/formatCurrency";
 import { ChevronDown, ChevronUp } from "lucide-react-native";
 import { Image } from "expo-image";
 import { useMemo, useState } from "react";
-import {
-  LayoutAnimation,
-  Platform,
-  Pressable,
-  ActivityIndicator,
-  Text,
-  UIManager,
-  View,
-} from "react-native";
+import { LayoutAnimation, Platform, ActivityIndicator, Text, UIManager, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
@@ -50,11 +44,11 @@ export function AIInsightsCollapsible({
 
   if (isLoading && !analysis) {
     return (
-      <View className="mt-6 rounded-md border border-emerald-500/25 bg-emerald-950/20 px-4 py-3 flex-row items-center gap-3">
+      <Card tone="accent" padding="sm" className="mt-6 flex-row items-center gap-3">
         <Image source={FAB_AVATAR} style={{ width: 40, height: 40 }} contentFit="contain" />
         <ActivityIndicator color="#34D399" size="small" />
         <Text className="text-emerald-200/80 text-sm flex-1">Loading AI insights…</Text>
-      </View>
+      </Card>
     );
   }
 
@@ -107,7 +101,7 @@ export function AIInsightsCollapsible({
             ))}
           </View>
 
-          <View className="rounded-md bg-white/5 border border-white/10 p-4 gap-1">
+          <Card padding="sm" className="gap-1">
             <Text className="text-white/60 text-xs uppercase tracking-wide">Forecast</Text>
             <Text className="text-white text-sm">
               End balance ≈ ₵{formatCurrency(analysis.forecast.projectedEndBalance)} · Savings
@@ -116,7 +110,7 @@ export function AIInsightsCollapsible({
             <Text className="text-white/70 text-xs mt-1">
               Risk: {riskLabel(analysis.forecast.riskLevel)}
             </Text>
-          </View>
+          </Card>
 
           <View className="gap-2">
             <Text className="text-white/60 text-xs uppercase tracking-wide">

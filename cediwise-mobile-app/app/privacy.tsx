@@ -1,12 +1,14 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { BackButton } from "@/components/BackButton";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import Markdown from "@ronradtke/react-native-markdown-display";
-import { router } from "expo-router";
 import React from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { useAuthSunsetPhase } from "@/hooks/useAuthSunsetPhase";
 
-const privacyContent = `
+const privacyContent = (showOtpSunset: boolean) => `
 # Privacy Policy for CediWise
 Last updated: **July 5, 2026**
 
@@ -18,7 +20,7 @@ Data controller: CediWise
 Contact: **privacy@cediwise.app**
 
 **3. What we collect**
-* **Account & identity data:** email address, phone number (used for OTP), name, Google account identifiers for Google Sign-In.
+* **Account & identity data:** email address, phone number (used for OTP sign-in${showOtpSunset ? " through 31 January 2027" : ""}), name, and Google or Apple account identifiers when you use or connect those providers.${showOtpSunset ? " Phone OTP sign-in is scheduled to end on 1 February 2027." : ""}
 * **Financial & usage data:** salary inputs, budgets, SME ledger entries, transactions users input into the app (this data is stored to provide the service).
 * **Device & technical data:** device model, OS version, app version, IP address, crash reports. (Collected for troubleshooting and analytics.)
 * **Analytics & telemetry:** we collect analytics data (via Firebase Analytics) to understand usage patterns and improve the app.
@@ -30,7 +32,7 @@ This feature is **off by default** and requires your explicit consent in the app
 * **On-device:** the Android permission allows access to SMS on this device; CediWise filters for MoMo alert senders and patterns before sending anything.
 * **Sent to CediWise:** matching SMS body, sender ID, received time, and parsed fields (amount, counterparty, reference where available) may be sent to our Vercel-hosted API and processed or stored by Supabase to identify transactions, prevent duplicates, and create budget entries.
 * **Not sent:** unrelated SMS, contacts, call logs, or monitoring beyond MoMo-style filters you enable.
-* **Retention and processors:** import logs containing SMS text are retained for up to 180 days, then deleted. Budget transactions created from imports are kept like other transactions until you delete them or close your account. Vercel hosts the API and Supabase processes and stores import data.
+* **Retention and processors:** import logs containing SMS text are retained for up to 180 days. Vercel hosts the API and Supabase processes and stores import data.
 * **Accuracy:** parsing may miss or misclassify messages; review imported entries and correct them when needed.
 * **Disable anytime:** turn off tracking in Profile settings and revoke SMS permissions in your device settings. On iOS, also disable or delete the Message automation in the Shortcuts app, otherwise it can keep opening CediWise for matching messages.
 
@@ -42,8 +44,8 @@ This feature is **off by default** and requires your explicit consent in the app
 
 **6. How we use your data**
 * Provide, operate, and maintain the Services.
-* Authenticate you (OTP via SMS, Google Sign-In). 
-* Improve and personalize the Services (analytics). 
+* Authenticate you (OTP via SMS, Google Sign-In).
+* Improve and personalize the Services (analytics).
 * Communicate about account, support, updates, or legal notices.
 * Detect and prevent fraud and misuse.
 * Parse optional MoMo SMS you provide (automatically or by paste) to suggest or create budget transactions.
@@ -51,11 +53,19 @@ This feature is **off by default** and requires your explicit consent in the app
 **7. Third parties & processors**
 We use trusted third-party providers to operate the Services. Primary providers include: **Supabase** (database/auth), **Firebase** (analytics), **Google** (Google Sign-In), **Arkesel** (SMS OTP), **Vercel/GitHub** (hosting/releases).
 
-**8. Your rights**
+**8. Data retention**
+We retain personal data only as long as necessary to provide the Services, comply with legal obligations, resolve disputes, and enforce agreements. Financial entries and user content are retained until you delete them or close your account, except where backups or legal holds apply.
+
+**MoMo SMS import logs:** raw SMS text and import metadata used for troubleshooting and deduplication are kept for up to **180 days**, then deleted. Budget transactions created from imports are kept like other transactions until you delete them or close your account.
+
+**9. Your rights**
 You have rights to request: access to your personal data, correction, deletion (right to be forgotten), portability, restriction of processing, and to object to processing where applicable. To exercise these rights, contact **privacy@cediwise.app**.
 
-**9. Security**
+**10. Security**
 We use industry-standard measures (encryption in transit, secure storage, least privilege access) to protect data. However, no internet transmission is 100% secure.
+
+**11. Changes**
+We may update this policy; we will post the date of the latest revision and, if material, notify users.
 `;
 
 const markdownStyles = {
@@ -86,20 +96,22 @@ const markdownStyles = {
 };
 
 export default function PrivacyScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const insets = useSafeAreaInsets();
+  const showOtpSunset = useAuthSunsetPhase() !== "before-announcement";
   return (
     <View style={styles.root}>
       <StandardHeader
         title="Privacy Policy"
-        leading={<BackButton onPress={() => router.back()} />}
+        leading={<BackButton />}
         centered
       />
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: 64 + insets.top },
-        ]}>
-        <Markdown style={markdownStyles}>{privacyContent}</Markdown>
+          { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
+        ]} {...headerScrollIndicator}>
+        <Markdown style={markdownStyles}>{privacyContent(showOtpSunset)}</Markdown>
       </ScrollView>
     </View>
   );

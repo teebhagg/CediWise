@@ -1,5 +1,7 @@
 import { AIActionCard } from "@/components/features/ai/AIActionCard";
 import { AIChatHistoryPopover } from "@/components/features/ai/AIChatHistoryPopover";
+import { BackButton } from "@/components/BackButton";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   QuickPrompts,
   SuggestionChips,
@@ -26,7 +28,7 @@ import { useAIChatShellStore } from "@/stores/aiChatShellStore";
 import type { BudgetBucket, BudgetCategory, Debt } from "@/types/budget";
 import { analytics } from "@/utils/analytics";
 import { getStoredAuthData, refreshStoredSession } from "@/utils/auth";
-import { supabase } from "@/utils/supabase";
+import { supabase, supabasePublicKey } from "@/utils/supabase";
 import { uuidv4 } from "@/utils/uuid";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
@@ -47,7 +49,12 @@ import {
   type ViewStyle,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
-import { Bubble, GiftedChat, type IMessage } from "react-native-gifted-chat";
+import {
+  Bubble,
+  GiftedChat,
+  type BubbleProps,
+  type IMessage,
+} from "react-native-gifted-chat";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const USER_ID = AI_CHAT_USER_ID;
@@ -134,10 +141,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   const resetSession = useAIChatShellStore((s) => s.resetSession);
 
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
-  const anonKey =
-    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ??
-    process.env.EXPO_PUBLIC_SUPABASE_KEY ??
-    "";
+  const anonKey = supabasePublicKey ?? "";
 
   const [messages, setMessages] = useState<BudgetGiftedMessage[]>([]);
   const loadingRef = useRef(false);
@@ -147,6 +151,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   const [suppressWelcomeHistorySpinner, setSuppressWelcomeHistorySpinner] =
     useState(false);
   const [limitMsg, setLimitMsg] = useState<string | null>(null);
+  const [historyOpen, setHistoryOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -391,17 +396,15 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   }, []);
 
   const renderBubble = useCallback(
-    (bubbleProps: {
-      currentMessage?: BudgetGiftedMessage;
-      [key: string]: unknown;
-    }): ReactElement => {
-      const current = bubbleProps.currentMessage as BudgetGiftedMessage;
+    (bubbleProps: BubbleProps<BudgetGiftedMessage>): ReactElement => {
+      const current = bubbleProps.currentMessage;
       const isUser = current.user._id === USER_ID;
 
       const cancelAction = async () => {
-        const newStructured = current.structured
-          ? { ...current.structured, status: "skipped" as const }
-          : undefined;
+        const newStructured =
+          current.structured?.type === "action"
+            ? { ...current.structured, status: "skipped" as const }
+            : current.structured;
 
         setMessages((prev) =>
           prev.map((m) =>
@@ -414,7 +417,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           ),
         );
 
-        if (newStructured) {
+        if (newStructured && supabase) {
           try {
             await supabase
               .from("ai_chat_history")
@@ -493,9 +496,10 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
               await recordDebtPayment(debtId, amt);
             }
           }
-          const newStructured = current.structured
-            ? { ...current.structured, status: "applied" as const }
-            : undefined;
+          const newStructured =
+            current.structured?.type === "action"
+              ? { ...current.structured, status: "applied" as const }
+              : current.structured;
 
           setMessages((prev) =>
             prev.map((m) =>
@@ -508,7 +512,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
             ),
           );
 
-          if (newStructured) {
+          if (newStructured && supabase) {
             try {
               await supabase
                 .from("ai_chat_history")
@@ -533,8 +537,9 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
       };
 
       const isSkipped =
-        current.structured?.status === "skipped" ||
-        current.structured?.status === "applied";
+        current.structured?.type === "action" &&
+        (current.structured.status === "skipped" ||
+          current.structured.status === "applied");
 
       return (
         <View style={{ marginBottom: chatTheme.messageRowGap, flexShrink: 1 }}>
@@ -632,7 +637,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
       ? `${remainingChats}/${chatLimit} chats left today`
       : undefined;
 
-  const topChromeHeight = insets.top + 76;
+  const topChromeHeight = insets.top + (Platform.OS === "ios" ? 64 : 76);
   const composerDisabled = busy || !!limitMsg;
 
   const lastAssistantMsgWithChips = useMemo(() => {
@@ -646,12 +651,34 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   }, [messages]);
 
   return (
-    <View
-      style={{
-        flex: 1,
-        backgroundColor: chatTheme.surface,
-        paddingBottom: insets.bottom,
-      }}>
+    <>
+      {Platform.OS === "ios" ? (
+        <StandardHeader
+          title={contextType === "debt" ? "Debt Assistant" : "CediWise AI"}
+          leading={
+            <BackButton
+              onPress={() => {
+                abortRef.current?.abort();
+                onClose();
+              }}
+            />
+          }
+          nativeActions={[
+            {
+              id: "chat-history",
+              systemImage: "clock",
+              accessibilityLabel: "Chat history",
+              onPress: () => setHistoryOpen(true),
+            },
+          ]}
+        />
+      ) : null}
+      <View
+        style={{
+          flex: 1,
+          backgroundColor: chatTheme.surface,
+          paddingBottom: insets.bottom,
+        }}>
       <KeyboardAvoidingView
         style={{ flex: 1 }}
         behavior="padding"
@@ -660,6 +687,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           messages={messages}
           giftedUser={giftedUser as IMessage["user"]}
           topChromeHeight={topChromeHeight}
+          chipOptions={[]}
           welcomeTitle="CediWise AI"
           welcomeSubtitle={contextType === 'debt' ? "Your debt-free journey starts here. Ask about repayment strategies, progress, or how to clear your debts faster." : "Your personal finance advisor. Ask me anything about your budget, spending, or how to save more."}
           onSendPlain={(t) => {
@@ -704,6 +732,9 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
             <AIChatHistoryPopover
               userId={userId}
               currentSessionId={sessionId}
+              open={Platform.OS === "ios" ? historyOpen : undefined}
+              onOpenChange={Platform.OS === "ios" ? setHistoryOpen : undefined}
+              renderTrigger={Platform.OS !== "ios"}
               onNewChat={() => {
                 setSuppressWelcomeHistorySpinner(true);
                 resetSession();
@@ -718,6 +749,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           renderBubble={renderBubble}
         />
       </KeyboardAvoidingView>
-    </View>
+      </View>
+    </>
   );
 }

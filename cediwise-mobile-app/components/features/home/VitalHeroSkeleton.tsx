@@ -7,6 +7,7 @@ import Animated, {
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
+import { Card } from "@/components/Card";
 
 function SkeletonBlock({
   height,
@@ -43,7 +44,7 @@ export function VitalHeroSkeleton() {
 
   return (
     <Animated.View style={pulseStyle}>
-      <View className="rounded-2xl overflow-hidden border border-white/10 bg-white/5 p-5 gap-4">
+      <Card className="gap-4">
         <SkeletonBlock height={32} width="55%" radius={10} />
         <SkeletonBlock height={12} width="100%" radius={6} />
         <View className="gap-2">
@@ -55,7 +56,7 @@ export function VitalHeroSkeleton() {
           <SkeletonBlock height={40} width="100%" radius={10} />
           <SkeletonBlock height={40} width="85%" radius={10} />
         </View>
-      </View>
+      </Card>
     </Animated.View>
   );
 }

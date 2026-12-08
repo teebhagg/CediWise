@@ -1,18 +1,15 @@
 import { AddDebtModal } from "@/components/AddDebtModal";
 import {
   BudgetLoadingSkeleton,
-  InlineSyncPill,
 } from "@/components/BudgetLoading";
 import { Card } from "@/components/Card";
 import { DeficitResolutionModal } from "@/components/DeficitResolutionModal";
 import { RolloverAllocationModal } from "@/components/RolloverAllocationModal";
 import { AIChatFAB } from "@/components/features/ai/AIChatFAB";
 import { BudgetExpensesCard } from "@/components/features/budget/BudgetExpensesCard";
-import {
-  BudgetPullSyncHint,
-  useBudgetPeekContentStyle,
-} from "@/components/features/budget/BudgetPullSyncHint";
-import { BudgetSyncStatusBar } from "@/components/features/budget/BudgetSyncStatusBar";
+import { PullRefreshControl } from "@/components/common/PullRefresh";
+import { BudgetPullRefreshIndicator } from "@/components/features/budget/BudgetPullRefreshIndicator";
+import { BudgetPullSyncHint } from "@/components/features/budget/BudgetPullSyncHint";
 import { BudgetModals } from "@/components/features/budget/BudgetModals";
 import { BudgetOverviewCard } from "@/components/features/budget/BudgetOverviewCard";
 import { BudgetPendingSyncCard } from "@/components/features/budget/BudgetPendingSyncCard";
@@ -29,8 +26,10 @@ import { MoMoImportStatusCard } from "@/components/features/momo/MoMoImportStatu
 
 import { BudgetToolsCard } from "@/components/features/budget/BudgetToolsCard";
 import { CashFlowWidget } from "@/components/features/budget/CashFlowWidget";
+import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
 import { StartNewCycleCard } from "@/components/features/budget/StartNewCycleCard";
 import { useBudgetScreenState } from "@/components/features/budget/useBudgetScreenState";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED } from "@/constants/featureFlags";
 import { useTierContext } from "@/contexts/TierContext";
 import { useTourContext } from "@/contexts/TourContext";
@@ -47,28 +46,25 @@ import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
 import { Plus, Settings, WifiOff } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  RefreshControl,
-  Text,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { TourZone, useTour } from "react-native-lumen";
 import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
-  DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
   ExpandedHeader,
 } from "@/components/CediWiseHeader";
 import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { BUDGET_TOUR_READY_TIMEOUT_MS } from "@/constants/tourTokens";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
 import { computeNextCycleFromPrevious } from "@/utils/nextCycle";
 import {
   filterEffectiveRecurringExpenses,
@@ -107,6 +103,10 @@ export default function BudgetScreen() {
     ui,
     modals,
   } = useBudgetScreenState();
+  const budgetLoading = budget.isLoading;
+  const budgetSyncing = budget.isSyncing;
+  const budgetPendingCount = budget.pendingCount;
+  const syncBudgetNow = budget.syncNow;
   const { canAccessBudget, canAccessAIChat } = useTierContext();
   const { recurringExpenses } = useRecurringExpenses();
 
@@ -157,14 +157,10 @@ export default function BudgetScreen() {
   const chatRemaining = useAIChatShellStore((s) => s.remainingChats);
 
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
-  const peekOffset = useSharedValue(0);
-  const peekContentStyle = useBudgetPeekContentStyle(peekOffset);
+  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } =
+    useExpandedHeaderScroll();
   const [pullHintActive, setPullHintActive] = useState(false);
   const pullHintPlayedRef = useRef(false);
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
   const { showSuccess, showError } = useAppToast();
   const params = useLocalSearchParams<{ tour?: string; fromVitals?: string }>();
   const {
@@ -402,15 +398,15 @@ export default function BudgetScreen() {
   // Drain pending queue when returning to the budget tab (e.g. after offline edits).
   useFocusEffect(
     useCallback(() => {
-      if (!user?.id || budget.isLoading || budget.isSyncing) return;
-      if (budget.pendingCount === 0) return;
-      void budget.syncNow();
+      if (!user?.id || budgetLoading || budgetSyncing) return;
+      if (budgetPendingCount === 0) return;
+      void syncBudgetNow();
     }, [
       user?.id,
-      budget.isLoading,
-      budget.isSyncing,
-      budget.pendingCount,
-      budget.syncNow,
+      budgetLoading,
+      budgetSyncing,
+      budgetPendingCount,
+      syncBudgetNow,
     ]),
   );
 
@@ -459,18 +455,13 @@ export default function BudgetScreen() {
               <Text className="text-red-300 font-medium text-[10px]">Offline</Text>
             </View>
           ),
-          <InlineSyncPill
-            key="sync-pill"
-            visible={budget.isSyncing || refreshing || budget.retryIn !== null}
-            label={derived.syncPillLabel}
-          />,
-          (budget.pendingCount > 0 || budget.isSyncing) && (
+          budget.pendingCount > 0 && !isSyncingVisible && (
             <Pressable
               key="queue"
               onPress={() => router.push("/queue")}
               className="px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/30">
               <Text className="text-red-300 font-medium text-[10px]">
-                {budget.isSyncing ? "Syncing…" : `Sync: ${budget.pendingCount}`}
+                {`Sync: ${budget.pendingCount}`}
               </Text>
             </Pressable>
           ),
@@ -490,49 +481,39 @@ export default function BudgetScreen() {
         ].filter(Boolean)}
       />
 
-      <BudgetSyncStatusBar
-        visible={isSyncingVisible}
-        label={derived.syncPillLabel}
-        top={DEFAULT_EXPANDED_HEIGHT + insets.top + 6}
-      />
-
-      <BudgetPullSyncHint
-        active={
-          pullHintActive &&
-          !isSyncingVisible &&
-          !refreshing &&
-          !onboardingTourBlockingPullHint
-        }
-        peekOffset={peekOffset}
-        topInset={DEFAULT_EXPANDED_HEIGHT + insets.top}
-        onFinished={() => {
-          setPullHintActive(false);
-          if (budget.pendingCount === 0) {
-            pullHintPlayedRef.current = true;
-          }
-        }}
-      />
-
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{ flex: 1, paddingTop: pullHintActive ? 20 : 0 }}
+        style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}>
         <Animated.ScrollView
           ref={scrollViewRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
-          snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+          snapToOffsets={
+            usesIOS26NativeHeader()
+              ? undefined
+              : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]
+          }
           snapToEnd={false}
           decelerationRate="fast"
+          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           className="flex-1"
           contentContainerStyle={{
-            paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 20,
+            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+              expandedHeight,
+              contentGap: 12,
+            }),
             paddingBottom: insets.bottom + 100,
             paddingHorizontal: 20,
           }}
+          contentInsetAdjustmentBehavior={
+            getNativeHeaderScrollInsetAdjustmentBehavior()
+          }
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl
+            <PullRefreshControl
+              pullY={pullY}
+              scrollY={scrollY}
               refreshing={refreshing}
               onRefresh={() => {
                 pullHintPlayedRef.current = true;
@@ -548,12 +529,40 @@ export default function BudgetScreen() {
                     showError("Error", "Failed to sync budget");
                   });
               }}
-              tintColor={PULL_REFRESH_EMERALD}
+              tintColor={
+                Platform.OS === "ios" ? "transparent" : PULL_REFRESH_EMERALD
+              }
               colors={[PULL_REFRESH_EMERALD]}
               progressViewOffset={Platform.OS === "android" ? 60 : undefined}
             />
           }>
-          <Animated.View className="gap-4" style={peekContentStyle}>
+          <BudgetPullRefreshIndicator
+            pullY={pullY}
+            loading={!!user && budgetLoading}
+            loadingLabel={
+              budgetLoading ? "Loading budget…" : derived.syncPillLabel
+            }
+            refreshing={
+              refreshing || budgetSyncing || budget.retryIn !== null
+            }
+            refreshingLabel={derived.syncPillLabel}
+          />
+          <BudgetPullSyncHint
+            active={
+              pullHintActive &&
+              !isSyncingVisible &&
+              !refreshing &&
+              !onboardingTourBlockingPullHint
+            }
+            pullY={pullY}
+            onFinished={() => {
+              setPullHintActive(false);
+              if (budget.pendingCount === 0) {
+                pullHintPlayedRef.current = true;
+              }
+            }}
+          />
+          <View className="gap-4">
             {/* Onboarding: Personalize first (new users who haven't done vitals) */}
             {!!user &&
               !personalization.isLoading &&
@@ -601,6 +610,14 @@ export default function BudgetScreen() {
                     : []
                 }
                 cycleStartDate={derived.activeCycle?.startDate ?? null}
+                historyComplete={hasCompleteBudgetCycleHistory(
+                  budget.historyCoverage,
+                  derived.activeCycleId,
+                  derived.activeCycle?.startDate,
+                  budget.pendingCount,
+                  budget.state?.transactions ?? [],
+                  budget.state?.historyConfirmedIds ?? [],
+                )}
                 onUpgradePress={() => router.push("/upgrade")}
               />
             )}
@@ -838,7 +855,7 @@ export default function BudgetScreen() {
 
               </>
             )}
-          </Animated.View>
+          </View>
         </Animated.ScrollView>
 
         {user && canAccessAIChat ? (

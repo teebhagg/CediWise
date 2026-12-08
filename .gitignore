@@ -30,3 +30,31 @@ backups/
 
 # Supabase CLI ephemeral files
 supabase/.temp/
+# A1 approved design, plan, and budget evidence copied into this isolated worktree
+!/docs/
+!docs/architecture/
+!docs/audits/
+!docs/features/
+!docs/features/budget-tracking/
+!docs/superpowers/
+!docs/superpowers/specs/
+!docs/superpowers/plans/
+!docs/architecture/**/*.md
+!docs/audits/**/*.md
+!docs/features/**/*.md
+!docs/superpowers/specs/**/*.md
+!docs/superpowers/plans/**/*.md
+
+# Local-only files (dev branch baseline, 2026-12-08)
+.DS_Store
+/node_modules/
+/.playwright-cli/
+/package.json
+/package-lock.json
+/.opencode/
+/opencode.json
+/cediwise-logo-morph.mp4
+motion-videos/*/renders/
+
+# Generated test coverage
+**/coverage/

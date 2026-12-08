@@ -1,9 +1,11 @@
+import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
 /**
  * SME Ledger Dashboard
  * Shows revenue, expenses, profit, VAT summary, and threshold status.
  */
 
 import { useSmeLedger } from "@/hooks/useSmeLedger";
+import { ButtonText } from "@/components/ButtonText";
 import { useAuth } from "@/hooks/useAuth";
 import { useRouter } from "expo-router";
 import {
@@ -16,16 +18,14 @@ import {
   TrendingUp,
   ChevronRight,
   WifiOff,
+  AlertCircle,
+  CheckCircle2,
+  RefreshCw,
 } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import {
   DEFAULT_EXPANDED_HEIGHT,
@@ -33,23 +33,31 @@ import {
   ExpandedHeader,
   StandardHeader,
 } from "@/components/CediWiseHeader";
-import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import { waitWhile } from "@/utils/waitWhile";
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { log } from "@/utils/logger";
-import { Card } from "heroui-native";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { Card } from "@/components/Card";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { VAT_EFFECTIVE_DATE_LABEL } from "@/utils/vatEngine";
 
 export default function SMEDashboardScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sme = useSmeLedger();
   const { isConnected } = useConnectivity();
+  const { width: viewportWidth, fontScale } = useWindowDimensions();
+  const stackSummaryCards = viewportWidth < 380 || fontScale >= 1.3;
 
   const [refreshing, setRefreshing] = useState(false);
   const initialHydrationAttempted = useRef(false);
@@ -64,16 +72,14 @@ export default function SMEDashboardScreen() {
     }
   }, [sme, isConnected]);
 
-  const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     const start = Date.now();
     try {
       await sme.syncNow();
+      // hydrateSMEFromRemote preserves cached rows whenever queued work remains.
       await sme.hydrate({ force: true });
     } finally {
       await waitWhile(() => useSMELedgerStore.getState().isLoading, {
@@ -90,6 +96,12 @@ export default function SMEDashboardScreen() {
 
   const formatGHS = (amount: number) =>
     `GH₵${amount.toLocaleString("en-GH", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const businessHeaderSubtitle = [
+    sme.profile?.businessName?.trim(),
+    sme.profile?.businessCategory?.trim(),
+  ]
+    .filter(Boolean)
+    .join(" · ") || "Business Finance & VAT Tracker";
 
   const connectivityIndicator = isConnected === false && (
     <View
@@ -105,6 +117,9 @@ export default function SMEDashboardScreen() {
     <Pressable
       key="tx-list"
       onPress={() => router.push("/(sme)/transactions")}
+      accessibilityRole="button"
+      accessibilityLabel={`View ${sme.transactions.length} business transactions`}
+      accessibilityHint="Opens the business transaction list."
       hitSlop={8}
       className="w-10 h-10 items-center justify-center rounded-full bg-white/5"
     >
@@ -115,13 +130,15 @@ export default function SMEDashboardScreen() {
   // ─── Setup Screen (no business profile yet) ─────
   if (!sme.isLoading && !sme.profile) {
     return (
-      <View style={styles.container}>
+      <View
+        collapsable={usesIOS26NativeHeader() ? false : undefined}
+        style={styles.container}>
         <StandardHeader
           title="Business Setup"
-          centered
           actions={[connectivityIndicator]}
         />
         <Animated.ScrollView
+          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={{
@@ -131,14 +148,14 @@ export default function SMEDashboardScreen() {
           }}
           showsVerticalScrollIndicator={false}
           refreshControl={
-            <RefreshControl
+            <PullRefreshControl
+              pullY={pullY} scrollY={scrollY}
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={PULL_REFRESH_EMERALD}
-              colors={[PULL_REFRESH_EMERALD]}
             />
-          }
+          } {...headerScrollIndicator}
         >
+          <PullRefreshRow pullY={pullY} refreshing={refreshing} />
           <View style={styles.setupContainer}>
             <Briefcase color="#10B981" size={48} />
             <Text style={styles.setupTitle}>Set Up Your Business</Text>
@@ -161,16 +178,35 @@ export default function SMEDashboardScreen() {
   // ─── Loading ────────────────────────────────────
   if (sme.isLoading) {
     return (
-      <View style={styles.container}>
+      <View
+        collapsable={usesIOS26NativeHeader() ? false : undefined}
+        style={styles.container}>
         <ExpandedHeader
           scrollY={scrollY}
-          title="SME Ledger"
+          title="Business"
+          collapsedTitle="Business"
           subtitle="Loading your data..."
+          expandedCentered={false}
           actions={[connectivityIndicator]}
         />
-        <View style={[styles.centered, { flex: 1 }]}>
-          <Text style={styles.loadingText}>Loading business data...</Text>
-        </View>
+        <Animated.ScrollView
+          onScroll={scrollHandler}
+          scrollEventThrottle={16}
+          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+              expandedHeight,
+              contentGap: 12,
+            }),
+            paddingBottom: insets.bottom + 40,
+          }}
+          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+          showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
+          <View style={[styles.centered, { flex: 1 }]}>
+            <Text style={styles.loadingText}>Loading business data...</Text>
+          </View>
+        </Animated.ScrollView>
       </View>
     );
   }
@@ -181,72 +217,154 @@ export default function SMEDashboardScreen() {
       ? "#EF4444"
       : sme.threshold.status === "approaching_80"
         ? "#F59E0B"
-        : sme.threshold.status === "services_no_threshold"
-          ? "#3B82F6"
-          : "#10B981";
+        : "#10B981";
 
   return (
-    <SafeAreaView style={styles.container}>
+    <View
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
+      style={styles.container}>
       <ExpandedHeader
         scrollY={scrollY}
-        title={sme.profile?.businessName ?? "SME Ledger"}
-        subtitle={sme.profile?.businessCategory ?? "Business Finance & VAT Tracker"}
-        refreshing={refreshing}
-        refreshTintColor={PULL_REFRESH_EMERALD}
+        title="Business"
+        collapsedTitle="Business"
+        subtitle={businessHeaderSubtitle}
+        expandedCentered={false}
         actions={[connectivityIndicator, listAction]}
       />
 
       <Animated.ScrollView
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
+        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         contentContainerStyle={{
-          paddingTop: DEFAULT_EXPANDED_HEIGHT + 16,
-          paddingBottom: insets.bottom + 40,
+          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+            expandedHeight,
+            contentGap: 12,
+          }),
+          // The tab bar is overlaid on tab routes; leave room for its row,
+          // the safe-area wrapper and a small visual gap at the scroll endpoint.
+          paddingBottom: Math.max(insets.bottom, 10) + 68 + 16,
           paddingHorizontal: 20,
         }}
+        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
         refreshControl={
-          <RefreshControl
+          <PullRefreshControl
+            pullY={pullY} scrollY={scrollY}
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={PULL_REFRESH_EMERALD}
-            colors={[PULL_REFRESH_EMERALD]}
           />
         }
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}
       >
+        <PullRefreshRow pullY={pullY} refreshing={refreshing} />
         <View className="gap-4">
+          <Pressable
+      onPress={() => {
+        if (sme.syncConflictTransactionId) {
+          router.push({ pathname: "/(sme)/transaction/[id]", params: { id: sme.syncConflictTransactionId } });
+        } else {
+          void sme.syncNow();
+        }
+      }}
+            accessibilityRole="button"
+      accessibilityLiveRegion="polite"
+      accessibilityHint={sme.syncConflictTransactionId ? "Opens the transaction correction conflict for resolution." : "Retry syncing saved ledger changes."}
+            accessibilityLabel={
+              !sme.syncStatusReady
+                ? "Checking ledger sync status."
+                : sme.syncError
+                ? sme.syncConflictTransactionId
+                  ? "A transaction correction needs review. Open it to resolve the conflict."
+                  : `Sync error: ${sme.syncError}. Tap to retry.`
+                : sme.pendingCount > 0
+                  ? `${sme.pendingCount} ${sme.pendingCount === 1 ? "change" : "changes"} waiting to sync. ${isConnected === false ? "Saved on this device while offline." : "Tap to sync now."}`
+                  : "All ledger changes synced."
+            }
+          >
+            <Card padding="sm">
+              <View className="flex-row items-start gap-3">
+                <View
+                  className={`w-9 h-9 rounded-xl items-center justify-center ${!sme.syncStatusReady ? "bg-slate-500/15" : sme.syncError ? "bg-rose-500/15" : sme.pendingCount > 0 ? "bg-amber-500/15" : "bg-emerald-500/15"}`}
+                >
+                  {!sme.syncStatusReady ? (
+                    <RefreshCw color="#94A3B8" size={18} />
+                  ) : sme.syncError ? (
+                    <AlertCircle color="#FB7185" size={18} />
+                  ) : sme.pendingCount > 0 ? (
+                    <RefreshCw color="#FBBF24" size={18} />
+                  ) : (
+                    <CheckCircle2 color="#34D399" size={18} />
+                  )}
+                </View>
+                <View className="flex-1">
+                  <Text className="text-white text-sm font-semibold">
+                    {!sme.syncStatusReady
+                      ? "Checking sync status"
+                      : sme.syncError
+                      ? "Sync needs attention"
+                      : sme.pendingCount > 0
+                        ? "Changes waiting to sync"
+                        : "All changes synced"}
+                  </Text>
+                  <Text className="text-slate-400 text-xs leading-5 mt-1">
+                    {!sme.syncStatusReady
+                      ? "Checking whether changes are waiting to sync."
+                      : sme.syncError
+                    ? sme.syncConflictTransactionId
+                      ? "Open the affected transaction to resolve its correction conflict."
+                      : "Tap to retry syncing these changes."
+                      : sme.pendingCount > 0 && isConnected === false
+                        ? `${sme.pendingCount} ${sme.pendingCount === 1 ? "change is" : "changes are"} saved on this device. Tap here to retry when connected.`
+                        : sme.pendingCount > 0
+                          ? `${sme.pendingCount} ${sme.pendingCount === 1 ? "change is" : "changes are"} waiting to sync.`
+                          : "No ledger changes are waiting to sync."}
+                  </Text>
+                </View>
+                <ChevronRight color="#64748B" size={16} />
+              </View>
+            </Card>
+          </Pressable>
+
           {/* Summary Cards */}
-          <View className="flex-row gap-3">
-            <Card style={{ flex: 1, padding: 16, borderRadius: 35 }}>
+          <View className={stackSummaryCards ? "gap-3" : "flex-row gap-3"}>
+            <Card padding="sm" style={stackSummaryCards ? undefined : { flex: 1 }}>
               <View className="flex-row items-center gap-2 mb-1">
                 <View className="w-8 h-8 rounded-xl bg-emerald-500/10 items-center justify-center">
                   <ArrowUpRight color="#10B981" size={16} />
                 </View>
                 <Text className="text-slate-400 text-xs font-semibold tracking-wider">REVENUE</Text>
               </View>
-              <Text className="text-emerald-400 text-xl font-bold">
+              <Text
+                className="text-emerald-400 text-xl font-bold"
+                numberOfLines={stackSummaryCards ? undefined : 2}
+                accessibilityLabel={`Total revenue ${formatGHS(sme.totals.totalRevenue)}`}
+              >
                 {formatGHS(sme.totals.totalRevenue)}
               </Text>
             </Card>
 
-            <Card style={{ flex: 1, padding: 16, borderRadius: 35 }}>
+            <Card padding="sm" style={stackSummaryCards ? undefined : { flex: 1 }}>
               <View className="flex-row items-center gap-2 mb-1">
                 <View className="w-8 h-8 rounded-xl bg-rose-500/10 items-center justify-center">
                   <ArrowDownRight color="#EF4444" size={16} />
                 </View>
                 <Text className="text-slate-400 text-xs font-semibold tracking-wider">EXPENSES</Text>
               </View>
-              <Text className="text-rose-400 text-xl font-bold">
+              <Text
+                className="text-rose-400 text-xl font-bold"
+                numberOfLines={stackSummaryCards ? undefined : 2}
+                accessibilityLabel={`Total expenses ${formatGHS(sme.totals.totalExpenses)}`}
+              >
                 {formatGHS(sme.totals.totalExpenses)}
               </Text>
             </Card>
           </View>
 
           {/* Profit */}
-          <Card style={{ padding: 20, borderRadius: 35 }}>
+          <Card>
             <View className="absolute top-0 right-0 p-4 opacity-5">
               <TrendingUp color="#10B981" size={80} />
             </View>
@@ -275,7 +393,7 @@ export default function SMEDashboardScreen() {
           </View>
 
           {/* VAT Summary */}
-          <Card style={{ padding: 20, borderRadius: 35 }}>
+          <Card>
              <View className="flex-row justify-between mb-4">
                <View>
                  <Text className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">COLLECTED</Text>
@@ -292,7 +410,9 @@ export default function SMEDashboardScreen() {
                  <View className="h-8 w-px bg-white/10" />
                </View>
                <View className="items-end">
-                  <Text className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mb-1">NET PAYABLE</Text>
+                  <Text className="text-slate-500 text-[10px] font-bold uppercase tracking-widest mb-1">
+                    {sme.totals.vatPayable < 0 ? "NET CREDIT" : "NET PAYABLE"}
+                  </Text>
                   <Text className={`text-sm font-bold ${sme.totals.vatPayable > 0 ? "text-rose-400" : "text-emerald-400"}`}>
                     {formatGHS(Math.abs(sme.totals.vatPayable))}
                   </Text>
@@ -301,21 +421,21 @@ export default function SMEDashboardScreen() {
              
              <View className="pt-3 border-t border-white/5">
                 <Text className="text-slate-500 text-[11px] leading-4 italic">
-                  * Based on Act 1151 (20% Unified Rate: 15% VAT + 2.5% NHIL + 2.5% GETFund)
+                  Estimate reference: Act 1151, effective {VAT_EFFECTIVE_DATE_LABEL}. The 20% rate combines VAT, NHIL and GETFund. This summary uses VAT amounts saved with transactions; exemptions, refunds/credit notes and mixed-supply classification are not modeled. Not a tax filing.
                 </Text>
              </View>
           </Card>
 
           {/* Threshold Monitoring */}
           <Pressable onPress={() => router.push("/(sme)/threshold")}>
-            <Card style={{ padding: 16, borderRadius: 35 }}>
+            <Card padding="sm">
               <View className="flex-row items-center gap-3 mb-3">
                 <View className="w-10 h-10 rounded-2xl items-center justify-center" style={{ backgroundColor: `${thresholdColor}15` }}>
                   <ShieldAlert color={thresholdColor} size={20} />
                 </View>
                 <View className="flex-1">
                   <View className="flex-row items-center justify-between">
-                    <Text className="text-white font-bold">VAT Registration Status</Text>
+                    <ButtonText className="text-white">VAT Registration Status</ButtonText>
                     <ChevronRight color="#4B5563" size={16} />
                   </View>
                   <Text className="text-slate-400 text-xs mt-0.5" numberOfLines={1}>
@@ -351,7 +471,7 @@ export default function SMEDashboardScreen() {
           </View>
 
           {/* Monthly Summary */}
-          <Card style={{ padding: 20, borderRadius: 35 }}>
+          <Card>
             <View className="flex-row justify-between">
               {[
                 { label: 'REVENUE', val: sme.monthlyTotals.totalRevenue, color: 'text-white' },
@@ -370,28 +490,72 @@ export default function SMEDashboardScreen() {
 
           {/* Navigation/Action Grid */}
           <View className="flex-row gap-3 mt-2">
-             <Pressable className="flex-1 bg-emerald-500/10 border border-emerald-500/20 rounded-lg p-5 items-center justify-center gap-2"
-                onPress={() => router.push({ pathname: "/(sme)/add-transaction", params: { type: "income" } })}>
-                <View className="w-10 h-10 rounded-2xl bg-emerald-500/20 items-center justify-center">
-                  <Plus color="#10B981" size={24} />
-                </View>
-                <Text className="text-emerald-400 font-bold">New Sale</Text>
-             </Pressable>
-             
-             <Pressable className="flex-1 bg-rose-500/10 border border-rose-500/20 rounded-lg p-5 items-center justify-center gap-2"
-                onPress={() => router.push({ pathname: "/(sme)/batch-transaction", params: { type: "expense" } })}>
-                <View className="w-10 h-10 rounded-2xl bg-rose-500/20 items-center justify-center">
-                  <Plus color="#EF4444" size={24} />
-                </View>
-                <Text className="text-rose-400 font-bold">Expense</Text>
-             </Pressable>
+            <SMEQuickAction
+              type="income"
+              onPress={() => router.push({ pathname: "/(sme)/add-transaction", params: { type: "income" } })}
+            />
+            <SMEQuickAction
+              type="expense"
+              onPress={() => router.push({ pathname: "/(sme)/batch-transaction", params: { type: "expense" } })}
+            />
           </View>
 
 
         </View>
 
       </Animated.ScrollView>
-    </SafeAreaView>
+    </View>
+  );
+}
+
+function SMEQuickAction({
+  type,
+  onPress,
+}: {
+  type: "income" | "expense";
+  onPress: () => void;
+}) {
+  const isIncome = type === "income";
+  const title = isIncome ? "New Sale" : "Expense";
+  const color = isIncome ? "#10B981" : "#F43F5E";
+  const surface = isIncome ? "rgba(16,185,129,0.10)" : "rgba(244,63,94,0.10)";
+  const border = isIncome ? "rgba(16,185,129,0.24)" : "rgba(244,63,94,0.24)";
+
+  return (
+    <Pressable
+      style={({ pressed }) => ({
+        flex: 1,
+        minWidth: 0,
+        minHeight: 82,
+        padding: 12,
+        borderRadius: 18,
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 6,
+        backgroundColor: surface,
+        borderColor: border,
+        borderWidth: 1,
+        opacity: pressed ? 0.76 : 1,
+      })}
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      accessibilityHint={isIncome ? "Record a new sale" : "Record a business expense"}
+    >
+      <View
+        style={{
+          width: 34,
+          height: 34,
+          borderRadius: 17,
+          alignItems: "center",
+          justifyContent: "center",
+          backgroundColor: isIncome ? "rgba(16,185,129,0.16)" : "rgba(244,63,94,0.16)",
+        }}
+      >
+        <Plus color={color} size={20} />
+      </View>
+      <ButtonText style={{ color, fontSize: 14 }}>{title}</ButtonText>
+    </Pressable>
   );
 }
 

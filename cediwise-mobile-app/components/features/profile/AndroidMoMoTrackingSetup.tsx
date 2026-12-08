@@ -2,10 +2,11 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { ClipboardPaste, Settings2, Smartphone } from "lucide-react-native";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { InteractionManager, Linking, Switch, Text, View } from "react-native";
+import { Linking, Switch, Text, View } from "react-native";
 
 import { useAppToast } from "@/hooks/useAppToast";
 import { useSmsImport } from "@/hooks/useSmsImport";
+import { ANDROID_AUTOMATIC_CAPTURE_ENABLED } from "@/constants/smsImport";
 import { isMoMoSmsLiveImportEnabled } from "@/utils/featureFlags";
 import { ListGroup, Separator } from "heroui-native";
 
@@ -41,7 +42,7 @@ function IconPrefix({
 
 function waitForModalDismiss(): Promise<void> {
   return new Promise((resolve) => {
-    InteractionManager.runAfterInteractions(() => {
+    requestIdleCallback(() => {
       setTimeout(resolve, 450);
     });
   });
@@ -95,6 +96,7 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
   const [togglePending, setTogglePending] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [liveFlagEnabled, setLiveFlagEnabled] = useState(false);
+  const automaticCaptureAvailable = liveFlagEnabled && ANDROID_AUTOMATIC_CAPTURE_ENABLED;
   const [enabling, setEnabling] = useState(false);
   const [requestingPermission, setRequestingPermission] = useState(false);
   const [reviewItems, setReviewItems] = useState<SmsExpenseCaptureItem[]>([]);
@@ -127,9 +129,7 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
       if (result.status === "granted") {
         showSuccess(
           "MoMo tracking is on",
-          result.receiveSms !== "granted"
-            ? "Open MoMo tracking to check recent payments. Automatic updates need the SMS receive permission too."
-            : "Open MoMo tracking to check recent payments or turn on automatic updates.",
+          "Open MoMo tracking to review recent payments before adding them to your budget.",
         );
       } else if (result.status === "blocked") {
         showInfo(
@@ -344,7 +344,7 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
 
   const handleReceivePermissionConfirm = useCallback(async () => {
     setShowReceiveDisclosure(false);
-    if (!liveFlagEnabled) {
+    if (!automaticCaptureAvailable) {
       showInfo("Automatic capture unavailable", "Automatic capture is not enabled in this release.");
       return;
     }
@@ -368,7 +368,7 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
     } finally {
       setRequestingPermission(false);
     }
-  }, [liveFlagEnabled, showError, showInfo, sms]);
+  }, [automaticCaptureAvailable, showError, showInfo, sms]);
 
   const handleDisable = useCallback(async () => {
     await sms.disableTracking();
@@ -393,34 +393,37 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
       </Text>
 
       <ListGroup variant="tertiary" className={SECTION_INNER_CLASS}>
-        <ListGroup.Item disabled>
-          <ListGroup.ItemPrefix>
-            <IconPrefix icon={Smartphone} color="#10B981" />
-          </ListGroup.ItemPrefix>
-          <ListGroup.ItemContent>
-            <ListGroup.ItemTitle>MoMo SMS tracking</ListGroup.ItemTitle>
-            <ListGroup.ItemDescription>
-              Add MTN, Telecel, and AT Money payments from this phone
-            </ListGroup.ItemDescription>
-          </ListGroup.ItemContent>
-          <ListGroup.ItemSuffix>
-            {enabling ? (
-              <Text className="text-sm text-slate-400">Turning on…</Text>
-            ) : (
-              <Switch
-                value={switchOn}
-                onValueChange={(value) => {
-                  void handleMoMoToggle(value);
-                }}
-                trackColor={{ false: "#334155", true: "#22C55E" }}
-                thumbColor="#fff"
-                accessibilityLabel="MoMo SMS tracking"
-              />
-            )}
-          </ListGroup.ItemSuffix>
-        </ListGroup.Item>
-
-        <Separator className="mx-4" />
+        {liveFlagEnabled ? (
+          <>
+            <ListGroup.Item disabled>
+              <ListGroup.ItemPrefix>
+                <IconPrefix icon={Smartphone} color="#10B981" />
+              </ListGroup.ItemPrefix>
+              <ListGroup.ItemContent>
+                <ListGroup.ItemTitle>MoMo SMS tracking</ListGroup.ItemTitle>
+                <ListGroup.ItemDescription>
+                  Scan recent payment texts and review them before adding
+                </ListGroup.ItemDescription>
+              </ListGroup.ItemContent>
+              <ListGroup.ItemSuffix>
+                {enabling ? (
+                  <Text className="text-sm text-slate-400">Turning on…</Text>
+                ) : (
+                  <Switch
+                    value={switchOn}
+                    onValueChange={(value) => {
+                      void handleMoMoToggle(value);
+                    }}
+                    trackColor={{ false: "#334155", true: "#22C55E" }}
+                    thumbColor="#fff"
+                    accessibilityLabel="MoMo SMS tracking"
+                  />
+                )}
+              </ListGroup.ItemSuffix>
+            </ListGroup.Item>
+            <Separator className="mx-4" />
+          </>
+        ) : null}
         <MoMoListRow
           icon={ClipboardPaste}
           iconColor="#60A5FA"
@@ -433,7 +436,7 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
           onPress={openPasteScreen}
         />
 
-        {sms.optedIn ? (
+        {liveFlagEnabled && sms.optedIn ? (
           <>
             <Separator className="mx-4" />
             <MoMoListRow
@@ -483,7 +486,7 @@ export function AndroidMoMoTrackingSetup({ userId }: AndroidMoMoTrackingSetupPro
         lastSyncSummary={sms.lastSyncSummary}
         syncing={sms.syncing}
         liveListenerEnabled={sms.liveListenerEnabled}
-        liveImportAvailable={liveFlagEnabled}
+        liveImportAvailable={automaticCaptureAvailable}
         androidListenerAvailable={sms.capabilities.androidListener}
         onOpenChange={setShowSettings}
         onSync={() => {

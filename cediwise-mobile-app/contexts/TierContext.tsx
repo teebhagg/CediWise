@@ -9,14 +9,32 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useRef,
   useState,
 } from "react";
+import { AppState } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAuth } from "./AuthContext";
 import type { UserTier, TierInfo } from "@/utils/tierGate";
-import { getTierInfo, getTrialDays } from "@/utils/tierGate";
+import {
+  getTierInfo,
+  isTierLoadingForCurrentUser,
+} from "@/utils/tierGate";
 import { supabase } from "@/utils/supabase";
+import {
+  isPaystackCheckoutRecoveryDue,
+  parsePendingPaystackCheckout,
+  paystackCheckoutRecoveryKey,
+  paystackCheckoutRecoveryPrefix,
+  startPaystackCheckoutRecoveryAttempt,
+} from "@/utils/paystackCheckoutRecovery";
 import { log } from "@/utils/logger";
 import { reportError } from "@/utils/telemetry";
+import {
+  getUsableOfflineTier,
+  parseCachedSubscriptionTier,
+  SUBSCRIPTION_TIER_CACHE_VERSION,
+} from "@/utils/subscriptionTierCache";
 
 type TierContextValue = {
   tier: UserTier;
@@ -24,6 +42,7 @@ type TierContextValue = {
   isOnTrial: boolean;
   trialEndsAt: string | null;
   canAccessBudget: boolean;
+  canExportExpenses: boolean;
   canAccessAIChat: boolean;
   canAccessSME: boolean;
   pendingTier: UserTier | null;
@@ -35,13 +54,14 @@ type TierContextValue = {
   billingCycle: "monthly" | "quarterly" | null;
   pendingBillingCycle: "monthly" | "quarterly" | null;
   isLoading: boolean;
+  isUsingCachedTier: boolean;
+  subscriptionRefreshUnavailable: boolean;
   refreshTier: () => Promise<void>;
+  /** Reloads the tier and returns the freshly committed value (null if none). */
+  refreshTierForDecision: () => Promise<{ canExportExpenses: boolean } | null>;
 };
 
 const TierContext = createContext<TierContextValue | null>(null);
-
-const FIRST_100_TRIAL_DAYS = 60;
-const DEFAULT_TRIAL_DAYS = 30;
 
 function withBilling(
   info: TierInfo,
@@ -51,14 +71,20 @@ function withBilling(
   return { ...info, billingCycle, pendingBillingCycle };
 }
 
+function tierCacheKey(userId: string): string {
+  return `cediwise:subscription-tier:v${SUBSCRIPTION_TIER_CACHE_VERSION}:${userId}`;
+}
+
 export function TierProvider({ children }: { children: React.ReactNode }) {
-  const { user } = useAuth();
+  const { user, isLoading: authLoading } = useAuth();
+  const tierInfoRef = useRef<TierInfo | null>(null);
   const [tierInfo, setTierInfo] = useState<TierInfo>({
     tier: "free",
     effectiveTier: "free",
     isOnTrial: false,
     trialEndsAt: null,
     canAccessBudget: false,
+    canExportExpenses: false,
     canAccessAIChat: false,
     canAccessSME: false,
     pendingTier: null,
@@ -70,16 +96,158 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
     billingCycle: "monthly",
     pendingBillingCycle: null,
   });
-  const [isLoading, setIsLoading] = useState(true);
+  const [requestLoading, setRequestLoading] = useState(true);
+  const [isUsingCachedTier, setIsUsingCachedTier] = useState(false);
+  const [subscriptionRefreshUnavailable, setSubscriptionRefreshUnavailable] = useState(false);
+  const [resolvedForUserId, setResolvedForUserId] = useState<
+    string | null | undefined
+  >(undefined);
+  const requestGenerationRef = useRef(0);
+  const resolvedUserRef = useRef<string | null>(null);
+  const previousUserIdRef = useRef<string | null>(null);
+  const isLoading = isTierLoadingForCurrentUser({
+    authLoading,
+    requestLoading,
+    currentUserId: user?.id ?? null,
+    resolvedUserId: resolvedForUserId,
+  });
+  const recoveryInFlightRef = useRef(new Set<string>());
+
+  const recoverPendingPaystackCheckouts = useCallback(async (currentUserId: string) => {
+    if (!supabase) return false;
+    let recovered = false;
+    const prefix = paystackCheckoutRecoveryPrefix(currentUserId);
+    let keys: string[];
+    try {
+      keys = (await AsyncStorage.getAllKeys()).filter((key) => key.startsWith(prefix));
+    } catch (error) {
+      log.warn("Could not list pending Paystack checkouts", error);
+      return false;
+    }
+
+    for (const key of keys) {
+      if (recoveryInFlightRef.current.has(key)) continue;
+      let pendingValue: string | null;
+      try {
+        pendingValue = await AsyncStorage.getItem(key);
+      } catch {
+        log.warn("Could not read a pending Paystack checkout");
+        continue;
+      }
+      const pendingCheckout = parsePendingPaystackCheckout(pendingValue);
+      if (!pendingCheckout) continue;
+      if (paystackCheckoutRecoveryKey(currentUserId, pendingCheckout.reference) !== key) continue;
+      if (!isPaystackCheckoutRecoveryDue(pendingCheckout)) continue;
+
+      recoveryInFlightRef.current.add(key);
+      try {
+        await AsyncStorage.setItem(key, JSON.stringify(startPaystackCheckoutRecoveryAttempt(pendingCheckout)));
+        const { data: result, error } = await supabase.functions.invoke("paystack-momo-status", {
+          body: { reference: pendingCheckout.reference },
+        });
+        if (error) {
+          log.warn("Could not recover a pending Paystack checkout");
+        } else if (
+          result?.reference === pendingCheckout.reference &&
+          (result?.outcome === "success" || result?.outcome === "failed")
+        ) {
+          await AsyncStorage.removeItem(key);
+          if (result.outcome === "success") recovered = true;
+        }
+      } catch {
+        log.warn("Could not recover a pending Paystack checkout");
+      } finally {
+        recoveryInFlightRef.current.delete(key);
+      }
+    }
+    return recovered;
+  }, []);
+
+  useEffect(() => {
+    const previousUserId = previousUserIdRef.current;
+    const currentUserId = user?.id ?? null;
+    if (previousUserId && previousUserId !== currentUserId) {
+      void AsyncStorage.removeItem(tierCacheKey(previousUserId)).catch((error) =>
+        log.warn("Could not clear previous account subscription cache", error),
+      );
+    }
+    previousUserIdRef.current = currentUserId;
+  }, [user?.id]);
 
   const loadTier = useCallback(async () => {
-    if (!user?.id || !supabase) {
-      setTierInfo({
+    const requestGeneration = ++requestGenerationRef.current;
+    const currentUserId = user?.id ?? null;
+    const isCurrentRequest = () =>
+      requestGeneration === requestGenerationRef.current;
+    const commitTierInfo = (nextTierInfo: TierInfo) => {
+      if (!isCurrentRequest()) return;
+      tierInfoRef.current = nextTierInfo;
+      setTierInfo(nextTierInfo);
+      resolvedUserRef.current = currentUserId;
+      setResolvedForUserId(currentUserId);
+    };
+    const loadOfflineTierOrFree = async () => {
+      if (!currentUserId || !isCurrentRequest()) return;
+      setSubscriptionRefreshUnavailable(true);
+      try {
+        const raw = await AsyncStorage.getItem(tierCacheKey(currentUserId));
+        const parsed: unknown = raw ? JSON.parse(raw) : null;
+        const cached = parseCachedSubscriptionTier(parsed);
+        const cachedTier = cached
+          ? getUsableOfflineTier(cached, currentUserId)
+          : null;
+        if (!isCurrentRequest()) return;
+        if (cachedTier) {
+          setIsUsingCachedTier(true);
+          commitTierInfo(cachedTier);
+          return;
+        }
+      } catch (error) {
+        log.warn("Could not load cached subscription tier", error);
+      }
+      if (!isCurrentRequest()) return;
+      setIsUsingCachedTier(false);
+      commitTierInfo(withBilling(getTierInfo("free", null)));
+    };
+    const commitServerTierInfo = async (
+      nextTierInfo: TierInfo,
+      currentPeriodEnd: string | null,
+    ) => {
+      if (!isCurrentRequest() || !currentUserId) return;
+      const cache = {
+        version: SUBSCRIPTION_TIER_CACHE_VERSION,
+        userId: currentUserId,
+        tierInfo: nextTierInfo,
+        currentPeriodEnd,
+        cachedAt: new Date().toISOString(),
+      };
+      try {
+        await AsyncStorage.setItem(tierCacheKey(currentUserId), JSON.stringify(cache));
+      } catch (error) {
+        log.warn("Could not persist subscription tier cache", error);
+      }
+      if (!isCurrentRequest()) return;
+      setIsUsingCachedTier(false);
+      setSubscriptionRefreshUnavailable(false);
+      commitTierInfo(nextTierInfo);
+    };
+
+    if (authLoading) {
+      setRequestLoading(true);
+      return;
+    }
+
+    setRequestLoading(true);
+    if (!user?.id) {
+      setIsUsingCachedTier(false);
+      setSubscriptionRefreshUnavailable(false);
+      commitTierInfo({
         tier: "free",
         effectiveTier: "free",
         isOnTrial: false,
         trialEndsAt: null,
         canAccessBudget: false,
+        canExportExpenses: false,
         canAccessAIChat: false,
         canAccessSME: false,
         pendingTier: null,
@@ -91,34 +259,45 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         billingCycle: "monthly",
         pendingBillingCycle: null,
       });
-      setIsLoading(false);
+      if (isCurrentRequest()) setRequestLoading(false);
       return;
     }
 
-    try {
-      const [rpcResult, subResult] = await Promise.all([
-        supabase.rpc("get_user_count"),
-        supabase
-          .from("subscriptions")
-          .select(
-            "plan, status, trial_ends_at, pending_tier, pending_tier_start_date, cancel_at_period_end, grace_period_end, billing_cycle, pending_billing_cycle"
-          )
-          .eq("user_id", user.id)
-          .maybeSingle(),
-      ]);
+    if (!supabase) {
+      await loadOfflineTierOrFree();
+      if (isCurrentRequest()) setRequestLoading(false);
+      return;
+    }
 
-      const { data: userCount, error: rpcError } = rpcResult;
-      if (rpcError) {
-        reportError(rpcError, {
-          feature: "tier",
-          operation: "rpc_get_user_count",
-          extra: { code: rpcError.code },
-        });
+    // Show the last confirmed plan while the server answers, so a slow connection
+    // does not make paid features look locked.
+    if (resolvedUserRef.current !== user.id) {
+      try {
+        const raw = await AsyncStorage.getItem(tierCacheKey(user.id));
+        const cached = parseCachedSubscriptionTier(raw ? JSON.parse(raw) : null);
+        const cachedTier = cached ? getUsableOfflineTier(cached, user.id) : null;
+        if (cachedTier && isCurrentRequest()) {
+          setIsUsingCachedTier(true);
+          commitTierInfo(cachedTier);
+          setRequestLoading(false);
+        }
+      } catch (error) {
+        log.warn("Could not load cached subscription tier", error);
       }
-      const isEarlyBird = !rpcError && (userCount ?? 999) < 100;
-      const trialDays = getTrialDays(isEarlyBird);
+      if (!isCurrentRequest()) return;
+    }
 
-      const { data: sub, error: subError } = subResult;
+    try {
+      const subResult = await supabase
+        .from("subscriptions")
+        .select(
+          "plan, status, trial_ends_at, pending_tier, pending_tier_start_date, cancel_at_period_end, grace_period_end, current_period_end, billing_cycle, pending_billing_cycle"
+        )
+        .eq("user_id", user.id)
+        .maybeSingle();
+      if (!isCurrentRequest()) return;
+      const { error: subError } = subResult;
+      let sub = subResult.data;
 
       if (subError) {
         reportError(subError, {
@@ -126,39 +305,31 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
           operation: "fetch_subscription",
           extra: { code: subError.code },
         });
-        setTierInfo(withBilling(getTierInfo("free", null)));
+        await loadOfflineTierOrFree();
         return;
       }
 
       if (!sub) {
-        // First login ever — create trial subscription
-        const trialEndsAt = new Date(Date.now() + trialDays * 86400000).toISOString();
-
-        const { error: upsertError } = await supabase
-          .from("subscriptions")
-          .upsert(
-            {
-              user_id: user.id,
-              plan: "sme",
-              status: "trial",
-              trial_ends_at: trialEndsAt,
-              updated_at: new Date().toISOString(),
-            },
-            { onConflict: "user_id" }
-          );
-
-        if (upsertError) {
-          reportError(upsertError, {
+        const { error: bootstrapError } = await supabase.functions.invoke("billing-bootstrap-subscription", { body: {} });
+        if (bootstrapError) {
+          reportError(bootstrapError, {
             feature: "tier",
             operation: "create_trial_subscription",
-            extra: { code: upsertError.code },
+            extra: { code: bootstrapError.code },
           });
-          setTierInfo(withBilling(getTierInfo("free", null)));
+          await loadOfflineTierOrFree();
           return;
         }
-
-        setTierInfo(withBilling(getTierInfo("sme", trialEndsAt)));
-        return;
+        const refreshed = await supabase.from("subscriptions")
+          .select("plan, status, trial_ends_at, pending_tier, pending_tier_start_date, cancel_at_period_end, grace_period_end, current_period_end, billing_cycle, pending_billing_cycle")
+          .eq("user_id", user.id)
+          .maybeSingle();
+        if (refreshed.error || !refreshed.data) {
+          if (refreshed.error) reportError(refreshed.error, { feature: "tier", operation: "read_bootstrapped_subscription", extra: { code: refreshed.error.code } });
+          await loadOfflineTierOrFree();
+          return;
+        }
+        sub = refreshed.data;
       }
 
       // 3. Existing subscription — compute tier
@@ -172,7 +343,8 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
 
       const now = new Date();
 
-      // 4. Janitor — activate pending tier if date reached AND trial is over
+      // The server janitor owns subscription writes. A due scheduled downgrade is
+      // reflected locally while the server processes the same policy.
       if (pendingTier && pendingTierStartDate) {
         const startDate = new Date(pendingTierStartDate.replace(' ', 'T'));
         const trialExpiryString = trialEndsAt?.replace(' ', 'T');
@@ -182,54 +354,10 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         const isTrialOver = !trialExpiry || isNaN(trialExpiry.getTime()) || trialExpiry <= now;
 
         if (isAtActivationTime && isTrialOver) {
-          log.info(`[Janitor] Activating pending tier: ${pendingTier}`);
-
-          const { error: updateError } = await supabase
-            .from("subscriptions")
-            .update({
-              plan: pendingTier,
-              status: pendingTier === "free" ? "expired" : "active",
-              pending_tier: null,
-              pending_tier_start_date: null,
-              cancel_at_period_end: false,
-              updated_at: now.toISOString(),
-            })
-            .eq("user_id", user.id);
-
-          if (updateError) {
-            reportError(updateError, {
-              feature: "tier",
-              operation: "janitor_activate_pending",
-              extra: { code: updateError.code, pendingTier },
-            });
-            // Fall through: keep tier from current row rather than assuming activation.
-          } else {
-            const jbc =
-              sub.billing_cycle === "quarterly" || sub.billing_cycle === "monthly"
-                ? sub.billing_cycle
-                : "monthly";
-            const jpbc =
-              sub.pending_billing_cycle === "quarterly" ||
-              sub.pending_billing_cycle === "monthly"
-                ? sub.pending_billing_cycle
-                : null;
-            setTierInfo(
-              withBilling(
-                getTierInfo(
-                  pendingTier,
-                  trialEndsAt,
-                  null,
-                  null,
-                  false,
-                  pendingTier === "free" ? "expired" : "active",
-                  null
-                ),
-                jbc,
-                jpbc
-              )
-            );
-            return;
-          }
+          const jbc = sub.billing_cycle === "quarterly" || sub.billing_cycle === "monthly" ? sub.billing_cycle : "monthly";
+          const jpbc = sub.pending_billing_cycle === "quarterly" || sub.pending_billing_cycle === "monthly" ? sub.pending_billing_cycle : null;
+          await commitServerTierInfo(withBilling(getTierInfo(pendingTier, trialEndsAt, null, null, false, pendingTier === "free" ? "expired" : "active", null), jbc, jpbc), sub.current_period_end ?? null);
+          return;
         }
       }
 
@@ -240,30 +368,8 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
           : new Date(trialEndsAt);
 
         if (!isNaN(trialExpiry.getTime()) && trialExpiry <= now && tier !== "free") {
-          const { error: expireError } = await supabase
-            .from("subscriptions")
-            .update({
-              plan: "free",
-              status: "expired",
-              updated_at: now.toISOString(),
-            })
-            .eq("user_id", user.id);
-
-          if (expireError) {
-            log.error(
-              "[Tier] Expire trial DB update failed; degrading client to free",
-              expireError,
-            );
-            reportError(expireError, {
-              feature: "tier",
-              operation: "expire_trial",
-              extra: { code: expireError.code },
-            });
-            setTierInfo(withBilling(getTierInfo("free", trialEndsAt, null, null, false)));
-            return;
-          }
-          log.info(`[Tier] Expired trial for user: ${user.id}`);
-          setTierInfo(withBilling(getTierInfo("free", trialEndsAt, null, null, false)));
+          log.info(`[Tier] Trial ended; showing free tier while server policy catches up: ${user.id}`);
+          await commitServerTierInfo(withBilling(getTierInfo("free", trialEndsAt, null, null, false)), sub.current_period_end ?? null);
           return;
         }
       }
@@ -277,7 +383,7 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
           ? sub.pending_billing_cycle
           : null;
 
-      setTierInfo({
+      await commitServerTierInfo({
         ...getTierInfo(
           tier,
           trialEndsAt,
@@ -289,18 +395,42 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         ),
         billingCycle: bc,
         pendingBillingCycle: pbc,
-      });
+      }, sub.current_period_end ?? null);
     } catch (err) {
       log.error("Fatal error in loadTier:", err);
-      setTierInfo(withBilling(getTierInfo("free", null)));
+        await loadOfflineTierOrFree();
     } finally {
-      setIsLoading(false);
+      if (isCurrentRequest()) setRequestLoading(false);
     }
-  }, [user?.id]);
+  }, [authLoading, user]);
 
   useEffect(() => {
-    loadTier();
+    const request = setTimeout(() => {
+      void loadTier();
+    }, 0);
+    return () => clearTimeout(request);
   }, [loadTier]);
+
+  useEffect(() => {
+    const currentUserId = user?.id;
+    if (!currentUserId) return;
+    let active = true;
+    const retry = () => {
+      void recoverPendingPaystackCheckouts(currentUserId).then((recovered) => {
+        if (active && recovered && user?.id === currentUserId) void loadTier();
+      }).catch(() => log.warn("Could not retry pending Paystack checkout recovery"));
+    };
+    retry();
+    const intervalId = setInterval(retry, 15_000);
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") retry();
+    });
+    return () => {
+      active = false;
+      clearInterval(intervalId);
+      appStateSubscription.remove();
+    };
+  }, [loadTier, recoverPendingPaystackCheckouts, user?.id]);
 
   return (
     <TierContext.Provider
@@ -310,6 +440,7 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         isOnTrial: tierInfo.isOnTrial,
         trialEndsAt: tierInfo.trialEndsAt,
         canAccessBudget: tierInfo.canAccessBudget,
+        canExportExpenses: tierInfo.canExportExpenses,
         canAccessAIChat: tierInfo.canAccessAIChat,
         canAccessSME: tierInfo.canAccessSME,
         pendingTier: tierInfo.pendingTier ?? null,
@@ -321,7 +452,13 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         billingCycle: tierInfo.billingCycle ?? "monthly",
         pendingBillingCycle: tierInfo.pendingBillingCycle ?? null,
         isLoading,
+        isUsingCachedTier,
+        subscriptionRefreshUnavailable,
         refreshTier: loadTier,
+        refreshTierForDecision: async () => {
+          await loadTier();
+          return tierInfoRef.current;
+        },
       }}
     >
       {children}

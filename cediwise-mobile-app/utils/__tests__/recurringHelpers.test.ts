@@ -5,6 +5,7 @@ import {
   parseOptionalRecurringEndDateYmd,
   recurringExpenseEffectiveOnDate,
   sumRecurringMonthlyEquivalent,
+  toLocalDateYmd,
   toMonthlyEquivalentAmount,
 } from "../recurringHelpers";
 
@@ -47,6 +48,14 @@ describe("parseOptionalRecurringEndDateYmd / isValidISODate", () => {
     expect(isValidISODate("2026-02-28")).toBe(true);
   });
 
+  it("accepts leap days only in leap years", () => {
+    expect(parseOptionalRecurringEndDateYmd("2028-02-29")).toEqual({
+      ok: true,
+      value: "2028-02-29",
+    });
+    expect(parseOptionalRecurringEndDateYmd("2027-02-29").ok).toBe(false);
+  });
+
   it("isValidISODate is false for empty", () => {
     expect(isValidISODate("")).toBe(false);
   });
@@ -86,7 +95,7 @@ function makeExp(partial: Partial<RecurringExpense>): RecurringExpense {
 }
 
 describe("recurringExpenseEffectiveOnDate", () => {
-  const ref = new Date("2024-06-15T12:00:00.000Z");
+  const ref = new Date(2024, 5, 15, 12);
 
   it("excludes when endDate before ref", () => {
     const e = makeExp({ endDate: "2024-06-01" });
@@ -96,6 +105,20 @@ describe("recurringExpenseEffectiveOnDate", () => {
   it("includes when endDate on or after ref day", () => {
     const e = makeExp({ endDate: "2024-06-15" });
     expect(recurringExpenseEffectiveOnDate(e, ref)).toBe(true);
+  });
+});
+
+describe("recurring date status uses local calendar days", () => {
+  it("uses the local day when it differs from the UTC calendar day", () => {
+    const localMidnight = new Date("2026-12-03T12:30:00.000Z");
+    jest.spyOn(localMidnight, "getFullYear").mockReturnValue(2026);
+    jest.spyOn(localMidnight, "getMonth").mockReturnValue(11);
+    jest.spyOn(localMidnight, "getDate").mockReturnValue(4);
+    const future = makeExp({ startDate: "2026-12-04" });
+
+    expect(localMidnight.toISOString().slice(0, 10)).toBe("2026-12-03");
+    expect(toLocalDateYmd(localMidnight)).toBe("2026-12-04");
+    expect(recurringExpenseEffectiveOnDate(future, localMidnight)).toBe(true);
   });
 });
 

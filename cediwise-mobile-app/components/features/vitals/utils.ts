@@ -4,6 +4,7 @@ import {
   type GhanaTaxBreakdown,
 } from "@/utils/ghanaTax";
 import type { RecurringExpense as StoreRecurringExpense } from "@/types/budget";
+import type { TaxConfig } from "@/utils/taxSync";
 import type {
   PersonalizationStrategy,
   ProfileVitals,
@@ -31,6 +32,16 @@ export function toMonthlySalary(
   }
 }
 
+/** Convert stored monthly gross salary back to the wizard's pay-period amount. */
+export function fromMonthlySalary(amount: number, frequency: IncomeFrequency): number {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  switch (frequency) {
+    case "weekly": return amount * (12 / 52);
+    case "bi_weekly": return amount * (12 / 26);
+    default: return amount;
+  }
+}
+
 export function toMoney(value: string): number {
   const n = parseFloat(String(value ?? "").replace(/,/g, ""));
   return Number.isFinite(n) && n > 0 ? n : 0;
@@ -55,6 +66,7 @@ export function computeStrategy(params: {
   debtObligations: number;
   utilitiesTotal: number;
   livingBuffer?: number;
+  taxConfig?: TaxConfig;
 }): {
   strategy: PersonalizationStrategy;
   needsPct: number;
@@ -68,7 +80,7 @@ export function computeStrategy(params: {
       ? params.livingBuffer
       : DEFAULT_MIN_LIVING_BUFFER;
   const salaryNet = params.autoTax
-    ? computeGhanaTax2026Monthly(params.stableSalary).netTakeHome
+    ? computeGhanaTax2026Monthly(params.stableSalary, params.taxConfig).netTakeHome
     : params.stableSalary;
   const netIncome = Math.max(0, salaryNet + params.sideIncome);
   const fixedCosts = Math.max(
@@ -134,6 +146,7 @@ export function computeIntelligentStrategy(profile: {
     | "lifestyle"
     | "balanced"
     | null;
+  taxConfig?: TaxConfig;
 }): {
   strategy: PersonalizationStrategy;
   needsPct: number;
@@ -172,6 +185,7 @@ export function computeIntelligentStrategy(profile: {
     incomeFrequency: profile.incomeFrequency,
     spendingStyle: profile.spendingStyle ?? undefined,
     financialPriority: profile.financialPriority ?? undefined,
+    taxConfig: profile.taxConfig,
   });
 
   return {
@@ -200,11 +214,12 @@ export function strategyToPercents(strategy: PersonalizationStrategy): {
 export function getNetPreview(
   stableSalary: string,
   incomeFrequency: IncomeFrequency = "monthly",
+  taxConfig?: TaxConfig,
 ): GhanaTaxBreakdown | null {
   const amount = toMoney(stableSalary);
   if (amount <= 0) return null;
   const monthly = toMonthlySalary(amount, incomeFrequency);
-  return computeGhanaTax2026Monthly(monthly);
+  return computeGhanaTax2026Monthly(monthly, taxConfig);
 }
 
 /** Monthly income used for AI suggestions and budget caps (net when auto-tax is on). */
@@ -212,11 +227,12 @@ export function getMonthlyBudgetIncome(
   stableSalary: string,
   incomeFrequency: IncomeFrequency,
   autoTax: boolean,
+  taxConfig?: TaxConfig,
 ): number {
   const gross = toMonthlySalary(toMoney(stableSalary), incomeFrequency);
   if (gross <= 0) return 0;
   if (!autoTax) return gross;
-  const preview = getNetPreview(stableSalary, incomeFrequency);
+  const preview = getNetPreview(stableSalary, incomeFrequency, taxConfig);
   return preview?.netTakeHome ?? gross;
 }
 
@@ -262,6 +278,9 @@ export function recurringStoreToWizardLines(
       name: e.name,
       bucket: e.bucket === "needs" ? "needs" : "wants",
       amount: String(e.amount),
+      frequency: e.frequency,
+      categoryId: e.categoryId,
+      autoAllocate: e.autoAllocate,
     }));
 }
 
@@ -281,7 +300,9 @@ export function vitalsToInitialDraft(
 
   return {
     step: 0,
-    stableSalary: vitals.stable_salary > 0 ? String(vitals.stable_salary) : "",
+    stableSalary: vitals.stable_salary > 0
+      ? String(fromMonthlySalary(vitals.stable_salary, vitals.income_frequency))
+      : "",
     autoTax: vitals.auto_tax,
     paydayDay: vitals.payday_day ?? 1,
     incomeFrequency: vitals.income_frequency,
@@ -302,5 +323,9 @@ export function vitalsToInitialDraft(
     aiSuggestionsApplied: false,
     aiCategories: [],
     aiBudgetSplit: null,
+    customBudgetSplit: inferTemplateFromPercentages(vitals.needs_pct, vitals.wants_pct, vitals.savings_pct) === "smart" &&
+      vitals.needs_pct != null && vitals.wants_pct != null && vitals.savings_pct != null
+      ? { needsPct: vitals.needs_pct, wantsPct: vitals.wants_pct, savingsPct: vitals.savings_pct }
+      : null,
   };
 }

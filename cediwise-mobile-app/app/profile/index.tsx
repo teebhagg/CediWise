@@ -10,6 +10,7 @@ import {
   LogOut,
   Mail,
   MessageCircle,
+  Star,
   Phone,
   RotateCcw,
   Sparkles,
@@ -20,25 +21,23 @@ import {
   CreditCard,
   Clock,
   Calendar,
+  ShieldCheck,
 } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, Switch, Text, View } from "react-native";
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from "react-native-reanimated";
+import { AppState, Linking, Platform, Switch, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { MoMoTrackingSetup } from "@/components/features/profile/MoMoTrackingSetup";
-import {
-  DEFAULT_EXPANDED_HEIGHT,
-  DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
-} from "@/components/CediWiseHeader";
+import { DEFAULT_STANDARD_HEIGHT, ExpandedHeader } from "@/components/CediWiseHeader";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { AppDialog } from "@/components/AppDialog";
 import { LogoutModal } from "@/components/LogoutModal";
+import { readSignOutRisk } from "@/utils/readSignOutRisk";
+import { describeSignOutRisk } from "@/utils/signOutWarning";
 import { useTourContext } from "@/contexts/TourContext";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
@@ -48,11 +47,28 @@ import {
   deactivateCurrentDeviceToken,
   disablePushNotifications,
   enablePushNotifications,
+  getNextExpenseReminderDate,
+  getNotificationPermissionStatus,
   getNotificationsEnabled,
+  retryNotificationSetup,
 } from "@/services/notifications";
+import {
+  getNotificationPermissionCopy,
+  type NotificationPermissionState,
+} from "@/utils/notificationPermission";
 import { useAnnouncementInboxStore } from "@/stores/notificationsStore";
+import { clearProgressQueueForDeletedAccount } from "@/stores/progressStore";
+import { androidPlayStoreReviewDeepLink, androidPlayStoreReviewUrl, iosAppStoreReviewUrl } from "@/constants/update";
 import { deleteAccountRemote, getDisplayContact } from "@/utils/auth";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
 import { clearBudgetLocal } from "@/utils/budgetStorage";
+import { exportSMETransactionsCSV } from "@/utils/smeExport";
+import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import { log } from "@/utils/logger";
 import { clearOnboardingLocalCache } from "@/utils/onboardingState";
 import {
@@ -61,6 +77,7 @@ import {
   PressableFeedback,
   Separator,
 } from "heroui-native";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const SECTION_LABEL_CLASS = "text-slate-400 text-xs uppercase tracking-wider mb-2.5 ml-1";
 /** Matches Card / app container: rgba(18,22,33,0.9) */
@@ -90,28 +107,50 @@ function IconPrefix({
 }
 
 export default function ProfileScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const router = useRouter();
   const { user, logout } = useAuth();
+  const smeProfile = useSMELedgerStore((state) => state.profile);
+  const smeTransactions = useSMELedgerStore((state) => state.transactions);
   const { resetTourSeen, startHomeTour, startBudgetTour } = useTourContext();
   const { showError, showSuccess } = useAppToast();
   const personalization = usePersonalizationStatus(user?.id);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
+  const [signOutRisk, setSignOutRisk] = useState<string | null>(null);
   const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [notificationsEnabled, setNotificationsEnabled] = useState(false);
   const [notificationsLoading, setNotificationsLoading] = useState(false);
+  const [nextReminderAt, setNextReminderAt] = useState<Date | null>(null);
+  const [notificationPermissionStatus, setNotificationPermissionStatus] =
+    useState<NotificationPermissionState>("unavailable");
   const { effectiveTier, isOnTrial, trialEndsAt, pendingTier, pendingTierStartDate } = useTierContext();
   const inboxUnread = useAnnouncementInboxStore((s) => s.unreadCount);
 
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
 
   useEffect(() => {
     if (!user?.id) return;
-    void getNotificationsEnabled().then(setNotificationsEnabled);
+    let active = true;
+    const refreshNotificationState = async () => {
+      const [enabled, permissionStatus] = await Promise.all([
+        getNotificationsEnabled(user.id),
+        getNotificationPermissionStatus(),
+      ]);
+      if (!active) return;
+      setNotificationsEnabled(enabled);
+      setNotificationPermissionStatus(permissionStatus);
+      setNextReminderAt(enabled ? await getNextExpenseReminderDate() : null);
+    };
+    void refreshNotificationState();
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refreshNotificationState();
+    });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
   }, [user?.id]);
 
   useEffect(() => {
@@ -134,6 +173,7 @@ export default function ProfileScreen() {
     } catch {
       // ignore
     }
+    setSignOutRisk(user?.id ? describeSignOutRisk(await readSignOutRisk(user.id)) : null);
     setShowLogoutModal(true);
   };
 
@@ -144,7 +184,7 @@ export default function ProfileScreen() {
         Haptics.NotificationFeedbackType.Success,
       ).catch(() => { });
       await resetTourSeen();
-      router.replace("/(tabs)");
+      router.dismissTo("/(tabs)");
       showSuccess(
         "Reset",
         "Onboarding state cleared locally and in your account. Home will reopen for fresh testing.",
@@ -153,7 +193,7 @@ export default function ProfileScreen() {
       log.error("Reset tour seen failed:", e);
       showError("Error", "Could not reset tour");
     }
-  }, [user?.id, resetTourSeen, router, showSuccess, showError]);
+  }, [user, resetTourSeen, router, showSuccess, showError]);
 
   const handleClearBudgetLocal = useCallback(async () => {
     if (!user?.id) return;
@@ -170,7 +210,7 @@ export default function ProfileScreen() {
       log.error("Clear budget local failed:", e);
       showError("Error", "Could not clear local storage");
     }
-  }, [user?.id, showSuccess, showError]);
+  }, [user, showSuccess, showError]);
 
   const handleClearAllLocalStorage = useCallback(async () => {
     try {
@@ -185,7 +225,7 @@ export default function ProfileScreen() {
       if (user?.id) {
         await clearOnboardingLocalCache(user.id);
       }
-      router.replace("/(tabs)");
+      router.dismissTo("/(tabs)");
       showSuccess(
         "Cleared",
         "App caches were cleared on this device while preserving auth state. Dev testing state is now clean.",
@@ -194,7 +234,7 @@ export default function ProfileScreen() {
       log.error("Clear all local storage failed:", e);
       showError("Error", "Could not clear local storage");
     }
-  }, [router, showError, showSuccess, user?.id]);
+  }, [router, showError, showSuccess, user]);
 
   const handleNotificationsToggle = useCallback(
     async (value: boolean) => {
@@ -226,10 +266,12 @@ export default function ProfileScreen() {
           value ? "Check your connection and try again." : "Something went wrong.",
         );
       } finally {
+        setNextReminderAt(value ? await getNextExpenseReminderDate() : null);
+        setNotificationPermissionStatus(await getNotificationPermissionStatus());
         setNotificationsLoading(false);
       }
     },
-    [user?.id, notificationsEnabled, showSuccess, showError],
+    [user, notificationsEnabled, showSuccess, showError],
   );
 
   const handleLogoutConfirm = async () => {
@@ -256,6 +298,37 @@ export default function ProfileScreen() {
         showError("Could not delete account", result.error ?? "Try again.");
         return;
       }
+      try {
+        await clearProgressQueueForDeletedAccount(user.id);
+      } catch (e) {
+        log.warn("Could not clear deleted account literacy queue:", e);
+      }
+      let smeCacheClearError: unknown;
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await useSMELedgerStore.getState().clearLocal();
+          smeCacheClearError = undefined;
+          break;
+        } catch (error) {
+          smeCacheClearError = error;
+        }
+      }
+      if (smeCacheClearError) {
+        // The remote account is already deleted. Clear in-memory data and report
+        // the local persistence failure separately from the completed deletion.
+        useSMELedgerStore.setState({
+          userId: null,
+          profile: null,
+          transactions: [],
+          categories: [],
+          error: null,
+          draftBatchTransactions: [],
+          lastUsedType: null,
+          lastUsedCategory: null,
+          lastUsedPaymentMethod: null,
+        });
+        log.error("Could not clear deleted account SME cache after retry:", smeCacheClearError);
+      }
       setDeleteStep(0);
       setDeleteLoading(false);
       try {
@@ -263,10 +336,17 @@ export default function ProfileScreen() {
       } catch {
         // Session may already be invalid after auth user deletion
       }
-      showSuccess(
-        "Account deleted",
-        "Your account and associated data have been removed.",
-      );
+      if (smeCacheClearError) {
+        showError(
+          "Account deleted; device cache cleanup failed",
+          "Your account was removed from the server, but some SME data could not be cleared from this device. Remove this app’s local data before another person uses it.",
+        );
+      } else {
+        showSuccess(
+          "Account deleted",
+          "Your account and associated data have been removed.",
+        );
+      }
     } catch (e) {
       setDeleteLoading(false);
       showError(
@@ -274,7 +354,7 @@ export default function ProfileScreen() {
         e instanceof Error ? e.message : "Could not delete account",
       );
     }
-  }, [user?.id, logout, showError, showSuccess]);
+  }, [user, logout, showError, showSuccess]);
 
   const contact = getDisplayContact(user);
   
@@ -310,30 +390,37 @@ export default function ProfileScreen() {
   );
 
   return (
-    <View className="flex-1 bg-black">
+    <View
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
+      className="flex-1 bg-black">
       <ExpandedHeader
         scrollY={scrollY}
         title="Profile & Settings"
         subtitle="Account, notifications, and preferences"
-        centered={true}
+        centered={false}
         leading={<BackButton onPress={handleBackPress} />}
       />
 
       <Animated.ScrollView
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
+        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         className="px-5 py-3"
         contentContainerStyle={{
-          paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 20,
+          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+            expandedHeight,
+            contentGap: 12,
+          }),
           paddingBottom: insets.bottom + 40,
         }}
-        showsVerticalScrollIndicator={false}>
+        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <View className="flex-1 gap-6">
           {/* User Info Card */}
-          <Card className="">
+          <Card>
             <View className="items-center py-4">
               <View className="mb-4 rounded-full border-2 border-emerald-500/40 overflow-hidden bg-emerald-600/10">
                 <Avatar alt={user?.name ?? "User"} size="lg">
@@ -453,7 +540,7 @@ export default function ProfileScreen() {
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
                     <ListGroup.ItemTitle>Edit profile</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>
+                    <ListGroup.ItemDescription className="text-slate-400">
                       Name and account type
                     </ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
@@ -473,7 +560,7 @@ export default function ProfileScreen() {
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
                     <ListGroup.ItemTitle>Personalization</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>
+                    <ListGroup.ItemDescription className="text-slate-400">
                       {personalization.isLoading
                         ? "Checking…"
                         : personalization.setupCompleted
@@ -490,7 +577,7 @@ export default function ProfileScreen() {
           {/* Notifications & announcements */}
           <View>
             <Text className={SECTION_LABEL_CLASS}>
-              Notifications &amp; announcements
+              Notifications
             </Text>
             <ListGroup variant="tertiary" className={LIST_GROUP_CONTAINER_CLASS}>
               <ListGroup.Item disabled>
@@ -498,9 +585,17 @@ export default function ProfileScreen() {
                   <IconPrefix icon={Bell} color="#10B981" />
                 </ListGroup.ItemPrefix>
                 <ListGroup.ItemContent>
-                  <ListGroup.ItemTitle>Push notifications</ListGroup.ItemTitle>
-                  <ListGroup.ItemDescription>
-                    Expense reminders on Mondays and Thursdays
+                    <ListGroup.ItemTitle>Push alerts</ListGroup.ItemTitle>
+                  <ListGroup.ItemDescription className="text-slate-400">
+                    {notificationsEnabled
+                      ? "Expense reminders are scheduled on this device for Monday and Thursday at 8:00 PM."
+                      : "Expense reminders are off. Turn on Push alerts to schedule them for Monday and Thursday at 8:00 PM."} Announcements are sent as push alerts and saved in your inbox.
+                    {"\n"}{getNotificationPermissionCopy(notificationPermissionStatus)}
+                    {notificationsEnabled && nextReminderAt
+                      ? `\nNext reminder: ${nextReminderAt.toLocaleString(undefined, { weekday: "long", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+                      : notificationsEnabled
+                        ? "\nNext reminder time is unavailable."
+                        : ""}
                   </ListGroup.ItemDescription>
                 </ListGroup.ItemContent>
                 <ListGroup.ItemSuffix>
@@ -519,6 +614,36 @@ export default function ProfileScreen() {
                 </ListGroup.ItemSuffix>
               </ListGroup.Item>
 
+              {notificationsEnabled && !notificationsLoading ? (
+                <>
+                  <Separator className="mx-4" />
+                  <PressableFeedback
+                    animation={false}
+                    onPress={onItemPress(async () => {
+                      if (!user?.id) return;
+                      setNotificationsLoading(true);
+                      const ok = await retryNotificationSetup(user.id);
+                      setNextReminderAt(ok ? await getNextExpenseReminderDate() : null);
+                      setNotificationsLoading(false);
+                      if (ok) showSuccess("Notifications refreshed", "Reminder schedule and push registration were checked.");
+                      else showError("Couldn’t refresh notifications", "Check system permission and your connection, then try again.");
+                    })}
+                  >
+                    <PressableFeedback.Scale />
+                    <PressableFeedback.Ripple />
+                    <ListGroup.Item disabled>
+                      <ListGroup.ItemContent>
+                        <ListGroup.ItemTitle>Refresh notification setup</ListGroup.ItemTitle>
+                        <ListGroup.ItemDescription className="text-slate-400">
+                          Re-register the Monday and Thursday reminders and refresh push registration.
+                        </ListGroup.ItemDescription>
+                      </ListGroup.ItemContent>
+                      <ListGroup.ItemSuffix />
+                    </ListGroup.Item>
+                  </PressableFeedback>
+                </>
+              ) : null}
+
               <Separator className="mx-4" />
               <PressableFeedback
                 animation={false}
@@ -531,9 +656,9 @@ export default function ProfileScreen() {
                     <IconPrefix icon={Inbox} color="#34D399" />
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
-                    <ListGroup.ItemTitle>Updates inbox</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>
-                      Announcements from CediWise
+                    <ListGroup.ItemTitle>Announcements</ListGroup.ItemTitle>
+                    <ListGroup.ItemDescription className="text-slate-400">
+                      Official updates saved in your inbox, even when push is off
                     </ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
                   <ListGroup.ItemSuffix>
@@ -568,9 +693,41 @@ export default function ProfileScreen() {
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
                     <ListGroup.ItemTitle>Send feedback</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>
+                    <ListGroup.ItemDescription className="text-slate-400">
                       Report a bug or share an idea
                     </ListGroup.ItemDescription>
+                  </ListGroup.ItemContent>
+                  <ListGroup.ItemSuffix />
+                </ListGroup.Item>
+              </PressableFeedback>
+              <Separator className="mx-4" />
+              <PressableFeedback
+                animation={false}
+                onPress={onItemPress(async () => {
+                  try {
+                    if (Platform.OS === "android") {
+                      try {
+                        await Linking.openURL(androidPlayStoreReviewDeepLink);
+                      } catch {
+                        await Linking.openURL(androidPlayStoreReviewUrl);
+                      }
+                    } else {
+                      await Linking.openURL(iosAppStoreReviewUrl);
+                    }
+                  } catch {
+                    showError("Couldn’t open the store", "Please try again later.");
+                  }
+                })}
+              >
+                <PressableFeedback.Scale />
+                <PressableFeedback.Ripple />
+                <ListGroup.Item disabled>
+                  <ListGroup.ItemPrefix>
+                    <IconPrefix icon={Star} color="#FBBF24" />
+                  </ListGroup.ItemPrefix>
+                  <ListGroup.ItemContent>
+                    <ListGroup.ItemTitle>Rate CediWise</ListGroup.ItemTitle>
+                    <ListGroup.ItemDescription className="text-slate-400">Leave a review in the store</ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
                   <ListGroup.ItemSuffix />
                 </ListGroup.Item>
@@ -649,7 +806,7 @@ export default function ProfileScreen() {
               <PressableFeedback
                 animation={false}
                 onPress={onItemPress(() => {
-                  router.replace("/(tabs)");
+                  router.dismissTo("/(tabs)");
                   setTimeout(startHomeTour, 600);
                 })}>
                 <PressableFeedback.Scale />
@@ -660,7 +817,7 @@ export default function ProfileScreen() {
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
                     <ListGroup.ItemTitle>Replay home tour</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>
+                    <ListGroup.ItemDescription className="text-slate-400">
                       Replay the guided walkthrough for the current Home state.
                     </ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
@@ -671,7 +828,7 @@ export default function ProfileScreen() {
               <PressableFeedback
                 animation={false}
                 onPress={onItemPress(() => {
-                  router.replace("/(tabs)/budget");
+                  router.dismissTo("/(tabs)/budget");
                   setTimeout(startBudgetTour, 600);
                 })}>
                 <PressableFeedback.Scale />
@@ -682,8 +839,29 @@ export default function ProfileScreen() {
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
                     <ListGroup.ItemTitle>Replay budget tour</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>
+                    <ListGroup.ItemDescription className="text-slate-400">
                       Replay the guided walkthrough for the current Budget state.
+                    </ListGroup.ItemDescription>
+                  </ListGroup.ItemContent>
+                  <ListGroup.ItemSuffix />
+                </ListGroup.Item>
+              </PressableFeedback>
+              <Separator className="mx-4" />
+              <PressableFeedback
+                animation={false}
+                onPress={onItemPress(() =>
+                  router.push("/feature-guides" as never),
+                )}>
+                <PressableFeedback.Scale />
+                <PressableFeedback.Ripple />
+                <ListGroup.Item disabled>
+                  <ListGroup.ItemPrefix>
+                    <IconPrefix icon={Sparkles} color="#34D399" />
+                  </ListGroup.ItemPrefix>
+                  <ListGroup.ItemContent>
+                    <ListGroup.ItemTitle>What’s new</ListGroup.ItemTitle>
+                    <ListGroup.ItemDescription className="text-slate-400">
+                      Recent features and how to use them.
                     </ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
                   <ListGroup.ItemSuffix />
@@ -695,6 +873,22 @@ export default function ProfileScreen() {
           {/* Account */}
           <View>
             <Text className={SECTION_LABEL_CLASS}>Account</Text>
+            <PressableFeedback animation={false} onPress={onItemPress(() => router.push("/profile/security" as never))}>
+              <PressableFeedback.Scale />
+              <PressableFeedback.Ripple />
+              <ListGroup variant="tertiary" className={`${LIST_GROUP_CONTAINER_CLASS} border border-emerald-500/20`}>
+                <ListGroup.Item>
+                  <ListGroup.ItemPrefix>
+                    <IconPrefix icon={ShieldCheck} color="#34D399" />
+                  </ListGroup.ItemPrefix>
+                  <ListGroup.ItemContent>
+                    <ListGroup.ItemTitle>Account security</ListGroup.ItemTitle>
+                    <ListGroup.ItemDescription className="text-slate-400">Connect Google or Apple for account recovery</ListGroup.ItemDescription>
+                  </ListGroup.ItemContent>
+                  <ListGroup.ItemSuffix />
+                </ListGroup.Item>
+              </ListGroup>
+            </PressableFeedback>
             <PressableFeedback animation={false} onPress={onItemPress(handleLogoutPress)}>
               <PressableFeedback.Scale />
               <PressableFeedback.Ripple />
@@ -705,7 +899,7 @@ export default function ProfileScreen() {
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
                     <ListGroup.ItemTitle className="text-rose-400">Logout</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription>Sign out of your account</ListGroup.ItemDescription>
+                    <ListGroup.ItemDescription className="text-slate-400">Sign out of your account</ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
                   <ListGroup.ItemSuffix />
                 </ListGroup.Item>
@@ -747,11 +941,29 @@ export default function ProfileScreen() {
         }}
         icon={<Trash2 size={22} color="#F87171" />}
         title="Delete your account?"
-        description="This permanently deletes your CediWise account, budget data, SME ledger data, subscriptions, and preferences from our servers. This cannot be undone."
-        primaryLabel="Continue"
-        onPrimary={() => setDeleteStep(2)}
-        secondaryLabel="Cancel"
-        onSecondary={() => setDeleteStep(0)}
+        description={smeTransactions.length > 0
+          ? "Deleting removes your account and its data permanently. Export your SME ledger first if you want a copy."
+          : "This permanently deletes your CediWise account and associated data. This cannot be undone."}
+        primaryLabel={smeTransactions.length > 0 ? "Export SME ledger" : "Continue"}
+        onPrimary={() => {
+          if (smeTransactions.length === 0) {
+            setDeleteStep(2);
+            return;
+          }
+          void exportSMETransactionsCSV(
+            smeTransactions,
+            smeProfile?.businessName ?? "Business",
+            ["All SME transactions"],
+            smeTransactions.length,
+          ).then(() => setDeleteStep(2)).catch((error: unknown) => {
+            showError(
+              "Could not export SME ledger",
+              error instanceof Error ? error.message : "Try again before deleting your account.",
+            );
+          });
+        }}
+        secondaryLabel={smeTransactions.length > 0 ? "Continue without export" : "Cancel"}
+        onSecondary={() => setDeleteStep(smeTransactions.length > 0 ? 2 : 0)}
         primaryButtonClassName="bg-amber-600"
         primaryLabelClassName="text-white"
       />
@@ -778,6 +990,7 @@ export default function ProfileScreen() {
 
       <LogoutModal
         visible={showLogoutModal}
+        riskMessage={signOutRisk}
         onClose={() => setShowLogoutModal(false)}
         onConfirm={handleLogoutConfirm}
       />

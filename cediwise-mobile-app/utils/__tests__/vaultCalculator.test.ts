@@ -1,9 +1,11 @@
 import type { BudgetCycle, BudgetTransaction, VaultDeposit } from "@/types/budget";
 import {
   buildSparklineData,
+  calculateRolloverAmount,
   computeCycleRolloverDeposit,
   computeVaultTotal,
   isCycleEnded,
+  roundMoneyExact,
   sortDepositsChronologically,
   sortDepositsVaultLedgerOrder,
   validateVaultIntegrity,
@@ -201,6 +203,17 @@ describe("computeCycleRolloverDeposit", () => {
 
   it("returns full disposable when nothing spent", () => {
     expect(computeCycleRolloverDeposit("c1", [], 3000)).toEqual({ amount: 3000 });
+  });
+
+  it("matches the database half-cent rule with exact spending", () => {
+    expect(computeCycleRolloverDeposit("c1", [mkTx("c1", "needs", 1.125)], 100)).toEqual({ amount: 98.88 });
+  });
+
+  it("avoids binary-float half-cent divergence from PostgreSQL numeric", () => {
+    expect(roundMoneyExact(1.005)).toBe(1.01);
+    expect(calculateRolloverAmount(1.005, "0")).toBe(1.01);
+    expect(calculateRolloverAmount(100, "98.995")).toBe(1.01);
+    expect(calculateRolloverAmount(100, "99.995")).toBe(0.01);
   });
 
   it("cross-bucket: needs over, wants under, savings untouched -> net surplus", () => {

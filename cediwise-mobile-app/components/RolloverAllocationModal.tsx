@@ -1,11 +1,13 @@
+import { Button } from '@/components/PlatformButton';
 import { GlassView } from "@/components/GlassView";
 import { formatCurrency } from "@/utils/formatCurrency";
 import * as Haptics from "expo-haptics";
-import { Button, Dialog, ScrollShadow } from "heroui-native";
+import { Dialog, ScrollShadow } from "heroui-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { CheckIcon, ChevronDown, Repeat } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, Pressable, ScrollView, Text, useWindowDimensions, View, StyleSheet } from "react-native";
+import { Platform, ScrollView, Text, useWindowDimensions, View, StyleSheet } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   Easing,
   FadeInDown,
@@ -16,6 +18,7 @@ import Animated, {
 } from "react-native-reanimated";
 
 import { AppTextField } from "./AppTextField";
+import { Card } from "@/components/Card";
 
 const EXPANDED_CONTENT_HEIGHT = 350;
 
@@ -329,12 +332,7 @@ export function RolloverAllocationModal({
               )}
 
               {visible && recurringTotal > 0 && recurringRows.length > 0 ? (
-                <Animated.View
-                  entering={FadeInDown.duration(240).springify()}
-                  className="mb-4 rounded-2xl border border-cyan-500/25 bg-cyan-500/10 px-3.5 py-3"
-                  accessibilityRole="summary"
-                  accessibilityLabel={`Recurring expenses in next cycle: ${recurringRows.length} items, about ${recurringTotal.toFixed(0)} cedis per month total`}
-                >
+                <Animated.View entering={FadeInDown.duration(240).springify()}><Card tone="info" padding="sm" className="mb-4" accessibilityRole="summary" accessibilityLabel={`Recurring expenses in next cycle: ${recurringRows.length} items, about ${recurringTotal.toFixed(0)} cedis per month total`}>
                   <View className="flex-row items-center gap-2 mb-2">
                     <View className="p-1.5 rounded-full bg-cyan-500/20 border border-cyan-500/35">
                       <Repeat size={16} color="#22D3EE" />
@@ -380,7 +378,7 @@ export function RolloverAllocationModal({
                       </Text>
                     ) : null}
                   </View>
-                </Animated.View>
+                </Card></Animated.View>
               ) : null}
 
               {totalAmount > 0 && destinations.length > 0 && (
@@ -409,15 +407,12 @@ export function RolloverAllocationModal({
               {destinations.length > 0 && (
                 <View className="gap-3 mb-4 max-h-56">
                   {destinations.map((d) => (
-                    <View
-                      key={d.id}
-                      className="flex-row items-center justify-between py-3.5 px-3 rounded-[16px] bg-slate-800/50"
-                    >
+                    <Card padding="sm" key={d.id} className="flex-row items-center justify-between">
                       <Text className="text-slate-200 font-medium text-sm flex-1">{d.name}</Text>
                       <Text className="text-emerald-400 font-semibold">
                         ₵{formatCurrency(amounts[d.id] ?? 0)}
                       </Text>
-                    </View>
+                    </Card>
                   ))}
                 </View>
               )}

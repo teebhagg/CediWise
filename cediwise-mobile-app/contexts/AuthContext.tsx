@@ -7,11 +7,17 @@ import {
   useState,
 } from "react";
 import { AppState, AppStateStatus } from "react-native";
+import { useNavigationContainerRef } from "expo-router";
 import { deactivateCurrentDeviceToken } from "../services/notifications";
-import { clearAuthData, getStoredAuthData } from "../utils/auth";
+import { stopAndClearNativeMoMoCapture } from "../services/androidMoMoQueue";
+import {
+  clearAuthData,
+  getStoredAuthData,
+  invalidateAuthSessionForLogout,
+  runExclusiveAuthSessionOperation,
+} from "../utils/auth";
 import { resetNavigationToAuth } from "../utils/authRouting";
 import { resetStoresOnLogout } from "../utils/resetStoresOnLogout";
-import { stopAndClearNativeMoMoCapture } from "../services/androidMoMoQueue";
 import { suspendOnboardingRemotePersist } from "../utils/onboardingState";
 import {
   cancelTourPersistence,
@@ -40,6 +46,7 @@ type AuthContextValue = {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
+  const navigationRef = useNavigationContainerRef();
   const [user, setUser] = useState<StoredUserData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const authEventDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(
@@ -87,7 +94,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    void loadUser(0);
+    const timeout = setTimeout(() => {
+      void loadUser(0);
+    }, 0);
+    return () => clearTimeout(timeout);
   }, [loadUser]);
 
   useEffect(() => {
@@ -106,6 +116,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (event === "INITIAL_SESSION") return;
 
       if (event === "SIGNED_OUT") {
+        invalidateAuthSessionForLogout();
         clearDebounce();
         if (isLoggingOutRef.current) {
           return;
@@ -113,18 +124,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setIsLoading(false);
         authEventIdRef.current += 1;
-        void (async () => {
+        const signedOutEventId = authEventIdRef.current;
+        void runExclusiveAuthSessionOperation(async () => {
+          const { data: currentSession } = await supabase!.auth.getSession();
+          if (currentSession.session || signedOutEventId !== authEventIdRef.current) return;
           try {
-            await clearAuthData();
             await resetStoresOnLogout();
           } catch (e) {
             log.warn("Auth state SIGNED_OUT cleanup:", e);
           }
+          try {
+            await clearAuthData();
+          } catch (e) {
+            log.warn("Auth state SIGNED_OUT cache cleanup:", e);
+          }
           if (!isMountedRef.current) {
             return;
           }
-          resetNavigationToAuth();
-        })();
+          resetNavigationToAuth(navigationRef);
+        });
         return;
       }
 
@@ -141,7 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       clearDebounce();
       subscription.unsubscribe();
     };
-  }, [loadUser]);
+  }, [loadUser, navigationRef]);
 
   useEffect(() => {
     const subscription = AppState.addEventListener(
@@ -153,35 +171,55 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
     );
     return () => subscription.remove();
-  }, [loadUser]);
+  }, [loadUser, navigationRef]);
 
   const logout = useCallback(async () => {
+    invalidateAuthSessionForLogout();
+    return runExclusiveAuthSessionOperation(async () => {
+    invalidateAuthSessionForLogout();
     isLoggingOutRef.current = true;
     authEventIdRef.current += 1;
     suspendOnboardingRemotePersist();
-    await stopAndClearNativeMoMoCapture();
+    try {
+      await stopAndClearNativeMoMoCapture();
+    } catch (cleanupError) {
+      log.warn("Could not stop native MoMo capture during logout:", cleanupError);
+    }
     const userId = user?.id;
     if (userId) {
-      await clearPostVitalsHomeFirstOnboarding(userId);
+      try {
+        await clearPostVitalsHomeFirstOnboarding(userId);
+      } catch (cleanupError) {
+        log.warn("Could not clear onboarding state during logout:", cleanupError);
+      }
     }
     cancelTourPersistence();
     try {
       if (userId) {
-        await deactivateCurrentDeviceToken(userId);
+        try {
+          await deactivateCurrentDeviceToken(userId);
+        } catch (cleanupError) {
+          log.warn("Could not deactivate the device token during logout:", cleanupError);
+        }
       }
       if (supabase) {
         try {
-          await supabase.auth.signOut();
+          const { error } = await supabase.auth.signOut();
+          if (error) {
+            log.warn("Supabase signOut returned an error; clearing the local SDK session:", error);
+            const { error: localError } = await supabase.auth.signOut({ scope: "local" });
+            if (localError) log.warn("Local Supabase signOut failed:", localError);
+          }
         } catch (e) {
           log.warn("Supabase signOut failed (continuing):", e);
         }
       }
-      await clearAuthData();
       try {
         await resetStoresOnLogout();
       } catch (storeErr) {
         log.warn("resetStoresOnLogout failed (continuing logout):", storeErr);
       }
+      await clearAuthData({ requireVerifiedCredentialRemoval: true });
     } catch (e) {
       log.error("Error during logout:", e);
       throw e;
@@ -191,9 +229,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       setUser(null);
-      resetNavigationToAuth();
+      resetNavigationToAuth(navigationRef);
     }
-  }, [user?.id]);
+    });
+  }, [user?.id, navigationRef]);
 
   const refreshAuth = useCallback(async () => {
     authEventIdRef.current += 1;

@@ -24,6 +24,7 @@ type IncomeToEdit = Pick<IncomeSource, 'id' | 'name' | 'type' | 'amount' | 'appl
 interface EditingLimit {
   id: string;
   name: string;
+  bucket: BudgetBucket;
   current: number;
   /** Phase 3.2: Pre-filled from advisor limit_adjustment */
   suggestedLimit?: number;

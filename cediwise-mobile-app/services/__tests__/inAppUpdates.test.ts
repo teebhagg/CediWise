@@ -27,6 +27,8 @@ jest.mock("expo-constants", () => ({
   },
 }));
 
+jest.mock("expo-application", () => ({ nativeApplicationVersion: null }));
+
 const spMock = jest.requireMock("sp-react-native-in-app-updates") as {
   __test: { checkNeedsUpdate: jest.Mock; startUpdate: jest.Mock };
 };
@@ -75,7 +77,7 @@ describe("inAppUpdates", () => {
 
   it("swallows errors and logs", async () => {
     mockCheckNeedsUpdate.mockRejectedValue(new Error("boom"));
-    await expect(checkAndPromptUpdate({ immediate: true })).resolves.toBeUndefined();
+    await expect(checkAndPromptUpdate({ immediate: true })).resolves.toBe(false);
     expect(log.error).toHaveBeenCalled();
   });
 });

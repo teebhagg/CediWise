@@ -37,6 +37,12 @@ describe("isUuid", () => {
     expect(isUuid(uuidv4())).toBe(true);
   });
 
+  it("accepts canonical UUIDs with database-assigned version and variant bits", () => {
+    // PostgreSQL's uuid type stores canonical UUID bit patterns without requiring
+    // RFC 4122 version/variant markers. Local fixtures and older clients may use them.
+    expect(isUuid("550e8400-e29b-01d4-0716-446655440000")).toBe(true);
+  });
+
   it("returns false for empty string", () => {
     expect(isUuid("")).toBe(false);
   });

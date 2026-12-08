@@ -1,6 +1,9 @@
+import { BackButton, createBackButtonSpec, IOS_HEADER_BUTTON_STYLE } from "@/components/BackButton";
 import { GlassView } from "@/components/GlassView";
 import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
-import React, { ReactNode, useMemo } from "react";
+import { DESIGN_TOKENS } from "@/constants/designTokens";
+import { useRouter } from "expo-router";
+import React, { ReactNode, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Platform,
@@ -12,18 +15,33 @@ import Animated, {
   Extrapolation,
   interpolate,
   useAnimatedStyle,
+  useReducedMotion,
   type SharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  isHeaderButton,
+  type HeaderAccessorySpec,
+  type HeaderButtonSpec,
+  type HeaderControlSpec,
+} from "@/components/header/headerTypes";
+import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
+import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
+import { useIOSHeaderRegistration } from "@/contexts/IOSHeaderCoordinatorContext";
+import { getExpandedHeaderCollapseRange } from "@/utils/headerMotion";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
-export const DEFAULT_EXPANDED_HEIGHT = 140;
+// Fallback height while the shared Skia title measures its actual line count.
+export const DEFAULT_EXPANDED_HEIGHT = DESIGN_TOKENS.layout.expandedHeaderHeight;
 export const DEFAULT_STANDARD_HEIGHT = 64;
+/** Visible iOS navigation-bar toolbar height with a transparent native header. */
+export const IOS_NATIVE_STANDARD_HEIGHT = DESIGN_TOKENS.layout.iosNativeStandardHeaderHeight;
 /** Vertical padding inside the header bottom slot (below nav / above list). */
 export const HEADER_BOTTOM_SLOT_PADDING_TOP = 13;
 export const HEADER_BOTTOM_SLOT_PADDING_BOTTOM = 17;
-export const HEADER_BOTTOM_SLOT_PADDING_HORIZONTAL = 12;
+/** Slot content owns the 20pt gutter, so horizontal scrollers can run edge to edge. */
+export const HEADER_BOTTOM_SLOT_PADDING_HORIZONTAL = 0;
 /** Reserved height for StandardHeader / ExpandedHeader bottom slot (includes slot padding). */
 export const DEFAULT_BOTTOM_HEIGHT =
   HEADER_BOTTOM_SLOT_PADDING_TOP + 44 + HEADER_BOTTOM_SLOT_PADDING_BOTTOM;
@@ -39,6 +57,10 @@ export interface HeaderProps {
   leading?: ReactNode;
   /** Components rendered on the far right */
   actions?: ReactNode[];
+  /** Native action descriptors for controls that do not originate as React pressables. */
+  nativeActions?: HeaderButtonSpec[];
+  /** Render iOS toolbar controls separately on screens with independent round actions. */
+  iosSeparateActions?: boolean;
   /** Center the title instead of left-aligning */
   centered?: boolean;
   /**
@@ -50,6 +72,8 @@ export interface HeaderProps {
   standardHeight?: number;
   /** Component rendered below the nav bar (e.g. search input) */
   bottom?: ReactNode;
+  /** Explicit height for the bottom slot. Measured or estimated by the caller. */
+  bottomHeight?: number;
 }
 
 export interface ExpandedHeaderProps extends HeaderProps {
@@ -57,12 +81,16 @@ export interface ExpandedHeaderProps extends HeaderProps {
   scrollY: SharedValue<number>;
   /** Title shown in the compact/collapsed nav bar. Defaults to `title`. */
   collapsedTitle?: string;
+  /** Keep the compact title centered while the expanded title follows native large-title alignment. */
+  expandedCentered?: boolean;
+  /** Additional vertical space above the expanded title, in points. */
+  expandedTitleTopSpacing?: number;
+  /** Keep the large title expanded while the screen refreshes at the top. */
+  expandedTitlePinned?: boolean;
   /** Optional subtitle shown only in the expanded state */
   subtitle?: string;
   /** Full height of the header when scrolled to top (excludes safe-area & bottom) */
   expandedHeight?: number;
-  /** Explicit height for the `bottom` slot.  Measured or estimated by caller. */
-  bottomHeight?: number;
   /**
    * When true, shows a spinner in the nav bar on iOS while the list refresh runs.
    * Native `RefreshControl` renders under this absolutely-positioned header, so it
@@ -71,6 +99,215 @@ export interface ExpandedHeaderProps extends HeaderProps {
   refreshing?: boolean;
   /** Spinner color for {@link ExpandedHeaderProps.refreshing} (iOS). */
   refreshTintColor?: string;
+}
+
+function displayContent(value: ReactNode, prefix: string): React.ReactElement {
+  const parts = (Array.isArray(value) ? value : [value]).flatMap((item, index) => {
+    if (typeof item === "string" || typeof item === "number") {
+      return [
+        <Text key={`${prefix}-text-${index}`} style={styles.headerButtonText}>
+          {item}
+        </Text>,
+      ];
+    }
+    if (React.isValidElement(item)) return [React.cloneElement(item, { key: `${prefix}-child-${index}` })];
+    return [];
+  });
+  if (parts.length === 1) return parts[0];
+  return <View style={styles.headerButtonContent}>{parts}</View>;
+}
+
+function getNativeTextLabel(value: ReactNode): string | undefined {
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  if (Array.isArray(value)) {
+    const labels = value.map(getNativeTextLabel);
+    return labels.every((label) => label !== undefined) ? labels.join("") : undefined;
+  }
+  if (!React.isValidElement(value)) return undefined;
+  if (value.type !== Text && value.type !== React.Fragment) return undefined;
+  return getNativeTextLabel((value.props as { children?: ReactNode }).children);
+}
+
+const HEADER_SYSTEM_IMAGES = {
+  "updates-inbox": "bell.badge",
+  profile: "person.crop.circle",
+  settings: "gearshape",
+  queue: "tray.full",
+  filters: "line.3.horizontal.decrease",
+  "month-select": "calendar",
+  "how-to-import": "book.closed",
+  "capture-settings": "gearshape",
+  delete: "trash",
+  save: "checkmark",
+  done: "checkmark",
+  confirm: "checkmark",
+  feedback: "bubble.left",
+  "vault-starting-balance": "banknote",
+  "tx-list": "doc.text",
+} satisfies Record<string, NonNullable<HeaderButtonSpec["systemImage"]>>;
+
+const HEADER_ICON_COMPONENTS = {
+  Bell: "bell",
+  BookOpen: "book.closed",
+  Calendar: "calendar",
+  CalendarDays: "calendar",
+  Check: "checkmark",
+  ChevronLeft: "chevron.left",
+  Cog: "gearshape",
+  FileText: "doc.text",
+  MessageCircle: "bubble.left",
+  Settings: "gearshape",
+  Smartphone: "iphone",
+  Trash: "trash",
+  User: "person.crop.circle",
+} satisfies Record<string, NonNullable<HeaderButtonSpec["systemImage"]>>;
+
+function getNativeSystemImage(value: ReactNode): HeaderButtonSpec["systemImage"] {
+  if (Array.isArray(value)) {
+    return value.map(getNativeSystemImage).find(Boolean);
+  }
+  if (!React.isValidElement(value)) return undefined;
+
+  const component = value.type as { displayName?: string; name?: string };
+  const componentName = component.displayName ?? component.name ?? "";
+  const symbol = HEADER_ICON_COMPONENTS[componentName as keyof typeof HEADER_ICON_COMPONENTS];
+  if (symbol) return symbol;
+
+  return getNativeSystemImage(
+    (value.props as { children?: ReactNode }).children,
+  );
+}
+
+function getHeaderLabel(element: React.ReactElement, key: string, side: "leading" | "action"): string {
+  const props = element.props as { accessibilityLabel?: string; children?: ReactNode };
+  if (props.accessibilityLabel?.trim()) return props.accessibilityLabel;
+  const plainText = (value: ReactNode): string => {
+    if (typeof value === "string" || typeof value === "number") return String(value);
+    if (Array.isArray(value)) return value.map(plainText).filter(Boolean).join(" ");
+    if (React.isValidElement(value)) return plainText((value.props as { children?: ReactNode }).children);
+    return "";
+  };
+  const text = plainText(props.children).trim();
+  if (text) return text;
+  const keyLabels: Record<string, string> = {
+    settings: "Open budget settings",
+    queue: "Open sync queue",
+    filters: "Filters and sort",
+    "month-select": "Choose month",
+    "how-to-import": "How to import",
+    delete: "Delete selected items",
+    save: "Save",
+    feedback: "Send feedback",
+    "vault-starting-balance": "Set or edit starting balance",
+  };
+  const normalizedKey = key.replace(/^[.$]+/, "");
+  return keyLabels[normalizedKey] ??
+    `${side === "leading" ? "Open" : "Activate"} ${normalizedKey.replace(/[-_]/g, " ") || "header action"}`;
+}
+
+function toHeaderControl(
+  node: ReactNode,
+  index: number,
+  side: "leading" | "action",
+  fallbackBack: () => void,
+): HeaderControlSpec | undefined {
+  if (node == null || node === false) return undefined;
+  if (!React.isValidElement(node)) {
+    if (typeof node === "string" || typeof node === "number") {
+      const accessory: HeaderAccessorySpec = {
+        id: `${side}-${index}`,
+        content: displayContent(node, `${side}-${index}`),
+      };
+      return accessory;
+    }
+    return undefined;
+  }
+
+  const componentType = node.type as { displayName?: string; name?: string };
+  if (
+    node.type === BackButton ||
+    componentType.displayName === "BackButton" ||
+    componentType.name === "BackButton"
+  ) {
+    const props = node.props as { label?: string; onPress?: () => void; morphId?: string };
+    return createBackButtonSpec({ ...props, fallback: fallbackBack });
+  }
+
+  const props = node.props as {
+    key?: string;
+    onPress?: (event?: unknown) => void;
+    disabled?: boolean;
+    accessibilityLabel?: string;
+    children?: ReactNode;
+    morphId?: string;
+    variant?: HeaderButtonSpec["variant"];
+    iosStyle?: HeaderButtonSpec["iosStyle"];
+    iosShape?: HeaderButtonSpec["iosShape"];
+    iosIsolated?: boolean;
+    badge?: HeaderButtonSpec["badge"];
+  };
+  const key = String(node.key ?? props.key ?? `${side}-${index}`).replace(/^[.$]+/, "");
+  const id = `${side}-${key.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+  if (typeof props.onPress === "function") {
+    const originalLabel = getNativeTextLabel(props.children)?.trim();
+    const nativeLabel = key === "skip" && originalLabel && originalLabel.length > 15
+      ? "Later"
+      : originalLabel;
+    const systemImage = HEADER_SYSTEM_IMAGES[key as keyof typeof HEADER_SYSTEM_IMAGES] ??
+      getNativeSystemImage(props.children) ??
+      (!nativeLabel ? "ellipsis" : undefined);
+    const action: HeaderButtonSpec = {
+      id,
+      morphId: props.morphId ?? (key === "settings" ? "budget-settings" : undefined),
+      accessibilityLabel: getHeaderLabel(node, key, side),
+      label: nativeLabel || undefined,
+      systemImage,
+      variant: props.variant ?? (key === "save" || key === "done" || key === "confirm"
+        ? "primary"
+        : key === "delete"
+          ? "destructive"
+          : "secondary"),
+      role: key === "delete" ? "destructive" : "default",
+      iosStyle: props.iosStyle,
+      iosShape: props.iosShape,
+      iosIsolated: props.iosIsolated,
+      onPress: () => props.onPress?.(),
+      disabled: props.disabled,
+      badge: props.badge,
+    };
+    return action;
+  }
+
+  // Explicit isolated leading accessories are used for route-specific native
+  // overflow menus; all other leading controls remain native back actions.
+  if (side === "leading" && props.iosIsolated) {
+    return {
+      id,
+      content: displayContent(node, id),
+      iosIsolated: true,
+    } satisfies HeaderAccessorySpec;
+  }
+
+  // Leading controls are navigation actions. Keep them native even when a caller
+  // wraps its BackButton in a React element that obscures the component identity.
+  if (side === "leading") {
+    return createBackButtonSpec({ fallback: fallbackBack });
+  }
+
+  return {
+    id,
+    content: displayContent(node, id),
+    iosIsolated: props.iosIsolated,
+  } satisfies HeaderAccessorySpec;
+}
+
+function toHeaderControls(
+  nodes: ReactNode[] | undefined,
+  fallbackBack: () => void,
+): HeaderControlSpec[] {
+  return (nodes ?? [])
+    .map((node, index) => toHeaderControl(node, index, "action", fallbackBack))
+    .filter((control): control is HeaderControlSpec => control != null);
 }
 
 // ─── Height utility ───────────────────────────────────────────────────────────
@@ -105,12 +342,14 @@ export function getExpandedHeaderHeight({
  * reserved width so the flex-1 title is geometrically centred in the row.
  * LEADING_WIDTH is the fixed width we always allocate for the leading side.
  */
-const LEADING_WIDTH = 44;
+const LEADING_WIDTH = Platform.OS === "android" ? 88 : 44;
 
 interface NavBarContentProps {
   title: string;
   leading?: ReactNode;
   actions?: ReactNode[];
+  nativeActions?: HeaderButtonSpec[];
+  fallbackBack: () => void;
   centered?: boolean;
   centeredSideWidth?: number;
   titleStyle?: object | object[];
@@ -127,6 +366,8 @@ const NavBarContent: React.FC<NavBarContentProps> = ({
   title,
   leading,
   actions,
+  nativeActions,
+  fallbackBack,
   centered = false,
   centeredSideWidth,
   titleStyle,
@@ -145,6 +386,14 @@ const NavBarContent: React.FC<NavBarContentProps> = ({
   const leadingSideWidth = hasLeading || centered
     ? (centered ? centeredSideWidth ?? LEADING_WIDTH : LEADING_WIDTH)
     : 0;
+  const renderAndroidButton = (node: ReactNode, index: number, side: "leading" | "action") => {
+    if (Platform.OS !== "android") return node;
+    if (side === "leading") return node;
+    const control = toHeaderControl(node, index, side, fallbackBack);
+    return control && isHeaderButton(control)
+      ? <AndroidNativeHeaderButton key={control.id} button={control} />
+      : node;
+  };
 
   return (
     <>
@@ -154,7 +403,7 @@ const NavBarContent: React.FC<NavBarContentProps> = ({
         !isExpandedHeader && { width: leadingSideWidth },
         isExpandedHeader && { minWidth: leadingSideWidth }
       ]}>
-        {leading}
+        {leading == null ? null : renderAndroidButton(leading, 0, "leading")}
       </View>
 
       {/* Title — flex:1 with min width when actions present so title stays readable on small screens */}
@@ -182,7 +431,14 @@ const NavBarContent: React.FC<NavBarContentProps> = ({
         ]}>
         {actions?.map((action, i) => (
           <View key={i} style={styles.actionItem}>
-            {action}
+            {Platform.OS === "ios"
+              ? <View style={IOS_HEADER_BUTTON_STYLE}>{action}</View>
+              : renderAndroidButton(action, i, "action")}
+          </View>
+        ))}
+        {Platform.OS === "android" && nativeActions?.map((button) => (
+          <View key={button.id} style={styles.actionItem}>
+            <AndroidNativeHeaderButton button={button} />
           </View>
         ))}
       </View>
@@ -196,14 +452,58 @@ export const StandardHeader: React.FC<HeaderProps> = ({
   title,
   leading,
   actions,
+  nativeActions,
+  iosSeparateActions = false,
   centered = false,
   centeredSideWidth,
   bottom,
+  bottomHeight: bottomHeightProp,
   standardHeight = DEFAULT_STANDARD_HEIGHT,
 }) => {
   const insets = useSafeAreaInsets();
-  const bottomH = bottom ? DEFAULT_BOTTOM_HEIGHT : 0;
+  const router = useRouter();
+  const fallbackBack = () => router.back();
+  const bottomH = bottom
+    ? (bottomHeightProp ?? DEFAULT_BOTTOM_HEIGHT)
+    : 0;
   const totalHeight = insets.top + standardHeight + bottomH;
+  const leadingControl = toHeaderControl(leading, 0, "leading", fallbackBack);
+  const headerControls = [
+    ...toHeaderControls(actions, fallbackBack),
+    ...(nativeActions ?? []),
+  ];
+
+  useIOSHeaderRegistration({
+    visible: true,
+    title,
+    leading: leadingControl,
+    actions: headerControls,
+    iosSeparateActions,
+    bottom,
+    bottomHeight: bottomH,
+    centered,
+    centeredSideWidth,
+    standardHeight,
+  });
+
+  if (Platform.OS === "ios") {
+    if (!bottom || isIOS26OrLater()) return null;
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[styles.container, { height: totalHeight }]}
+      >
+        <View
+          style={[
+            styles.bottomSlot,
+            { top: insets.top + standardHeight, height: bottomH },
+          ]}
+        >
+          {bottom}
+        </View>
+      </View>
+    );
+  }
 
   return (
     <View style={[styles.container, { height: totalHeight }]}>
@@ -212,7 +512,9 @@ export const StandardHeader: React.FC<HeaderProps> = ({
       ) : (
         <GlassView intensity={80} tint="dark" style={StyleSheet.absoluteFill} />
       )}
-      <View style={[styles.border, { top: totalHeight - 1 }]} />
+      {Platform.OS === "android" ? (
+        <View style={[styles.border, { top: totalHeight - 1 }]} />
+      ) : null}
 
       <View
         style={[
@@ -228,6 +530,8 @@ export const StandardHeader: React.FC<HeaderProps> = ({
           title={title}
           leading={leading}
           actions={actions}
+          nativeActions={nativeActions}
+          fallbackBack={fallbackBack}
           centered={centered}
           centeredSideWidth={centeredSideWidth}
         />
@@ -255,16 +559,40 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
   subtitle,
   leading,
   actions,
+  nativeActions,
   bottom,
   bottomHeight: bottomHeightProp,
   centered = false,
   centeredSideWidth,
-  expandedHeight = DEFAULT_EXPANDED_HEIGHT,
-  standardHeight = DEFAULT_STANDARD_HEIGHT,
+  expandedCentered,
+  expandedTitleTopSpacing = 0,
+  expandedTitlePinned = false,
+  iosSeparateActions = false,
+  expandedHeight: expandedHeightOverride,
+  standardHeight: standardHeightProp = DEFAULT_STANDARD_HEIGHT,
   refreshing = false,
   refreshTintColor = PULL_REFRESH_EMERALD,
 }) => {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const reduceMotion = useReducedMotion();
+  const [measuredExpandedHeight, setMeasuredExpandedHeight] = useState<number | undefined>();
+  const standardHeight =
+    Platform.OS === "ios" && isIOS26OrLater()
+      ? IOS_NATIVE_STANDARD_HEIGHT
+      : standardHeightProp;
+  const expandedHeight =
+    expandedHeightOverride ?? measuredExpandedHeight ?? DEFAULT_EXPANDED_HEIGHT;
+  const fallbackBack = () => router.back();
+  const handleExpandedHeightChange = useCallback(
+    (height: number) => {
+      if (expandedHeightOverride != null) return;
+      setMeasuredExpandedHeight((current) =>
+        current != null && Math.abs(current - height) < 0.5 ? current : height,
+      );
+    },
+    [expandedHeightOverride],
+  );
 
   const navActions = useMemo(() => {
     const base = (actions ?? []).filter(Boolean) as ReactNode[];
@@ -285,14 +613,40 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
   // Resolve heights
   const bottomH = bottom ? (bottomHeightProp ?? DEFAULT_BOTTOM_HEIGHT) : 0;
   // Distance the header travels before it is fully collapsed
-  const collapseRange = expandedHeight - standardHeight;
+  const collapseRange = getExpandedHeaderCollapseRange(expandedHeight, standardHeight);
 
   // Total pixel heights
   const totalExpandedH = insets.top + expandedHeight + bottomH;
   const totalStandardH = insets.top + standardHeight + bottomH;
 
+  useIOSHeaderRegistration({
+    visible: true,
+    title,
+    collapsedTitle: collapsedTitle ?? title,
+    leading: toHeaderControl(leading, 0, "leading", fallbackBack),
+    actions: [
+      ...toHeaderControls(navActions, fallbackBack),
+      ...(nativeActions ?? []),
+    ],
+    bottom,
+    bottomHeight: bottomH,
+    expandedTitle: title,
+    expandedSubtitle: subtitle,
+    expandedCentered: expandedCentered ?? centered,
+    expandedTitleTopSpacing,
+    expandedTitlePinned,
+    iosSeparateActions,
+    scrollY,
+    expandedHeight,
+    onExpandedHeightChange:
+      expandedHeightOverride == null ? handleExpandedHeightChange : undefined,
+    standardHeight,
+    centered,
+  });
+
   // ── Compact background: fades in as header collapses ──────────────────────
   const compactBgStyle = useAnimatedStyle(() => {
+    if (expandedTitlePinned) return { opacity: 0 };
     const opacity = interpolate(
       scrollY.value,
       [collapseRange * 0.5, collapseRange * 0.85],
@@ -304,6 +658,9 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
 
   // ── Expanded content: fades out + scales down as user scrolls ─────────────
   const expandedContentStyle = useAnimatedStyle(() => {
+    if (expandedTitlePinned) {
+      return { opacity: 1, transform: [{ scale: 1 }, { translateY: 0 }] };
+    }
     const opacity = interpolate(
       scrollY.value,
       [0, collapseRange * 0.55],
@@ -328,6 +685,9 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
 
   // ── Compact title: slides up + fades in (cross-fades with expanded title) ─
   const compactTitleStyle = useAnimatedStyle(() => {
+    if (expandedTitlePinned) {
+      return { opacity: 0, transform: [{ translateY: 8 }] };
+    }
     const opacity = interpolate(
       scrollY.value,
       [collapseRange * 0.5, collapseRange * 0.85],
@@ -345,14 +705,47 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
 
   // ── Bottom slot: follows the collapsing header bottom edge ────────────────
   const bottomSlotStyle = useAnimatedStyle(() => {
-    const top = interpolate(
-      scrollY.value,
-      [0, collapseRange],
-      [insets.top + expandedHeight, insets.top + standardHeight],
-      Extrapolation.CLAMP,
+    const progress = expandedTitlePinned
+      ? 0
+      : collapseRange <= 0
+      ? 1
+      : Platform.OS === "ios" && reduceMotion
+        ? (scrollY.value >= collapseRange * 0.5 ? 1 : 0)
+        : interpolate(
+            scrollY.value,
+            [0, collapseRange],
+            [0, 1],
+            Extrapolation.CLAMP,
+          );
+    if (Platform.OS === "ios") {
+      return { transform: [{ translateY: collapseRange * (1 - progress) }] };
+    }
+    return {
+      top: insets.top + standardHeight + collapseRange * (1 - progress),
+    };
+  }, [collapseRange, insets.top, reduceMotion, scrollY, standardHeight]);
+
+  if (Platform.OS === "ios") {
+    if (isIOS26OrLater()) return null;
+    return (
+      <View
+        pointerEvents="box-none"
+        style={[styles.container, { height: totalExpandedH }]}
+      >
+        {bottom ? (
+          <Animated.View
+            style={[
+              styles.bottomSlot,
+              { top: insets.top + standardHeight, height: bottomH },
+              bottomSlotStyle,
+            ]}
+          >
+            {bottom}
+          </Animated.View>
+        ) : null}
+      </View>
     );
-    return { top };
-  });
+  }
 
   return (
     /*
@@ -374,7 +767,9 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
         ) : (
           <GlassView intensity={70} tint="dark" style={StyleSheet.absoluteFill} />
         )}
-        <View style={[styles.border, { top: totalStandardH - 1 }]} />
+        {Platform.OS === "android" ? (
+          <View style={[styles.border, { top: totalStandardH - 1 }]} />
+        ) : null}
       </Animated.View>
 
       {/* ── Nav bar row (leading + animated compact title + actions) ─────── */}
@@ -392,6 +787,8 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
           title={collapsedTitle ?? title}
           leading={leading}
           actions={navActions}
+          nativeActions={nativeActions}
+          fallbackBack={fallbackBack}
           centered={centered}
           centeredSideWidth={centeredSideWidth}
           animatedTitleStyle={compactTitleStyle}
@@ -416,8 +813,12 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
           style={[
             styles.expandedInner,
             centered && styles.expandedInnerCentered,
+          expandedTitleTopSpacing > 0 && {
+            transform: [{ translateY: expandedTitleTopSpacing }],
+          },
           ]}>
           <Text
+              maxFontSizeMultiplier={1}
             numberOfLines={2}
             ellipsizeMode="tail"
             style={[
@@ -428,6 +829,7 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
           </Text>
           {subtitle && (
             <Text
+              maxFontSizeMultiplier={1}
               numberOfLines={3}
               ellipsizeMode="tail"
               style={[
@@ -437,6 +839,7 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
               {subtitle}
             </Text>
           )}
+          {!subtitle && <View style={styles.expandedSubtitlePlaceholder} />}
         </View>
       </Animated.View>
 
@@ -458,6 +861,21 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
+  nativeHeaderActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  headerButtonContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerButtonText: {
+    color: "#F8FAFC",
+    fontSize: 14,
+    ...DESIGN_TOKENS.typography.buttonLabel,
+  },
   /* Outer shell — absolute, full width, never clips */
   container: {
     position: "absolute",
@@ -552,7 +970,7 @@ const styles = StyleSheet.create({
   /* Compact title text */
   standardTitleText: {
     color: "#ffffff",
-    fontSize: 17,
+    fontSize: DESIGN_TOKENS.typography.expandedHeader.compactTitleSize,
     fontWeight: "600",
     fontFamily: "Figtree-SemiBold",
     letterSpacing: -0.2,
@@ -575,17 +993,22 @@ const styles = StyleSheet.create({
   },
   expandedTitleText: {
     color: "#ffffff",
-    fontSize: 30,
+    fontSize: DESIGN_TOKENS.typography.expandedHeader.titleSize,
+    lineHeight: DESIGN_TOKENS.typography.expandedHeader.titleLineHeight,
     fontWeight: "700",
     fontFamily: "Figtree-Bold",
     letterSpacing: -0.8,
   },
   subtitleText: {
     color: "#94a3b8",
-    fontSize: 15,
-    lineHeight: 20,
-    marginTop: 6,
+    fontSize: DESIGN_TOKENS.typography.expandedHeader.subtitleSize,
+    lineHeight: DESIGN_TOKENS.typography.expandedHeader.subtitleLineHeight,
+    marginTop: DESIGN_TOKENS.typography.expandedHeader.subtitleGap,
     fontFamily: "Figtree-Regular",
+  },
+  expandedSubtitlePlaceholder: {
+    height: DESIGN_TOKENS.typography.expandedHeader.subtitleLineHeight,
+    marginTop: DESIGN_TOKENS.typography.expandedHeader.subtitleGap,
   },
 
   /* Bottom slot (search bar, tabs, etc.) */

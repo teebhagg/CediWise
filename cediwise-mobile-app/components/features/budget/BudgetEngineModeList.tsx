@@ -1,11 +1,12 @@
 import { useAppToast } from "@/hooks/useAppToast";
+import { useAuth } from "@/hooks/useAuth";
+import { useBudget } from "@/hooks/useBudget";
+import { normalizeBudgetEngineMode } from "@/utils/budgetEngine";
 import { log } from "@/utils/logger";
 import * as Haptics from "expo-haptics";
 import { useCallback, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { ListGroup, PressableFeedback, Separator } from "heroui-native";
-
-import { useBudgetScreenState } from "./useBudgetScreenState";
 
 const LIST_GROUP_CONTAINER_CLASS =
   "rounded-xl overflow-hidden bg-[rgba(18,22,33,0.9)]";
@@ -30,10 +31,14 @@ const OPTIONS = [
 
 export function BudgetEngineModeList() {
   const { showInfo } = useAppToast();
-  const { derived, budget } = useBudgetScreenState();
+  const { user } = useAuth();
+  // The budget data hook only: the full screen state is far heavier to mount.
+  const budget = useBudget(user?.id);
   const [loading, setLoading] = useState(false);
   const isUpdatingRef = useRef(false);
-  const currentMode = derived.budgetEngineMode ?? "auto_apply_safe_rules";
+  const currentMode = normalizeBudgetEngineMode(
+    budget.state?.prefs?.budgetEngineMode ?? null,
+  );
 
   const onItemPress = useCallback((fn: () => void) => async () => {
     try {

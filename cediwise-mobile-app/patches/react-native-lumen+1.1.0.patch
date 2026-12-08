@@ -1,0 +1,28 @@
+diff --git a/node_modules/react-native-lumen/lib/module/components/TourTooltip.js b/node_modules/react-native-lumen/lib/module/components/TourTooltip.js
+index d9d0c86..cd5c5e2 100644
+--- a/node_modules/react-native-lumen/lib/module/components/TourTooltip.js
++++ b/node_modules/react-native-lumen/lib/module/components/TourTooltip.js
+@@ -130,6 +130,11 @@ export const TourTooltip = /*#__PURE__*/memo(() => {
+       style.top = safeTargetY + safeTargetHeight + 20;
+       style.bottom = undefined;
+     }
++    // Keep the whole card on screen, whatever the target or text size.
++    style.top = Math.max(
++      60,
++      Math.min(style.top, SCREEN_HEIGHT - safeTooltipHeight - 40)
++    );
+     return style;
+   });
+   if (!currentStepData) return null;
+diff --git a/node_modules/react-native-lumen/lib/module/components/TourZone.js b/node_modules/react-native-lumen/lib/module/components/TourZone.js
+index d9e6b0d..e3ecef3 100644
+--- a/node_modules/react-native-lumen/lib/module/components/TourZone.js
++++ b/node_modules/react-native-lumen/lib/module/components/TourZone.js
+@@ -56,7 +56,6 @@ export const TourZone = ({
+ 
+   // The critical lock for the UI thread
+   const isScrolling = useSharedValue(false);
+-  console.log(`zoneGlowRadius ${stepKey}`, zoneGlowRadius);
+   const resolvedZoneStyle = useMemo(() => ({
+     ...zoneStyle,
+     ...(zonePadding !== undefined && {

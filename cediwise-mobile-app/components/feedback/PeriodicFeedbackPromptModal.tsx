@@ -3,7 +3,8 @@ import { AppTextField } from "@/components/AppTextField";
 import * as Haptics from "expo-haptics";
 import { MessageCircle, Star } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type Props = {
   visible: boolean;

@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import {
   extractUserData,
+  getStoredAuthData,
   persistAuthAndVerify,
   refreshStoredSession,
 } from "../utils/auth";
@@ -12,38 +13,53 @@ import { routeAfterAuth } from "../utils/authRouting";
 import { log } from "../utils/logger";
 import { supabase } from "../utils/supabase";
 import { reportError } from "../utils/telemetry";
+import {
+  getAuthSessionEpoch,
+  isAuthSessionEpochCurrent,
+  isAuthSessionExplicitlyInvalidated,
+} from "../utils/authSessionPolicy";
 
 const MAX_RETRIES = 2;
+/** After this, a saved sign-in opens the app without waiting for the server. */
+const STARTUP_DEADLINE_MS = 3000;
 
 export default function Index() {
   const [isLoading, setIsLoading] = useState(true);
   const { refreshAuth } = useAuth();
   const cancelledRef = useRef(false);
+  const startupAuthEpochRef = useRef<number | null>(null);
+  const canCommitStartup = useCallback(() => {
+    const expectedEpoch = startupAuthEpochRef.current;
+    return expectedEpoch !== null &&
+      !cancelledRef.current &&
+      isAuthSessionEpochCurrent(expectedEpoch) &&
+      !isAuthSessionExplicitlyInvalidated();
+  }, []);
 
   const checkSession = useCallback(async () => {
     try {
-      if (cancelledRef.current) return;
+      if (!canCommitStartup()) return;
       if (!supabase) {
-        if (!cancelledRef.current) router.replace("/auth");
+        if (canCommitStartup()) router.replace("/auth");
         return;
       }
       // 1) Fast path: use local auth, refreshing if needed.
       const storedAuth = await refreshStoredSession();
-      if (cancelledRef.current) return;
+      if (!canCommitStartup()) return;
       if (storedAuth?.user?.id) {
         log.debug("Using stored auth data for user:", storedAuth.user.email);
         await refreshAuth();
-        if (cancelledRef.current) return;
-        await routeAfterAuth(storedAuth);
+        if (!canCommitStartup()) return;
+        await routeAfterAuth(storedAuth, canCommitStartup);
         return;
       }
 
       // 2) Fallback: check Supabase persisted session and store locally.
       const { data, error } = await supabase.auth.getSession();
-      if (cancelledRef.current) return;
+      if (!canCommitStartup()) return;
       if (error) {
         log.error("Session check error:", error);
-        if (!cancelledRef.current) router.replace("/onboarding");
+        if (canCommitStartup()) router.replace("/onboarding");
         return;
       }
 
@@ -62,35 +78,37 @@ export default function Index() {
           expiresAt,
           user: userData,
         });
-        if (cancelledRef.current) return;
+        if (!canCommitStartup()) return;
         if (!stored?.user?.id) {
           log.error("Auth data not persisted; not navigating");
-          if (!cancelledRef.current) router.replace("/onboarding");
+          if (canCommitStartup()) router.replace("/onboarding");
           return;
         }
         await refreshAuth();
-        if (cancelledRef.current) return;
-        await routeAfterAuth(stored);
+        if (!canCommitStartup()) return;
+        await routeAfterAuth(stored, canCommitStartup);
         return;
       }
 
       log.debug("No session found, redirecting to onboarding");
-      if (!cancelledRef.current) router.replace("/onboarding");
+      if (canCommitStartup()) router.replace("/onboarding");
     } catch (e) {
       log.error("Error checking session:", e);
       throw e;
     } finally {
       setIsLoading(false);
     }
-  }, [refreshAuth]);
+  }, [canCommitStartup, refreshAuth]);
 
   useEffect(() => {
     cancelledRef.current = false;
+    const startupAuthEpoch = getAuthSessionEpoch();
+    startupAuthEpochRef.current = startupAuthEpoch;
     let retries = 0;
 
     const run = async () => {
       while (retries <= MAX_RETRIES) {
-        if (cancelledRef.current) return;
+        if (!canCommitStartup()) return;
         setIsLoading(true);
         try {
           await checkSession();
@@ -104,7 +122,7 @@ export default function Index() {
               operation: "index_session_retries",
               screen: "/index",
             });
-            if (!cancelledRef.current) router.replace("/onboarding");
+            if (canCommitStartup()) router.replace("/onboarding");
             return;
           }
           await new Promise((r) => setTimeout(r, 500 * retries));
@@ -112,11 +130,24 @@ export default function Index() {
       }
     };
 
+    const deadline = setTimeout(async () => {
+      const saved = await getStoredAuthData();
+      if (
+        !saved?.user?.id ||
+        !canCommitStartup()
+      ) return;
+      cancelledRef.current = true;
+      log.warn("Startup timed out; opening with the saved sign-in");
+      void refreshAuth();
+      router.replace("/(tabs)");
+    }, STARTUP_DEADLINE_MS);
+
     void run();
     return () => {
+      clearTimeout(deadline);
       cancelledRef.current = true;
     };
-  }, [checkSession]);
+  }, [canCommitStartup, checkSession, refreshAuth]);
 
   return (
     <View

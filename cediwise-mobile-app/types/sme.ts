@@ -48,6 +48,9 @@ export interface SMETransaction {
   paymentMethod: PaymentMethod | null;
   vatApplicable: boolean;
   vatAmount: number;
+  auditReason?: string | null;
+  /** Server row version used to reject stale offline corrections. */
+  revision?: number;
   notes: string | null;
   createdAt: string;
   updatedAt: string;
@@ -69,12 +72,14 @@ export type ThresholdStatus =
   | "ok"
   | "warning_60"
   | "approaching_80"
+  | "at_threshold"
   | "over_threshold"
+  | "mixed_review_required"
   | "services_no_threshold";
 
 export interface ThresholdInfo {
   status: ThresholdStatus;
-  annualTurnover: number;
+  turnoverLast12Months: number;
   threshold: number;
   percentage: number;
   message: string;

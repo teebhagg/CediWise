@@ -2,7 +2,8 @@ import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { memo, useCallback } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import Animated from 'react-native-reanimated';
 
 import { formatCurrency } from '../../../utils/formatCurrency';
@@ -64,7 +65,7 @@ function SalaryDashboardSectionInner({
         : 'Enter your gross salary to compute SSNIT, PAYE, and net take-home.';
 
   return (
-    <AnimatedView style={animatedStyle} className="mb-7">
+    <AnimatedView style={animatedStyle}>
       <View className="mb-4">
         <Text className="text-white text-lg font-semibold mb-2">{sectionTitle}</Text>
         <Text className="text-slate-400 text-xs">{sectionSubtitle}</Text>
@@ -146,7 +147,7 @@ function SalaryDashboardSectionInner({
             salary={incomeTaxSummary.gross}
             breakdown={{
               ssnit: incomeTaxSummary.totalSsnit,
-              nhis: incomeTaxSummary.totalNhis,
+              nhifTransfer: incomeTaxSummary.totalNhifTransfer,
               paye: incomeTaxSummary.totalPaye,
               netTakeHome: incomeTaxSummary.net,
               gross: incomeTaxSummary.gross,

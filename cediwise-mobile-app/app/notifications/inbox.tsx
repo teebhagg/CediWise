@@ -1,3 +1,5 @@
+import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
+import { Button } from '@/components/PlatformButton';
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { StandardHeader } from "@/components/CediWiseHeader";
@@ -11,22 +13,15 @@ import {
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
-import { Button } from "heroui-native";
+
 import { ChevronRight, Inbox, Megaphone } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Platform,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { AppDialog } from "@/components/AppDialog";
 import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 function formatSentAt(iso: string | null): string {
   if (!iso) return "";
@@ -52,15 +47,20 @@ function previewLine(item: AnnouncementInboxItem): string {
 }
 
 export default function AnnouncementInboxScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
+  const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const insets = useSafeAreaInsets();
   const reducedMotion = useReducedMotion();
   const { user } = useAuth();
   const { showError } = useAppToast();
   const items = useAnnouncementInboxStore((s) => s.items);
   const loading = useAnnouncementInboxStore((s) => s.loading);
+  const loadingMore = useAnnouncementInboxStore((s) => s.loadingMore);
+  const hasMore = useAnnouncementInboxStore((s) => s.hasMore);
   const lastError = useAnnouncementInboxStore((s) => s.lastError);
-  const clearLastError = useAnnouncementInboxStore((s) => s.clearLastError);
+  const loadMoreError = useAnnouncementInboxStore((s) => s.loadMoreError);
   const refresh = useAnnouncementInboxStore((s) => s.refresh);
+  const loadMore = useAnnouncementInboxStore((s) => s.loadMore);
   const markRead = useAnnouncementInboxStore((s) => s.markRead);
 
   const [refreshing, setRefreshing] = useState(false);
@@ -77,13 +77,6 @@ export default function AnnouncementInboxScreen() {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    if (lastError) {
-      showError("Couldn’t load updates", lastError);
-      clearLastError();
-    }
-  }, [lastError, showError, clearLastError]);
-
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
     await load();
@@ -97,11 +90,12 @@ export default function AnnouncementInboxScreen() {
       if (!userId) return;
       await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       if (!item.read) {
-        await markRead(userId, item.id);
+        const saved = await markRead(userId, item.id);
+        if (!saved) showError("Couldn’t save read status", "Close and reopen this update to try again.");
       }
       setDetailItem(item);
     },
-    [userId, markRead],
+    [userId, markRead, showError],
   );
 
   const closeDetail = useCallback(async () => {
@@ -130,7 +124,7 @@ export default function AnnouncementInboxScreen() {
   return (
     <View className="flex-1 bg-black">
       <StandardHeader
-        title="Updates"
+        title="Announcements"
         leading={<BackButton />}
         centered
       />
@@ -148,37 +142,87 @@ export default function AnnouncementInboxScreen() {
           keyExtractor={(it) => it.id}
           contentContainerStyle={{
             paddingTop: headerBottomOffset + 6,
-            paddingHorizontal: 16,
+            paddingHorizontal: 20,
             paddingBottom: insets.bottom + 20,
             flexGrow: 1,
           }}
+          onScroll={onPullScroll}
+          scrollEventThrottle={16}
           refreshControl={
-            <RefreshControl
+            <PullRefreshControl
+              pullY={pullY} scrollY={pullScrollY}
               refreshing={refreshing}
               onRefresh={() => void onRefresh()}
-              tintColor={PULL_REFRESH_EMERALD}
-              colors={[PULL_REFRESH_EMERALD]}
             />
           }
-          ListEmptyComponent={
-            <View className="flex-1 items-center justify-center py-20 px-6">
-              <View className="w-16 h-16 rounded-2xl bg-emerald-500/15 items-center justify-center mb-4">
-                <Inbox size={32} color="#34d399" />
-              </View>
-              <Text
-                style={{ fontFamily: "Figtree-Bold" }}
-                className="text-white text-lg text-center mb-2"
-              >
-                No updates yet
+          onEndReached={() => {
+            if (userId) void loadMore(userId);
+          }}
+          onEndReachedThreshold={0.35}
+          ListHeaderComponent={<>
+            <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+            {items.length > 0 && lastError ? (
+            <Card tone="warning" padding="sm" className="mb-3">
+              <Text style={{ fontFamily: "Figtree-Medium" }} className="text-amber-100 text-sm mb-2">
+                Couldn’t refresh all updates. Check your connection and try again.
               </Text>
-              <Text
-                style={{ fontFamily: "Figtree-Regular" }}
-                className="text-slate-400 text-center text-sm leading-5"
-              >
-                When we send an announcement, it will appear here. Turn on push
-                notifications in Profile to get alerts.
+              <Button variant="outline" onPress={() => void onRefresh()} accessibilityLabel="Retry loading updates">
+                <Button.Label>Try again</Button.Label>
+              </Button>
+            </Card>
+          ) : undefined}
+          </>}
+          ListFooterComponent={loadMoreError ? (
+            <View className="items-center py-4">
+              <Text style={{ fontFamily: "Figtree-Medium" }} className="text-amber-100 text-sm mb-2">
+                Couldn’t load older updates. Your current list is unchanged.
               </Text>
+              <Button variant="outline" onPress={() => { if (userId) void loadMore(userId); }} accessibilityLabel="Retry loading older updates">
+                <Button.Label>Try again</Button.Label>
+              </Button>
             </View>
+          ) : loadingMore ? (
+            <View className="py-4"><ActivityIndicator color={PULL_REFRESH_EMERALD} /></View>
+          ) : hasMore ? (
+            <View className="items-center py-4">
+              <Button variant="outline" onPress={() => { if (userId) void loadMore(userId); }} accessibilityLabel="Load older updates">
+                <Button.Label>Load older updates</Button.Label>
+              </Button>
+            </View>
+          ) : undefined}
+          ListEmptyComponent={
+            lastError ? (
+              <View className="flex-1 items-center justify-center py-20 px-6">
+                <Text accessibilityRole="header" style={{ fontFamily: "Figtree-Bold" }} className="text-white text-lg text-center mb-2">
+                  Couldn’t load updates
+                </Text>
+                <Text style={{ fontFamily: "Figtree-Regular" }} className="text-slate-400 text-center text-sm leading-5 mb-4">
+                  Check your connection and try again. Your updates will appear here when they load.
+                </Text>
+                <Button variant="outline" onPress={() => void onRefresh()} accessibilityLabel="Retry loading updates">
+                  <Button.Label>Try again</Button.Label>
+                </Button>
+              </View>
+            ) : (
+              <View className="flex-1 items-center justify-center py-20 px-6">
+                <View className="w-16 h-16 rounded-2xl bg-emerald-500/15 items-center justify-center mb-4">
+                  <Inbox size={32} color="#34d399" />
+                </View>
+                <Text
+                  style={{ fontFamily: "Figtree-Bold" }}
+                  className="text-white text-lg text-center mb-2"
+                >
+                  No updates yet
+                </Text>
+                <Text
+                  style={{ fontFamily: "Figtree-Regular" }}
+                  className="text-slate-400 text-center text-sm leading-5"
+                >
+                  When we send an announcement, it will appear here. Turn on push
+                  notifications in Profile to get alerts.
+                </Text>
+              </View>
+            )
           }
           renderItem={({ item, index }) => {
             const preview = previewLine(item);
@@ -192,12 +236,16 @@ export default function AnnouncementInboxScreen() {
                     : `Unread update: ${item.title}. Double tap to read.`
                 }
                 style={({ pressed }) => ({
+                  width: "100%",
                   opacity: pressed ? 0.88 : 1,
                   transform: [{ scale: pressed ? 0.99 : 1 }],
                 })}
-                className="mb-1.5"
+                className="mb-1.5 w-full"
               >
-                <Card className="border border-white/10 overflow-hidden bg-[rgba(18,22,33,0.9)]">
+                <Card
+                  padding="none"
+                  className="w-full overflow-hidden"
+                >
                   <View className="flex-row items-center gap-2 px-2.5 py-2 min-h-[48px]">
                     {!item.read ? (
                       <View
@@ -213,7 +261,7 @@ export default function AnnouncementInboxScreen() {
                     <Text
                       style={{ fontFamily: "Figtree-Medium" }}
                       className="text-[15px] text-slate-200 flex-1 min-w-0 leading-5"
-                      numberOfLines={1}
+                      numberOfLines={2}
                       ellipsizeMode="tail"
                     >
                       {preview}
@@ -248,7 +296,7 @@ export default function AnnouncementInboxScreen() {
                 {row}
               </Animated.View>
             );
-          }}
+          }} {...headerScrollIndicator}
         />
       )}
 

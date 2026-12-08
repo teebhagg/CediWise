@@ -6,6 +6,11 @@ import type {
 
 const ISO_YMD = /^\d{4}-\d{2}-\d{2}$/;
 
+/** Formats a calendar day without shifting it through UTC. */
+export function toLocalDateYmd(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 /**
  * True when `ymd` is a non-empty YYYY-MM-DD string that exists on the calendar
  * (local date parts; no time zone shift).
@@ -73,15 +78,34 @@ export function toMonthlyEquivalentAmount(
   }
 }
 
+/** The database refuses an end date earlier than the start date. */
+export function recurringEndDateError(
+  endDate: string | null | undefined,
+  startDate: string,
+): string | null {
+  return endDate && endDate < startDate
+    ? `End date can't be before the start date (${startDate}).`
+    : null;
+}
+
+export type RecurringStatus = "active" | "upcoming" | "paused" | "ended";
+
+export function recurringStatus(
+  expense: { isActive: boolean; startDate?: string | null; endDate?: string | null },
+  date: Date = new Date(),
+): RecurringStatus {
+  const day = toLocalDateYmd(date);
+  if (expense.endDate && expense.endDate < day) return "ended";
+  if (!expense.isActive) return "paused";
+  if (expense.startDate && expense.startDate > day) return "upcoming";
+  return "active";
+}
+
 export function recurringExpenseEffectiveOnDate(
   expense: RecurringExpense,
   date: Date = new Date(),
 ): boolean {
-  if (!expense.isActive) return false;
-  const day = date.toISOString().slice(0, 10);
-  if (expense.startDate && expense.startDate > day) return false;
-  if (expense.endDate && expense.endDate < day) return false;
-  return true;
+  return recurringStatus(expense, date) === "active";
 }
 
 export function filterEffectiveRecurringExpenses(

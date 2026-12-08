@@ -8,6 +8,7 @@ import { usePersonalizationStore } from "@/stores/personalizationStore";
 import { useProfileVitalsStore } from "@/stores/profileVitalsStore";
 import { useProgressStore } from "@/stores/progressStore";
 import { useRecurringExpensesStore } from "@/stores/recurringExpensesStore";
+import { useVaultStore } from "@/stores/vaultStore";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import { useSmsTrackingStore } from "@/stores/smsTrackingStore";
 import { stopMoMoSmsListener } from "@/services/androidSmsListener";
@@ -21,6 +22,7 @@ import { cancelTourPersistence } from "@/utils/tourSessionGuard";
  * Keeps prior user data from persisting until hooks re-run.
  */
 export async function resetStoresOnLogout(): Promise<void> {
+  useVaultStore.getState().resetForLogout();
   stopMoMoSmsListener();
   await stopAndClearNativeMoMoCapture();
   suspendOnboardingRemotePersist();

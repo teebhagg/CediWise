@@ -1,7 +1,7 @@
 /** @jest-environment node */
 
 import { ALL_MOMO_NETWORKS } from "@/constants/smsImport";
-import { configureNativeMoMoCapture, pauseNativeMoMoCapture } from "../androidMoMoQueue";
+import { configureNativeMoMoCapture, isAllowedMoMoImportUrl, pauseNativeMoMoCapture } from "../androidMoMoQueue";
 
 const configure = jest.fn().mockResolvedValue(true);
 const pause = jest.fn().mockResolvedValue(true);
@@ -115,5 +115,21 @@ describe("configureNativeMoMoCapture", () => {
     await expect(older).resolves.toBe(false);
     expect(pause).not.toHaveBeenCalled();
     expect(configure).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("isAllowedMoMoImportUrl", () => {
+  it("allows HTTPS endpoints in every build", () => {
+    expect(isAllowedMoMoImportUrl("https://api.example.test/import", false)).toBe(true);
+  });
+
+  it("allows the Android emulator host only in development", () => {
+    expect(isAllowedMoMoImportUrl("http://10.0.2.2:3000/api/v1/sms-import", true)).toBe(true);
+    expect(isAllowedMoMoImportUrl("http://10.0.2.2:3000/api/v1/sms-import", false)).toBe(false);
+  });
+
+  it("rejects non-loopback HTTP and lookalike hosts", () => {
+    expect(isAllowedMoMoImportUrl("http://192.168.1.20:3000/import", true)).toBe(false);
+    expect(isAllowedMoMoImportUrl("http://10.0.2.2.example.test:3000/import", true)).toBe(false);
   });
 });

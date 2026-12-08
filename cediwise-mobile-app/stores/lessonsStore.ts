@@ -30,6 +30,21 @@ function getBundledFallbackLessons(): Lesson[] {
   );
 }
 
+/** Preserve the complete curriculum when a partially seeded server returns rows. */
+export function mergeLessonsWithBundledFallback(
+  remoteLessons: Lesson[],
+  bundledLessons: Lesson[] = getBundledFallbackLessons(),
+): Lesson[] {
+  const remoteById = new Map(remoteLessons.map((lesson) => [lesson.id, lesson]));
+  const merged = bundledLessons.map((lesson) => remoteById.get(lesson.id) ?? lesson);
+  const bundledIds = new Set(bundledLessons.map((lesson) => lesson.id));
+
+  return [
+    ...merged,
+    ...remoteLessons.filter((lesson) => !bundledIds.has(lesson.id)),
+  ];
+}
+
 export type LessonsStoreState = {
   lessons: Lesson[];
   loading: boolean;
@@ -75,14 +90,11 @@ export const useLessonsStore = create<LessonsStore>((set) => ({
           verified_by: row.verified_by,
           version: row.version,
           last_updated: row.last_updated,
+          last_verified_at: row.last_verified_at ?? null,
           content: row.content ?? null,
         }));
 
-        if (mapped.length === 0) {
-          set({ lessons: getBundledFallbackLessons() });
-        } else {
-          set({ lessons: mapped });
-        }
+        set({ lessons: mergeLessonsWithBundledFallback(mapped) });
       } else {
         set({ lessons: getBundledFallbackLessons() });
       }

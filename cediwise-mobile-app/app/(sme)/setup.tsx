@@ -21,15 +21,10 @@ import {
   Wrench,
 } from "lucide-react-native";
 import { useCallback, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 type BusinessType = "goods" | "services" | "mixed";
 
@@ -60,6 +55,7 @@ const BUSINESS_TYPE_OPTIONS: {
 ];
 
 export default function SMESetupScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sme = useSmeLedger();
@@ -121,7 +117,7 @@ export default function SMESetupScreen() {
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" {...headerScrollIndicator}
       >
         <View style={{ height: insets.top + (DEFAULT_STANDARD_HEIGHT || 64) }} />
 
@@ -167,7 +163,7 @@ export default function SMESetupScreen() {
 
           {businessType && businessType !== "goods" && (
             <Text style={styles.serviceWarning}>
-              All service providers must register for VAT regardless of turnover under Act 1151.
+              Act 1177 extends the GH₵750,000 rolling threshold to taxable goods and services. This tracker uses recorded sales and cannot classify your supplies; confirm your registration position with GRA or a tax professional.
             </Text>
           )}
         </View>
@@ -261,7 +257,7 @@ const styles = StyleSheet.create({
     backgroundColor: "#000",
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 60,
   },
   section: {

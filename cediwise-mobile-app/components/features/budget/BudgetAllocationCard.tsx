@@ -5,12 +5,12 @@ import { ProgressBar } from './ProgressBar';
 
 interface BucketTotals {
   monthlyNetIncome: number;
-  spentByBucket: { needs: number; wants: number; savings: number };
+  spentByBucket: { needs: number | null; wants: number | null; savings: number | null };
   needsLimit: number;
   wantsLimit: number;
   savingsLimit: number;
-  spentTotal: number;
-  unspentThisMonth: number;
+  spentTotal: number | null;
+  unspentThisMonth: number | null;
 }
 
 interface BudgetAllocationCardProps {
@@ -25,25 +25,27 @@ export function BudgetAllocationCard({
   totals,
 }: BudgetAllocationCardProps) {
   if (!visible || !totals) return null;
+  const exact = totals.spentTotal !== null;
 
   return (
-    <Card className="">
+    <Card>
       <Text className="text-white text-lg font-semibold">{allocationTitle}</Text>
       <Text className="text-muted-foreground text-sm mt-1">
         Monthly net income: ₵{formatCurrency(totals.monthlyNetIncome)}
       </Text>
+      {!exact && <Text className="text-amber-300 text-xs mt-2">Spending totals unavailable while history refreshes.</Text>}
 
       <View className="mt-3.5 gap-3.5">
         <View>
           <View className="flex-row justify-between">
             <Text className="text-slate-200 font-medium">Needs</Text>
             <Text className="text-slate-400 font-medium">
-              ₵{formatCurrency(totals.spentByBucket.needs)} / ₵{formatCurrency(totals.needsLimit)}
+              {totals.spentByBucket.needs == null ? "—" : `₵${formatCurrency(totals.spentByBucket.needs)}`} / ₵{formatCurrency(totals.needsLimit)}
             </Text>
           </View>
           <View className="mt-2">
             <ProgressBar
-              value={totals.needsLimit > 0 ? totals.spentByBucket.needs / totals.needsLimit : 0}
+              value={exact && totals.spentByBucket.needs != null && totals.needsLimit > 0 ? totals.spentByBucket.needs / totals.needsLimit : 0}
             />
           </View>
         </View>
@@ -52,12 +54,12 @@ export function BudgetAllocationCard({
           <View className="flex-row justify-between">
             <Text className="text-slate-200 font-medium">Wants</Text>
             <Text className="text-slate-400 font-medium">
-              ₵{formatCurrency(totals.spentByBucket.wants)} / ₵{formatCurrency(totals.wantsLimit)}
+              {totals.spentByBucket.wants == null ? "—" : `₵${formatCurrency(totals.spentByBucket.wants)}`} / ₵{formatCurrency(totals.wantsLimit)}
             </Text>
           </View>
           <View className="mt-2">
             <ProgressBar
-              value={totals.wantsLimit > 0 ? totals.spentByBucket.wants / totals.wantsLimit : 0}
+              value={exact && totals.spentByBucket.wants != null && totals.wantsLimit > 0 ? totals.spentByBucket.wants / totals.wantsLimit : 0}
             />
           </View>
         </View>
@@ -66,14 +68,14 @@ export function BudgetAllocationCard({
           <View className="flex-row justify-between">
             <Text className="text-slate-200 font-medium">Savings</Text>
             <Text className="text-slate-400 font-medium">
-              ₵{formatCurrency(totals.spentByBucket.savings)} / ₵
+              {totals.spentByBucket.savings == null ? "—" : `₵${formatCurrency(totals.spentByBucket.savings)}`} / ₵
               {formatCurrency(totals.savingsLimit)}
             </Text>
           </View>
           <View className="mt-2">
             <ProgressBar
               value={
-                totals.savingsLimit > 0 ? totals.spentByBucket.savings / totals.savingsLimit : 0
+                exact && totals.spentByBucket.savings != null && totals.savingsLimit > 0 ? totals.spentByBucket.savings / totals.savingsLimit : 0
               }
             />
           </View>
@@ -83,7 +85,7 @@ export function BudgetAllocationCard({
       <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row justify-between items-center">
         <Text className="text-slate-400 text-sm font-medium">Unspent this month</Text>
         <Text className="text-emerald-400 font-bold text-base">
-          ₵{formatCurrency(totals.unspentThisMonth)}
+          {totals.unspentThisMonth == null ? "—" : `₵${formatCurrency(totals.unspentThisMonth)}`}
         </Text>
       </View>
     </Card>

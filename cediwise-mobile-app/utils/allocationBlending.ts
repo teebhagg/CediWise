@@ -31,10 +31,27 @@ export function getHistoricalAvgByCategory(
 
   if (cycleIds.length < MIN_CYCLES_FOR_BLEND) return result;
 
+  const includedCycles = state.cycles.filter((cycle) => cycleIds.includes(cycle.id));
+  const earliestIncludedCycle = includedCycles
+    .map((cycle) => cycle.startDate)
+    .sort()[0];
+  const includedCycleEnds = includedCycles.map((cycle) => cycle.endDate).sort();
+  const latestIncludedCycleEnd = includedCycleEnds[includedCycleEnds.length - 1];
+  const coverage = state.historyCoverage;
+  const confirmedIds = new Set(state.historyConfirmedIds ?? []);
+  if (
+    !coverage?.revision || coverage.state !== "complete" || !earliestIncludedCycle || !latestIncludedCycleEnd ||
+    coverage.windowStart > earliestIncludedCycle ||
+    coverage.windowEnd < latestIncludedCycleEnd ||
+    state.transactions.some((transaction) => cycleIds.includes(transaction.cycleId) && !confirmedIds.has(transaction.id))
+  ) {
+    return result;
+  }
+
   const spentByKeyAndCycle = new Map<string, number[]>();
 
   for (const cycleId of cycleIds) {
-    const cycleCats = state.categories.filter((c) => c.cycleId === cycleId);
+    const cycleCats = state.categories.filter((c) => c.cycleId === cycleId && !c.isArchived);
     for (const cat of cycleCats) {
       const key = `${cat.bucket}:${cat.name}`;
       const spent = state.transactions

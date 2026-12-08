@@ -1,6 +1,8 @@
 import {
   DEFAULT_WEEKLY_WEEKDAY,
   evaluateShouldRescheduleReminders,
+  hasExplicitReminderOptIn,
+  hasReminderOptInAfterProfileRead,
   normalizeLegacyReminderFrequency,
   pickAiReminderForDay,
   REMINDER_SCHEDULE_VERSION,
@@ -9,6 +11,31 @@ import {
 } from "../reminderScheduleLogic";
 
 describe("reminderScheduleLogic", () => {
+  it("requires an explicit reminder opt-in", () => {
+    expect(hasExplicitReminderOptIn({ "N-REMINDER": true })).toBe(true);
+    expect(hasExplicitReminderOptIn({ "N-REMINDER": false })).toBe(false);
+    expect(hasExplicitReminderOptIn({})).toBe(false);
+    expect(hasExplicitReminderOptIn(null)).toBe(false);
+    expect(hasExplicitReminderOptIn(undefined)).toBe(false);
+    expect(hasExplicitReminderOptIn({ "N-REMINDER": "true" })).toBe(false);
+  });
+
+  it("fails closed when the profile preference read errors or returns no profile", () => {
+    expect(
+      hasReminderOptInAfterProfileRead(
+        { notification_preferences: { "N-REMINDER": true } },
+        new Error("profile read failed"),
+      ),
+    ).toBe(false);
+    expect(hasReminderOptInAfterProfileRead(null, null)).toBe(false);
+    expect(
+      hasReminderOptInAfterProfileRead(
+        { notification_preferences: { "N-REMINDER": true } },
+        null,
+      ),
+    ).toBe(true);
+  });
+
   it("normalizes all legacy frequencies to twice_weekly", () => {
     expect(normalizeLegacyReminderFrequency("daily")).toBe("twice_weekly");
     expect(normalizeLegacyReminderFrequency("weekly")).toBe("twice_weekly");

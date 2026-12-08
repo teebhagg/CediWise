@@ -10,6 +10,7 @@ import { log } from "@/utils/logger";
 import { pickUnseenMessage } from "./notificationMessages";
 import {
   evaluateShouldRescheduleReminders,
+  hasReminderOptInAfterProfileRead,
   pickAiReminderForDay,
   REMINDER_SCHEDULE_VERSION,
   REMINDER_SLOTS,
@@ -18,6 +19,15 @@ import {
   type ReminderSlotDay,
 } from "./reminderScheduleLogic";
 import { getISOWeekLabel } from "@/utils/weekLabel";
+import { uuidv4 } from "@/utils/uuid";
+import {
+  toNotificationPermissionState,
+  type NotificationPermissionState,
+} from "@/utils/notificationPermission";
+import {
+  createNotificationResponseDeduper,
+  getNotificationResponseKey,
+} from "@/utils/notificationResponseDeduper";
 
 const REMINDER_ID_KEY = "@cediwise_notification_weekly_reminder_id";
 const REMINDER_VERSION_KEY = "@cediwise_notification_daily_reminder_version";
@@ -34,6 +44,8 @@ const GATE_COMPLETED_KEY = "@cediwise_notification_gate_completed";
 const NEXT_ROUTE_KEY = "@cediwise_notification_gate_next_route";
 const DISABLED_BY_USER_KEY = "@cediwise_notification_disabled_by_user";
 const REMINDER_FREQUENCY_KEY = "@cediwise_notification_reminder_frequency";
+const HANDLED_RESPONSE_KEYS_KEY = "@cediwise_notification_handled_responses_v1";
+const REMINDER_DIAGNOSTICS_KEY = "@cediwise_notification_reminder_diagnostics_v1";
 const DEFAULT_CHANNEL_ID = "cediwise-default";
 const TOKEN_REFRESH_THROTTLE_MS = 24 * 60 * 60 * 1000;
 
@@ -42,9 +54,11 @@ let receiveListener: Notifications.EventSubscription | null = null;
 
 let notificationUserId: string | null = null;
 
-const NAV_DEBOUNCE_MS = 2000;
-let lastNavTime = 0;
-let lastNavLink: string | null = null;
+const processNotificationResponseOnce = createNotificationResponseDeduper({
+  storage: AsyncStorage,
+  storageKey: HANDLED_RESPONSE_KEYS_KEY,
+  clearLastResponse: () => Notifications.clearLastNotificationResponse(),
+});
 
 Notifications.setNotificationHandler({
   handleNotification: async () => ({
@@ -71,7 +85,6 @@ async function ensureAndroidChannel() {
   await Notifications.setNotificationChannelAsync(DEFAULT_CHANNEL_ID, {
     name: "CediWise Alerts",
     importance: Notifications.AndroidImportance.HIGH,
-    sound: "default",
     vibrationPattern: [0, 250, 250, 250],
     lockscreenVisibility: Notifications.AndroidNotificationVisibility.PUBLIC,
   });
@@ -81,13 +94,105 @@ function handleNotificationNavigation(data: Record<string, unknown> | undefined)
   const deepLink = typeof data?.deep_link === "string" ? data.deep_link : null;
   const target =
     deepLink && deepLink.startsWith("/") ? deepLink : "/notifications/inbox";
-  const now = Date.now();
-  if (target === lastNavLink && now - lastNavTime < NAV_DEBOUNCE_MS) {
-    return;
-  }
-  lastNavLink = target;
-  lastNavTime = now;
   router.push(target as never);
+}
+
+async function handleNotificationResponse(response: Notifications.NotificationResponse): Promise<void> {
+  const data = response.notification.request.content.data as Record<string, unknown> | undefined;
+  try {
+    await processNotificationResponseOnce(getNotificationResponseKey(response), () => {
+      if (isExpenseReminderData(data)) {
+        handleExpenseReminderReceived(data);
+      }
+      void recordNotificationDiagnostic("response_opened", {
+        target: notificationTargetPath(data),
+      });
+      handleNotificationNavigation(data);
+    });
+  } catch (error) {
+    log.warn("Could not process notification response", error);
+  }
+}
+
+function notificationTargetPath(
+  data: Record<string, unknown> | undefined,
+): "expenses" | "inbox" | "other" {
+  const deepLink = typeof data?.deep_link === "string" ? data.deep_link : "";
+  if (deepLink.startsWith("/expenses")) return "expenses";
+  if (deepLink.startsWith("/notifications/inbox")) return "inbox";
+  return "other";
+}
+
+type NotificationDiagnosticEvent = {
+  id: string;
+  type: "schedule_registered" | "schedule_failed" | "token_refreshed" | "response_opened";
+  at: string;
+  target?: "expenses" | "inbox" | "other";
+};
+
+async function recordNotificationDiagnostic(
+  type: NotificationDiagnosticEvent["type"],
+  extra: Pick<NotificationDiagnosticEvent, "target"> = {},
+): Promise<void> {
+  try {
+    const previous = await AsyncStorage.getItem(REMINDER_DIAGNOSTICS_KEY);
+    let events: NotificationDiagnosticEvent[] = [];
+    if (previous) {
+      try {
+        const parsed: unknown = JSON.parse(previous);
+        if (Array.isArray(parsed)) events = parsed as NotificationDiagnosticEvent[];
+      } catch {
+        // Replace corrupt local diagnostics with a fresh bounded record.
+      }
+    }
+    const next = [
+      { id: uuidv4(), type, at: new Date().toISOString(), ...extra },
+      ...events,
+    ].slice(0, 20);
+    await AsyncStorage.setItem(REMINDER_DIAGNOSTICS_KEY, JSON.stringify(next));
+  } catch (error) {
+    log.warn("Could not persist local notification diagnostics", error);
+  }
+}
+
+export async function getNextExpenseReminderDate(): Promise<Date | null> {
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const registeredSlots = scheduled.filter((request) =>
+      isExpenseReminderData(request.content?.data),
+    ).length;
+    if (registeredSlots < REMINDER_SLOTS.length) return null;
+
+    const dates = await Promise.all(
+      REMINDER_SLOTS.map((slot) =>
+        Notifications.getNextTriggerDateAsync({
+          type: "weekly",
+          weekday: slot.expoWeekday,
+          hour: 20,
+          minute: 0,
+        }),
+      ),
+    );
+    const next = dates.filter((date): date is number => typeof date === "number").sort((a, b) => a - b)[0];
+    return next === undefined ? null : new Date(next);
+  } catch (error) {
+    log.warn("Could not determine next reminder time", error);
+    return null;
+  }
+}
+
+export async function retryNotificationSetup(userId: string): Promise<boolean> {
+  if (!userId) return false;
+  try {
+    const { granted } = await Notifications.getPermissionsAsync();
+    if (!granted || !(await isRemindersOptedIn(userId))) return false;
+    if (!(await scheduleExpenseReminders(userId, true))) return false;
+    if (isPushEnabled() && !(await syncExpoPushToken(userId))) return false;
+    return true;
+  } catch (error) {
+    log.warn("Notification setup retry failed", error);
+    return false;
+  }
 }
 
 async function ensurePermissions(): Promise<boolean> {
@@ -212,7 +317,7 @@ type AIReminderRow = {
 };
 
 async function isRemindersOptedIn(userId: string): Promise<boolean> {
-  if (!supabase) return true;
+  if (!supabase) return false;
   try {
     const { data, error } = await supabase
       .from("profiles")
@@ -220,11 +325,45 @@ async function isRemindersOptedIn(userId: string): Promise<boolean> {
       .eq("id", userId)
       .maybeSingle();
 
-    if (error || !data) return true;
-    const prefs = data.notification_preferences as Record<string, unknown> | null;
-    return prefs?.["N-REMINDER"] !== false;
-  } catch {
+    return hasReminderOptInAfterProfileRead(data, error);
+  } catch (error) {
+    log.warn("Could not verify reminder opt-in", error);
+    return false;
+  }
+}
+
+async function setReminderOptIn(userId: string, optedIn: boolean): Promise<boolean> {
+  if (!supabase) return false;
+  try {
+    const { data: profile, error: readError } = await supabase
+      .from("profiles")
+      .select("notification_preferences")
+      .eq("id", userId)
+      .maybeSingle();
+    if (readError || !profile) return false;
+
+    const current = profile.notification_preferences;
+    const preferences =
+      current && typeof current === "object" && !Array.isArray(current)
+        ? (current as Record<string, unknown>)
+        : {};
+    const { data, error } = await supabase
+      .from("profiles")
+      .update({
+        notification_preferences: { ...preferences, "N-REMINDER": optedIn },
+      })
+      .eq("id", userId)
+      .select("id")
+      .maybeSingle();
+
+    if (error || !data) {
+      if (error) log.warn("Could not save reminder consent", error.message);
+      return false;
+    }
     return true;
+  } catch (error) {
+    log.warn("Could not save reminder consent", error);
+    return false;
   }
 }
 
@@ -324,16 +463,16 @@ async function fetchAIReminders(userId: string): Promise<AIReminderRow[]> {
  *
  * Uses AI-generated copy from the server when available, otherwise the static pool.
  */
-export async function scheduleExpenseReminders(userId: string, force = false): Promise<void> {
+export async function scheduleExpenseReminders(userId: string, force = false): Promise<boolean> {
   await getReminderFrequency();
 
   if (!(await isRemindersOptedIn(userId))) {
     await cancelAllReminders();
-    return;
+    return false;
   }
 
   if (!(await shouldRescheduleReminders(userId, force))) {
-    return;
+    return true;
   }
 
   await cancelAllReminders();
@@ -344,6 +483,7 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
     [REMINDER_VERSION_KEY, REMINDER_SCHEDULE_VERSION],
     [REMINDER_SCHEDULED_WEEK_KEY, getISOWeekLabel()],
   ];
+  let registeredSlots = 0;
 
   for (const slot of REMINDER_SLOTS) {
     const slotAi = pickAiReminderForDay(aiMessages, slot.day);
@@ -370,8 +510,12 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
     );
 
     if (reminderId) {
+      registeredSlots += 1;
+      await recordNotificationDiagnostic("schedule_registered");
       const storageKey = slotStorageKey(slot.day);
       pairs.push([storageKey, reminderId]);
+    } else {
+      await recordNotificationDiagnostic("schedule_failed");
     }
   }
 
@@ -380,6 +524,7 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
     aiSlotsUsed === REMINDER_SLOTS.length ? "true" : "false",
   ]);
   await AsyncStorage.multiSet(pairs);
+  return registeredSlots === REMINDER_SLOTS.length;
 }
 
 function slotStorageKey(day: ReminderSlotDay): string {
@@ -459,20 +604,20 @@ async function upsertPushDevice(userId: string, expoPushToken: string) {
   }
 }
 
-export async function syncExpoPushToken(userId: string): Promise<void> {
-  if (!isPushEnabled() || !userId || !supabase) return;
+export async function syncExpoPushToken(userId: string): Promise<boolean> {
+  if (!isPushEnabled() || !userId || !supabase) return false;
 
   const projectId = resolveProjectId();
   if (!projectId) {
     log.warn("EAS project ID missing, unable to fetch Expo push token");
-    return;
+    return false;
   }
 
   const token = await Notifications.getExpoPushTokenAsync({ projectId });
   const expoPushToken = token.data;
 
   if (!expoPushToken) {
-    return;
+    return false;
   }
 
   await upsertPushDevice(userId, expoPushToken);
@@ -481,6 +626,8 @@ export async function syncExpoPushToken(userId: string): Promise<void> {
     [TOKEN_KEY, expoPushToken],
     [LAST_SYNC_KEY, new Date().toISOString()],
   ]);
+  await recordNotificationDiagnostic("token_refreshed");
+  return true;
 }
 
 export async function refreshPushTokenIfNeeded(userId: string): Promise<void> {
@@ -514,18 +661,28 @@ export async function deactivateCurrentDeviceToken(userId: string): Promise<void
   }
 }
 
-export async function getNotificationsEnabled(): Promise<boolean> {
+export async function getNotificationsEnabled(userId: string): Promise<boolean> {
   try {
     const { granted } = await Notifications.getPermissionsAsync();
     if (!granted) return false;
     const disabled = await AsyncStorage.getItem(DISABLED_BY_USER_KEY);
-    return disabled !== "true";
+    return disabled !== "true" && (await isRemindersOptedIn(userId));
   } catch {
     return false;
   }
 }
 
+export async function getNotificationPermissionStatus(): Promise<NotificationPermissionState> {
+  if (!isPushEnabled()) return "unavailable";
+  try {
+    return toNotificationPermissionState(await Notifications.getPermissionsAsync());
+  } catch {
+    return "unavailable";
+  }
+}
+
 export async function disablePushNotifications(userId: string): Promise<void> {
+  await setReminderOptIn(userId, false);
   await cancelAllReminders();
   await deactivateCurrentDeviceToken(userId);
   await AsyncStorage.setItem(DISABLED_BY_USER_KEY, "true");
@@ -536,7 +693,9 @@ export async function initNotificationSystem(userId: string | null): Promise<voi
 
   if (!isPushEnabled()) {
     if (userId) {
-      void useAnnouncementInboxStore.getState().refresh(userId);
+      void useAnnouncementInboxStore.getState().refresh(userId).catch((error) => {
+        log.warn("Announcement inbox refresh failed during notification setup", error);
+      });
     }
     return;
   }
@@ -545,11 +704,7 @@ export async function initNotificationSystem(userId: string | null): Promise<voi
 
   if (!responseListener) {
     responseListener = Notifications.addNotificationResponseReceivedListener((response: Notifications.NotificationResponse) => {
-      const data = response.notification.request.content.data as Record<string, unknown> | undefined;
-      if (data?.type === "expense_reminder") {
-        handleExpenseReminderReceived(data);
-      }
-      handleNotificationNavigation(data);
+      void handleNotificationResponse(response);
     });
   }
 
@@ -560,7 +715,9 @@ export async function initNotificationSystem(userId: string | null): Promise<voi
         handleExpenseReminderReceived(data);
       }
       if (notificationUserId) {
-        void useAnnouncementInboxStore.getState().refresh(notificationUserId);
+        void useAnnouncementInboxStore.getState().refresh(notificationUserId).catch((error) => {
+          log.warn("Announcement inbox refresh failed after notification", error);
+        });
       }
     });
   }
@@ -570,11 +727,7 @@ export async function initNotificationSystem(userId: string | null): Promise<voi
   try {
     const lastResponse = await Notifications.getLastNotificationResponseAsync();
     if (lastResponse) {
-      const data = lastResponse.notification.request.content.data as Record<string, unknown> | undefined;
-      if (data?.type === "expense_reminder") {
-        handleExpenseReminderReceived(data);
-      }
-      handleNotificationNavigation(data);
+      await handleNotificationResponse(lastResponse);
     }
   } catch (error) {
     log.warn("Notification init failed", error);
@@ -584,16 +737,19 @@ export async function initNotificationSystem(userId: string | null): Promise<voi
     try {
       const { granted } = await Notifications.getPermissionsAsync();
       if (!granted) return;
-      const enabled = await getNotificationsEnabled();
-      if (!enabled) return;
-      await scheduleExpenseReminders(userId);
+      // Always let the scheduler evaluate account consent. It cancels existing
+      // local reminders when consent is absent or the profile read fails.
+      const remindersEnabled = await scheduleExpenseReminders(userId);
+      if (!remindersEnabled) return;
       await refreshPushTokenIfNeeded(userId);
-    } catch {
-      // ignore
+    } catch (error) {
+      log.warn("Background notification setup failed", error);
     }
   })();
 
-  void useAnnouncementInboxStore.getState().refresh(userId);
+  void useAnnouncementInboxStore.getState().refresh(userId).catch((error) => {
+    log.warn("Announcement inbox refresh failed during notification setup", error);
+  });
 }
 
 export async function enablePushNotifications(userId: string): Promise<boolean> {
@@ -613,8 +769,18 @@ export async function enablePushNotifications(userId: string): Promise<boolean> 
   }
 
   try {
-    await scheduleExpenseReminders(userId, true);
-    await syncExpoPushToken(userId);
+    if (!(await setReminderOptIn(userId, true))) {
+      log.warn("Push enable flow stopped because reminder consent could not be saved");
+      return false;
+    }
+    if (!(await scheduleExpenseReminders(userId, true))) {
+      await disablePushNotifications(userId);
+      return false;
+    }
+    if (!(await syncExpoPushToken(userId))) {
+      await disablePushNotifications(userId);
+      return false;
+    }
     await AsyncStorage.removeItem(DISABLED_BY_USER_KEY);
     return true;
   } catch (error) {

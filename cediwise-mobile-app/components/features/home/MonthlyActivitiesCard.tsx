@@ -1,20 +1,18 @@
-import * as Haptics from 'expo-haptics';
-import { ChevronRight, Plus } from 'lucide-react-native';
-import { memo, useCallback } from 'react';
+import { Button } from '@/components/PlatformButton';
+import { ChevronRight } from 'lucide-react-native';
+import { memo } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Text, View } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import type { BudgetState, BudgetTransaction } from '../../../types/budget';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { Card } from '../../Card';
-import { Button } from 'heroui-native';
+
 
 export interface MonthlyActivitiesCardProps {
   recentExpenses: BudgetTransaction[];
   budgetState: BudgetState | null;
-  hasActiveCycle: boolean;
-  onRecordExpensePress: () => void;
   onSeeAllPress: () => void;
   animatedStyle?: StyleProp<ViewStyle>;
 }
@@ -24,27 +22,18 @@ const AnimatedView = Animated.createAnimatedComponent(View);
 function MonthlyActivitiesCardInner({
   recentExpenses,
   budgetState,
-  hasActiveCycle,
-  onRecordExpensePress,
   onSeeAllPress,
   animatedStyle,
 }: MonthlyActivitiesCardProps) {
+  const { fontScale } = useWindowDimensions();
+  const stackRows = fontScale >= 1.1;
   const topRecent = recentExpenses.slice(0, 3);
-
-  const handleRecordExpense = useCallback(async () => {
-    try {
-      await Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    } catch {
-      // ignore
-    }
-    onRecordExpensePress();
-  }, [onRecordExpensePress]);
 
   return (
     <AnimatedView style={animatedStyle}>
       <Card>
         <View className="gap-4">
-          <View className="flex-row items-center justify-between">
+          <View className={stackRows ? "flex-col items-start gap-2" : "flex-row items-center justify-between"}>
             <Text className="text-white text-lg font-semibold">
               Monthly activities
             </Text>
@@ -60,25 +49,12 @@ function MonthlyActivitiesCardInner({
             </Button>
           </View>
 
-          <Button
-            // variant='primary'
-            onPress={handleRecordExpense}
-            // className="min-h-[48px]"
-            isDisabled={!hasActiveCycle}
-          >
-            <Plus size={20} color="#020617" />
-            <Text className="text-slate-900 font-semibold text-base">
-              Add expense
-            </Text>
-          </Button>
-
           {topRecent.length === 0 ? (
-            <View className="flex-col items-center justify-center gap-2 p-4 rounded-sm bg-white/5 border border-white/5">
-              <Text className="text-slate-500 text-sm text-center">
-                No expenses this month yet. 
+            <Card padding="sm" className="flex-col items-center justify-center gap-2">
+              <Text className="text-slate-400 text-sm text-center">
+                New expenses will appear here.
               </Text>
-              <Text className="text-slate-400 font-medium">Tap above to add one.</Text>
-            </View>
+            </Card>
           ) : (
             <View className="gap-3">
               {topRecent.map((t) => {
@@ -87,9 +63,9 @@ function MonthlyActivitiesCardInner({
                 return (
                   <View
                     key={t.id}
-                    className="flex-row justify-between items-center py-2 border-b border-white/5 last:border-b-0"
+                    className={stackRows ? "flex-col items-start gap-1 py-3 border-b border-white/5 last:border-b-0" : "flex-row justify-between items-center py-2 border-b border-white/5 last:border-b-0"}
                   >
-                    <Text className="text-slate-200 text-sm" numberOfLines={1}>
+                    <Text className="text-slate-200 text-sm" numberOfLines={stackRows ? 2 : 1}>
                       {title}
                     </Text>
                     <Text className="text-red-300 text-sm font-medium">

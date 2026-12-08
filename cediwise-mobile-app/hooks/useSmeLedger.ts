@@ -11,6 +11,8 @@ import { flushSMEQueue, hydrateSMEFromRemote } from "@/utils/smeSync";
 import { reportError } from "@/utils/telemetry";
 import {
   computeAnnualTurnover,
+  computeRolling12MonthBusinessSales,
+  computeRolling12MonthTurnover,
   computeTotals,
   getThresholdInfo,
 } from "@/utils/vatEngine";
@@ -34,6 +36,7 @@ export function useSmeLedger() {
     deleteCategory,
     clearLocal,
     addToDraftBatch,
+    updateDraftBatch,
     removeFromDraftBatch,
     clearDraftBatch,
     getDraftBatchTransactions,
@@ -51,9 +54,19 @@ export function useSmeLedger() {
     [transactions, profile?.fiscalYearStartMonth],
   );
 
+  const turnoverLast12Months = useMemo(
+    () => computeRolling12MonthTurnover(transactions),
+    [transactions],
+  );
+
+  const businessSalesLast12Months = useMemo(
+    () => computeRolling12MonthBusinessSales(transactions),
+    [transactions],
+  );
+
   const threshold: ThresholdInfo = useMemo(
-    () => getThresholdInfo(annualTurnover, profile?.businessType ?? "goods"),
-    [annualTurnover, profile?.businessType],
+    () => getThresholdInfo(turnoverLast12Months, profile?.businessType ?? "goods"),
+    [turnoverLast12Months, profile?.businessType],
   );
 
   // Separate income and expense categories
@@ -98,13 +111,65 @@ export function useSmeLedger() {
 
   // Queue status
   const [pendingCount, setPendingCount] = useState(0);
+  const [syncError, setSyncError] = useState<string | null>(null);
+  const [syncConflictTransactionId, setSyncConflictTransactionId] = useState<string | null>(null);
+  const [queueStatusUserId, setQueueStatusUserId] = useState<string | null>(null);
   const retryTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const syncNowRef = useRef<(() => Promise<number | null | undefined>) | null>(null);
 
   const refreshQueue = useCallback(async () => {
-    if (!userId) return;
+    if (!userId) {
+      setPendingCount(0);
+      setSyncError(null);
+      setSyncConflictTransactionId(null);
+      return { syncError: null as string | null };
+    }
     const queue = await loadSMEQueue(userId);
     setPendingCount(queue.items.length);
+    const issue = queue.items.find((item) => item.terminalOutcome || item.lastError);
+    setSyncError(issue?.lastError ?? null);
+    const terminalItem = queue.items.find((item) => item.terminalOutcome);
+    const terminalId = terminalItem?.payload.id;
+    setSyncConflictTransactionId(typeof terminalId === "string" ? terminalId : null);
+    setQueueStatusUserId(userId);
+    return { syncError: issue?.lastError ?? null };
   }, [userId]);
+
+  useEffect(() => {
+    let active = true;
+    if (!userId) {
+      return () => {
+        active = false;
+      };
+    }
+
+    void loadSMEQueue(userId)
+      .then((queue) => {
+        if (!active) return;
+        setPendingCount(queue.items.length);
+        const issue = queue.items.find((item) => item.terminalOutcome || item.lastError);
+        setSyncError(issue?.lastError ?? null);
+        const terminalItem = queue.items.find((item) => item.terminalOutcome);
+        const terminalId = terminalItem?.payload.id;
+        setSyncConflictTransactionId(typeof terminalId === "string" ? terminalId : null);
+        setQueueStatusUserId(userId);
+      })
+      .catch((err) => {
+        reportError(err, { feature: "sme", operation: "load_sync_queue_status" });
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userId, transactions]);
+
+  // Other flushes (bootstrap, reconnect) empty the queue without telling this
+  // hook, so re-read it while something is shown as pending.
+  useEffect(() => {
+    if (pendingCount === 0) return;
+    const id = setInterval(() => { void refreshQueue().catch(() => undefined); }, 4000);
+    return () => clearInterval(id);
+  }, [pendingCount, refreshQueue]);
 
   // Sync with auto-retry on failure
   const syncNow = useCallback(async () => {
@@ -116,18 +181,30 @@ export function useSmeLedger() {
       retryTimeoutRef.current = null;
     }
 
-    const { failCount } = await flushSMEQueue(userId);
-    await refreshQueue();
+    const result = await flushSMEQueue(userId);
+    const queueStatus = await refreshQueue();
+
+    if (result.cancelled) return null;
+    if (result.error) setSyncError(result.error);
+    const failCount = Math.max(result.failCount, result.error ? 1 : 0);
 
     // Auto-retry after 10s if there were failures
     if (failCount > 0) {
       retryTimeoutRef.current = setTimeout(() => {
-        syncNow();
+        void syncNowRef.current?.();
       }, 10_000);
+    } else {
+      // Terminal conflicts are intentionally parked by the outbox. Preserve
+      // their visible recovery state instead of clearing it after a no-op retry.
+      setSyncError(queueStatus.syncError);
     }
 
     return failCount;
   }, [userId, refreshQueue]);
+
+  useEffect(() => {
+    syncNowRef.current = syncNow;
+  }, [syncNow]);
 
   // Cleanup retry timer on unmount
   useEffect(() => {
@@ -271,13 +348,18 @@ export function useSmeLedger() {
     totals,
     monthlyTotals,
     annualTurnover,
+    turnoverLast12Months,
+    businessSalesLast12Months,
     threshold,
     incomeCategories,
     expenseCategories,
     incomeTransactions,
     expenseTransactions,
     recentTransactions,
-    pendingCount,
+    pendingCount: queueStatusUserId === userId ? pendingCount : 0,
+    syncError: queueStatusUserId === userId ? syncError : null,
+    syncConflictTransactionId: queueStatusUserId === userId ? syncConflictTransactionId : null,
+    syncStatusReady: !userId || queueStatusUserId === userId,
 
     // Setup
     initForUser,
@@ -291,6 +373,7 @@ export function useSmeLedger() {
     syncBatch,
     isSyncing,
     addToDraftBatch,
+    updateDraftBatch,
     removeFromDraftBatch,
     clearDraftBatch,
     getDraftBatchTransactions,

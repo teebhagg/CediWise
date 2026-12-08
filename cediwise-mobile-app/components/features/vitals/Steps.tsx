@@ -1,7 +1,9 @@
+import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { LabeledTextInput } from "@/components/LabeledTextInput";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import type { GhanaTaxBreakdown } from "@/utils/ghanaTax";
+import { toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
 import {
   MAX_PRIORITY_EXPENSES,
   PRIORITY_EXPENSE_OPTIONS,
@@ -43,20 +45,11 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { memo, ReactNode, useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { GlassView } from "@/components/GlassView";
+import { Keyboard, KeyboardAvoidingView, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   Easing,
+  FadeInDown,
   runOnJS,
   useAnimatedStyle,
   useSharedValue,
@@ -83,6 +76,8 @@ import {
   BUDGET_TEMPLATE_LIST,
   recommendBudgetTemplate,
 } from "./budgetTemplates";
+import { Card } from "@/components/Card";
+import { adjustBudgetSplit } from "@/components/features/vitals/adjustBudgetSplit";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -128,29 +123,23 @@ const BUCKET_META: Record<RecurringExpenseBucket, { label: string; color: string
 const BUCKET_OPTIONS: RecurringExpenseBucket[] = ["needs", "wants"];
 
 const stepHeadingStyles = StyleSheet.create({
-  titleRow: { flexDirection: "row", alignItems: "center", gap: 10 },
-  iconBadge: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: "rgba(34,197,94,0.14)",
-    borderWidth: 1,
-    borderColor: "rgba(34,197,94,0.32)",
-    alignItems: "center",
-    justifyContent: "center",
+  step: {
+    color: "#9CA3AF",
+    fontFamily: "Figtree-Medium",
+    fontSize: 13,
   },
   title: {
     color: "#FFFFFF",
     fontFamily: "Figtree-Bold",
-    fontSize: 24,
+    fontSize: 28,
+    marginTop: 4,
     letterSpacing: -0.5,
-    flexShrink: 1,
   },
   subtitle: {
     color: "#94A3AF",
     fontFamily: "Figtree-Regular",
     fontSize: 13,
-    marginTop: 10,
+    marginTop: 8,
     lineHeight: 20,
   },
 });
@@ -168,17 +157,34 @@ const STRATEGY_META: Record<string, { label: string; color: string; bg: string }
 
 // ─── Shared UI ────────────────────────────────────────────────────────────────
 
-function StepHeading({ title, subtitle }: { title: string; subtitle?: string }) {
+/** True from the first time `open` is true, so hidden content is not mounted up front. */
+function useHasOpened(open: boolean): boolean {
+  const [hasOpened, setHasOpened] = useState(open);
+  if (open && !hasOpened) setHasOpened(true);
+  return hasOpened || open;
+}
+
+/** Heading rises into place on each step. Runs on the UI thread, after the step has mounted. */
+const headingEnter = (delay: number) =>
+  FadeInDown.duration(260)
+    .delay(delay)
+    .easing(Easing.out(Easing.cubic))
+    .withInitialValues({ transform: [{ translateY: 10 }] });
+
+/** Total steps in the budget setup wizard; keep in sync with `totalSteps` in app/vitals/index.tsx. */
+export const ONBOARDING_TOTAL_STEPS = 4;
+
+function StepHeading({ step, title, subtitle }: { step: number; title: string; subtitle?: string }) {
   return (
     <View>
-      <View style={stepHeadingStyles.titleRow}>
-        <View style={stepHeadingStyles.iconBadge}>
-          <Sparkles size={17} color="#22C55E" />
-        </View>
-        <Text style={stepHeadingStyles.title}>{title}</Text>
-      </View>
+      <Animated.View entering={headingEnter(0)}>
+        <Text style={stepHeadingStyles.step}>Step {step} of {ONBOARDING_TOTAL_STEPS}</Text>
+        <Text accessibilityRole="header" style={stepHeadingStyles.title}>{title}</Text>
+      </Animated.View>
       {subtitle ? (
-        <Text style={stepHeadingStyles.subtitle}>{subtitle}</Text>
+        <Animated.View entering={headingEnter(60)}>
+          <Text style={stepHeadingStyles.subtitle}>{subtitle}</Text>
+        </Animated.View>
       ) : null}
     </View>
   );
@@ -396,6 +402,8 @@ type StepIncomeProps = {
   errors: StepErrors;
   keyboardAccessoryId: string;
   netPreview: GhanaTaxBreakdown | null;
+  /** True once the user has tried to continue. */
+  showErrors: boolean;
   updateDraft: UpdateDraft;
 };
 
@@ -404,9 +412,12 @@ export const StepIncome = memo(function StepIncome({
   errors,
   keyboardAccessoryId,
   netPreview,
+  showErrors,
   updateDraft,
 }: StepIncomeProps) {
   const [paydayOpen, setPaydayOpen] = useState(false);
+  const showDays = useHasOpened(paydayOpen);
+  const [salaryTouched, setSalaryTouched] = useState(false);
   const expand = useSharedValue(0);
 
   useEffect(() => {
@@ -427,7 +438,7 @@ export const StepIncome = memo(function StepIncome({
 
   return (
     <View>
-      <StepHeading title="Your Money" subtitle="A few basics to generate your personalized budget." />
+      <StepHeading step={1} title="Your Money" subtitle="A few basics to generate your personalized budget." />
 
       <View style={{ marginTop: 18, gap: 18 }}>
         {/* Income Frequency */}
@@ -462,7 +473,8 @@ export const StepIncome = memo(function StepIncome({
           inputAccessoryViewID={keyboardAccessoryId}
           value={draft.stableSalary}
           onChangeText={(v) => updateDraft({ stableSalary: v })}
-          error={errors.stableSalary}
+          onBlur={() => setSalaryTouched(true)}
+          error={showErrors || salaryTouched ? errors.stableSalary : undefined}
         />
 
         {/* Payday */}
@@ -490,7 +502,7 @@ export const StepIncome = memo(function StepIncome({
           </Pressable>
           <Animated.View style={dropdownAnimStyle}>
             <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, paddingTop: 4 }}>
-              {DAY_OPTIONS.map((day) => {
+              {showDays && DAY_OPTIONS.map((day) => {
                 const selected = draft.paydayDay === day;
                 return (
                   <Pressable
@@ -557,6 +569,7 @@ function ExpandableStyleSection({
   accent?: string;
   children: ReactNode;
 }) {
+  const showBody = useHasOpened(open);
   const expand = useSharedValue(0);
   const chevronRotate = useSharedValue(0);
 
@@ -586,6 +599,8 @@ function ExpandableStyleSection({
       }}>
       <Pressable
         onPress={onToggle}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: open }}
         style={({ pressed }) => ({
           flexDirection: "row",
           alignItems: "center",
@@ -610,7 +625,7 @@ function ExpandableStyleSection({
             {title}
           </Text>
           {subtitle ? (
-            <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 11, marginTop: 2 }}>
+            <Text numberOfLines={1} style={{ color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 12, marginTop: 2 }}>
               {subtitle}
             </Text>
           ) : null}
@@ -629,7 +644,7 @@ function ExpandableStyleSection({
             borderTopWidth: 1,
             borderTopColor: "rgba(148,163,184,0.12)",
           }}>
-          {children}
+          {showBody ? children : null}
         </View>
       </Animated.View>
     </View>
@@ -644,6 +659,8 @@ type StepStyleProps = {
 
 export const StepStyle = memo(function StepStyle({ draft, toggleInterest, updateDraft }: StepStyleProps) {
   const [priorityOpen, setPriorityOpen] = useState(draft.priorityExpenses.length > 0);
+  const [spendingOpen, setSpendingOpen] = useState(false);
+  const [interestsOpen, setInterestsOpen] = useState(false);
   const atPriorityLimit = draft.priorityExpenses.length >= MAX_PRIORITY_EXPENSES;
 
   const togglePriorityExpense = useCallback(
@@ -663,7 +680,7 @@ export const StepStyle = memo(function StepStyle({ draft, toggleInterest, update
 
   return (
     <View>
-      <StepHeading title="Your Style" subtitle="Personalizes your budget split and spending categories. All optional." />
+      <StepHeading step={2} title="Your Style" subtitle="Personalizes your budget split and spending categories. All optional." />
 
       <View style={{ marginTop: 18, gap: 16 }}>
         <View>
@@ -682,26 +699,6 @@ export const StepStyle = memo(function StepStyle({ draft, toggleInterest, update
           {draft.lifeStage ? (
             <Text style={{ color: "#94A3AF", fontFamily: "Figtree-Regular", fontSize: 12, marginTop: 8, lineHeight: 18 }}>
               {LIFE_STAGES.find((x) => x.value === draft.lifeStage)?.description}
-            </Text>
-          ) : null}
-        </View>
-
-        <View>
-          <SectionLabel text="Spending Style" />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-            {SPENDING_STYLES.map((item) => (
-              <PillOption
-                key={item.value}
-                label={item.label}
-                icon={item.icon}
-                selected={draft.spendingStyle === item.value}
-                onPress={() => updateDraft({ spendingStyle: draft.spendingStyle === item.value ? null : item.value })}
-              />
-            ))}
-          </View>
-          {draft.spendingStyle ? (
-            <Text style={{ color: "#94A3AF", fontFamily: "Figtree-Regular", fontSize: 12, marginTop: 8, lineHeight: 18 }}>
-              {SPENDING_STYLES.find((x) => x.value === draft.spendingStyle)?.description}
             </Text>
           ) : null}
         </View>
@@ -726,9 +723,42 @@ export const StepStyle = memo(function StepStyle({ draft, toggleInterest, update
           ) : null}
         </View>
 
-        <View>
-          <SectionLabel text="Interests" />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
+        <ExpandableStyleSection
+          open={spendingOpen}
+          onToggle={() => setSpendingOpen((prev) => !prev)}
+          title="Spending style (optional)"
+          subtitle={
+            SPENDING_STYLES.find((x) => x.value === draft.spendingStyle)?.label ??
+            "How freely you like to spend"
+          }
+          icon={Scale}
+          accent="#34D399">
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 12 }}>
+            {SPENDING_STYLES.map((item) => (
+              <PillOption
+                key={item.value}
+                label={item.label}
+                icon={item.icon}
+                selected={draft.spendingStyle === item.value}
+                onPress={() => updateDraft({ spendingStyle: draft.spendingStyle === item.value ? null : item.value })}
+              />
+            ))}
+          </View>
+          {draft.spendingStyle ? (
+            <Text style={{ color: "#94A3AF", fontFamily: "Figtree-Regular", fontSize: 12, lineHeight: 18 }}>
+              {SPENDING_STYLES.find((x) => x.value === draft.spendingStyle)?.description}
+            </Text>
+          ) : null}
+        </ExpandableStyleSection>
+
+        <ExpandableStyleSection
+          open={interestsOpen}
+          onToggle={() => setInterestsOpen((prev) => !prev)}
+          title="Interests (optional)"
+          subtitle={draft.interests.length > 0 ? draft.interests.join(", ") : "Shapes your spending categories"}
+          icon={Heart}
+          accent="#34D399">
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10, paddingTop: 12 }}>
             {INTEREST_OPTIONS.map((item) => (
               <PillOption
                 key={item.label}
@@ -739,13 +769,13 @@ export const StepStyle = memo(function StepStyle({ draft, toggleInterest, update
               />
             ))}
           </View>
-        </View>
+        </ExpandableStyleSection>
 
         <ExpandableStyleSection
           open={priorityOpen}
           onToggle={() => setPriorityOpen((prev) => !prev)}
           title="Top expenses (optional)"
-          subtitle={`Pick up to ${MAX_PRIORITY_EXPENSES} — AI will prioritize these in your budget`}
+          subtitle={`Pick up to ${MAX_PRIORITY_EXPENSES} for AI to prioritize`}
           icon={ListChecks}
           accent="#34D399">
           <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 12, lineHeight: 18 }}>
@@ -788,24 +818,15 @@ function BucketBadge({ bucket }: { bucket: RecurringExpenseBucket }) {
 
 function ExpenseRow({ expense, onRemove }: { expense: RecurringExpense; onRemove: () => void }) {
   return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        gap: 10,
-        paddingVertical: 10,
-        paddingHorizontal: 12,
-        borderRadius: 12,
-        backgroundColor: "rgba(15,23,42,0.5)",
-        borderWidth: 1,
-        borderColor: "rgba(148,163,184,0.12)",
-      }}>
+    <Card padding="sm" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
       <BucketBadge bucket={expense.bucket} />
       <Text style={{ flex: 1, color: "#E2E8F0", fontFamily: "Figtree-Medium", fontSize: 13 }} numberOfLines={1}>
         {expense.name}
       </Text>
       <Text style={{ color: "#94A3B8", fontFamily: "Figtree-SemiBold", fontSize: 13 }}>
-        {formatGHS(parseAmount(expense.amount))}
+        {formatGHS(parseAmount(expense.amount))}{expense.frequency && expense.frequency !== "monthly"
+          ? ` / ${expense.frequency === "bi_weekly" ? "2 weeks" : expense.frequency}`
+          : " / month"}
       </Text>
       <Pressable
         onPress={onRemove}
@@ -814,7 +835,7 @@ function ExpenseRow({ expense, onRemove }: { expense: RecurringExpense; onRemove
         style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
         <X size={15} color="#64748B" />
       </Pressable>
-    </View>
+    </Card>
   );
 }
 
@@ -913,61 +934,7 @@ function ExpenseDialog({ visible, expenses, onAdd, onRemove, onClose }: ExpenseD
       }
     });
 
-  return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={handleClose}>
-      <View style={styles.modalOverlay}>
-        {Platform.OS === 'ios' ? (
-          <GlassView
-            intensity={15}
-            tint="dark"
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.2)' }]}
-          />
-        ) : (
-          <View
-            style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.8)' }]}
-          />
-        )}
-        {/* Tap-to-dismiss backdrop */}
-        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
-
-        <KeyboardAvoidingView
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          style={{ width: "100%" }}>
-          <Animated.View
-            style={[
-              styles.sheet,
-              {
-                paddingBottom: Math.max(insets.bottom, 16),
-                maxHeight: keyboardOpen ? 350 : 700,
-              },
-              sheetDragStyle,
-            ]}>
-
-            {/* Draggable handle + header area */}
-            <GestureDetector gesture={panGesture}>
-              <View style={styles.dragArea}>
-                <View style={styles.handle} />
-                <View style={styles.sheetHeader}>
-                  <Text style={styles.sheetTitle}>Add Recurring Expense</Text>
-                  <Pressable
-                    onPress={handleClose}
-                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
-                    <X size={20} color="#94A3B8" />
-                  </Pressable>
-                </View>
-              </View>
-            </GestureDetector>
-
-            {/* Header / content separator */}
-            <View style={styles.headerSeparator} />
-
-            {/* Scrollable form + expense list */}
+  const expenseDialogBody = (
             <ScrollView
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
@@ -1067,6 +1034,68 @@ function ExpenseDialog({ visible, expenses, onAdd, onRemove, onClose }: ExpenseD
                 </View>
               )}
             </ScrollView>
+  );
+
+  return Platform.OS === "ios" ? (
+    <CustomBottomSheet
+      title="Add Recurring Expense"
+      isOpen={visible}
+      onOpenChange={(open) => {
+        if (!open) handleClose();
+      }}
+      closeAccessibilityLabel="Close recurring expense form"
+      scrollable={false}
+    >
+      {expenseDialogBody}
+    </CustomBottomSheet>
+  ) : (
+    <Modal
+      visible={visible}
+      transparent
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={handleClose}>
+      <View style={styles.modalOverlay}>
+        <View
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(0,0,0,0.8)' }]}
+        />
+        {/* Tap-to-dismiss backdrop */}
+        <Pressable style={StyleSheet.absoluteFill} onPress={handleClose} />
+
+        <KeyboardAvoidingView
+          behavior="height"
+          style={{ width: "100%" }}>
+          <Animated.View
+            style={[
+              styles.sheet,
+              {
+                paddingBottom: Math.max(insets.bottom, 16),
+                maxHeight: keyboardOpen ? 350 : 700,
+              },
+              sheetDragStyle,
+            ]}>
+
+            {/* Draggable handle + header area */}
+            <GestureDetector gesture={panGesture}>
+              <View style={styles.dragArea}>
+                <View style={styles.handle} />
+                <View style={styles.sheetHeader}>
+                  <Text style={styles.sheetTitle}>Add Recurring Expense</Text>
+                  <Pressable
+                    onPress={handleClose}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                    style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
+                    <X size={20} color="#94A3B8" />
+                  </Pressable>
+                </View>
+              </View>
+            </GestureDetector>
+
+            {/* Header / content separator */}
+            <View style={styles.headerSeparator} />
+
+            {/* Scrollable form + expense list */}
+{expenseDialogBody}
           </Animated.View>
         </KeyboardAvoidingView>
       </View>
@@ -1085,6 +1114,7 @@ function ExpandableGoalCard({
   onToggle: () => void;
   children: ReactNode;
 }) {
+  const showBody = useHasOpened(open);
   const expand = useSharedValue(0);
   const chevronRotate = useSharedValue(0);
 
@@ -1150,7 +1180,7 @@ function ExpandableGoalCard({
             borderTopWidth: 1,
             borderTopColor: "rgba(148,163,184,0.12)",
           }}>
-          {children}
+          {showBody ? children : null}
         </View>
       </Animated.View>
     </View>
@@ -1335,19 +1365,24 @@ export const StepPreview = memo(function StepPreview({ draft, updateDraft, previ
     [draft.recurringExpenses, updateDraft],
   );
 
-  const totalRecurring = draft.recurringExpenses.reduce((sum, e) => sum + parseAmount(e.amount), 0);
+  const totalRecurring = draft.recurringExpenses.reduce(
+    (sum, e) => sum + toMonthlyEquivalentAmount(parseAmount(e.amount), e.frequency ?? "monthly"),
+    0,
+  );
   const count = draft.recurringExpenses.length;
 
   const needsGHS = preview.netIncome * preview.needsPct;
   const wantsGHS = preview.netIncome * preview.wantsPct;
   const savingsGHS = preview.netIncome * preview.savingsPct;
 
-  const strategyKey = preview.strategy in STRATEGY_META ? preview.strategy : "custom";
+  const strategyKey = draft.customBudgetSplit
+    ? "custom"
+    : preview.strategy in STRATEGY_META ? preview.strategy : "custom";
   const { label: strategyLabel, color: strategyColor, bg: strategyBg } = STRATEGY_META[strategyKey];
 
   return (
     <View>
-      <StepHeading title="Your Budget" subtitle="Here's your computed budget before we lock it in." />
+      <StepHeading step={3} title="Your Budget" subtitle="Here's your computed budget before we lock it in." />
 
       <View style={{ marginTop: 18, gap: 14 }}>
         {/* Cycle info */}
@@ -1355,64 +1390,177 @@ export const StepPreview = memo(function StepPreview({ draft, updateDraft, previ
           Payday-to-payday, starting on the {ordinal(draft.paydayDay)} of each month
         </Text>
 
-        {/* ── Template picker ── */}
-        <View style={{ gap: 10 }}>
-          <SectionLabel text="BUDGET TEMPLATE" />
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={{ gap: 10 }}>
-            {BUDGET_TEMPLATE_LIST.map((tmpl) => (
-              <TemplateCard
-                key={tmpl.key}
-                template={tmpl}
-                isSelected={draft.selectedTemplate === tmpl.key}
-                isRecommended={tmpl.key === recommendedTemplate}
-                onPress={() => updateDraft({ selectedTemplate: tmpl.key })}
-              />
-            ))}
-          </ScrollView>
-        </View>
-
         {/* Budget split */}
-        <View style={{ borderWidth: 1, borderColor: "rgba(34,197,94,0.22)", borderRadius: 18, backgroundColor: "rgba(34,197,94,0.06)", padding: 16 }}>
-          <View style={{ flexDirection: "row", gap: 8 }}>
+        <Card tone="accent" padding="sm">
+          {draft.customBudgetSplit ? (
+            <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Medium", fontSize: 12, marginBottom: 10 }}>
+              Your adjusted split is applied to this budget.
+            </Text>
+          ) : draft.aiBudgetSplit ? (
+            <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Medium", fontSize: 12, marginBottom: 10 }}>
+              AI-suggested split. Choose a template to replace it.
+            </Text>
+          ) : null}
+          <View style={{ flexDirection: "row" }}>
             {[
               { label: "Needs", amount: needsGHS, pct: Math.round(preview.needsPct * 100) },
               { label: "Wants", amount: wantsGHS, pct: Math.round(preview.wantsPct * 100) },
               { label: "Savings", amount: savingsGHS, pct: Math.round(preview.savingsPct * 100) },
-            ].map((col) => (
+            ].map((col, index) => (
               <View
                 key={col.label}
+                accessible
                 style={{
                   flex: 1,
                   alignItems: "center",
                   gap: 4,
-                  padding: 12,
-                  borderRadius: 12,
-                  backgroundColor: "rgba(15,23,42,0.5)",
-                  borderWidth: 1,
-                  borderColor: "rgba(148,163,184,0.12)",
+                  borderLeftWidth: index === 0 ? 0 : StyleSheet.hairlineWidth,
+                  borderLeftColor: "rgba(148,163,184,0.3)",
                 }}>
-                <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Medium", fontSize: 10, letterSpacing: 0.8, textTransform: "uppercase" }}>
+                <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Medium", fontSize: 12 }}>
                   {col.label}
                 </Text>
-                <Text style={{ color: "#FFFFFF", fontFamily: "Figtree-Bold", fontSize: 16, letterSpacing: -0.3 }}>
+                <Text
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  style={{ color: "#FFFFFF", fontFamily: "Figtree-Bold", fontSize: 20, letterSpacing: -0.3 }}>
                   {formatGHS(col.amount)}
                 </Text>
-                <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 11 }}>
+                <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 12 }}>
                   {col.pct}%
                 </Text>
               </View>
             ))}
           </View>
-          <View style={{ alignItems: "flex-start", marginTop: 12 }}>
+          <View style={{ alignItems: "center", marginTop: 14 }}>
             <View style={{ borderRadius: 999, paddingHorizontal: 12, paddingVertical: 4, backgroundColor: strategyBg, borderWidth: 1, borderColor: strategyColor + "55" }}>
               <Text style={{ color: strategyColor, fontFamily: "Figtree-SemiBold", fontSize: 12, letterSpacing: 0.3 }}>
                 {strategyLabel}
               </Text>
             </View>
           </View>
+        </Card>
+
+        <View style={{ gap: 8 }}>
+          <SectionLabel text="Adjust your allocations" />
+          <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 12, lineHeight: 18 }}>
+            Change Needs or Savings in 5% steps. Each change moves that share to or from Wants, so the total stays at 100%.
+          </Text>
+          <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 11, lineHeight: 16 }}>
+            {draft.autoTax
+              ? "Amounts use estimated income after PAYE and SSNIT deductions."
+              : "Amounts use income before PAYE and SSNIT deductions; take-home pay may be lower."}
+          </Text>
+          {([
+            { key: "needs" as const, label: "Needs", amount: needsGHS, percent: preview.needsPct },
+            { key: "wants" as const, label: "Wants", amount: wantsGHS, percent: preview.wantsPct },
+            { key: "savings" as const, label: "Savings", amount: savingsGHS, percent: preview.savingsPct },
+          ]).map((item) => (
+            <View
+              key={item.key}
+              style={{
+                minHeight: 54,
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 12,
+                paddingHorizontal: 12,
+                borderRadius: 14,
+                borderWidth: 1,
+                borderColor: "rgba(148,163,184,0.18)",
+                backgroundColor: "rgba(15,23,42,0.35)",
+              }}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={{ color: "#E2E8F0", fontFamily: "Figtree-SemiBold", fontSize: 13 }}>{item.label}</Text>
+                <Text style={{ color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 11, marginTop: 2 }}>
+                  {formatGHS(item.amount)}/mo
+                </Text>
+              </View>
+              {item.key === "wants" ? (
+                <Text style={{ minWidth: 42, textAlign: "center", color: "#E2E8F0", fontFamily: "Figtree-Bold", fontSize: 14 }}>
+                  {Math.round(item.percent * 100)}%
+                </Text>
+              ) : (
+                <>
+                  <Pressable
+                    onPress={() => updateDraft({
+                      customBudgetSplit: (() => {
+                        const next = adjustBudgetSplit(preview, item.key, "decrease");
+                        return next === preview ? draft.customBudgetSplit : next;
+                      })(),
+                    })}
+                    disabled={adjustBudgetSplit(preview, item.key, "decrease") === preview}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Move 5 percentage points from ${item.label} to Wants`}
+                    style={({ pressed }) => ({
+                      width: 36,
+                      height: 36,
+                      borderRadius: 18,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: "rgba(148,163,184,0.12)",
+                      opacity: pressed ? 0.7 : adjustBudgetSplit(preview, item.key, "decrease") === preview ? 0.35 : 1,
+                    })}
+                  >
+                    <Text style={{ color: "#E2E8F0", fontFamily: "Figtree-Bold", fontSize: 20 }}>−</Text>
+                  </Pressable>
+                  <Text style={{ minWidth: 42, textAlign: "center", color: "#E2E8F0", fontFamily: "Figtree-Bold", fontSize: 14 }}>
+                    {Math.round(item.percent * 100)}%
+                  </Text>
+                  <Pressable
+                    onPress={() => updateDraft({
+                      customBudgetSplit: (() => {
+                        const next = adjustBudgetSplit(preview, item.key, "increase");
+                        return next === preview ? draft.customBudgetSplit : next;
+                      })(),
+                    })}
+                    disabled={adjustBudgetSplit(preview, item.key, "increase") === preview}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Move 5 percentage points from Wants to ${item.label}`}
+                    style={({ pressed }) => ({
+                      width: 36,
+                      height: 36,
+                      borderRadius: 18,
+                      alignItems: "center",
+                      justifyContent: "center",
+                      backgroundColor: "rgba(148,163,184,0.12)",
+                      opacity: pressed ? 0.7 : adjustBudgetSplit(preview, item.key, "increase") === preview ? 0.35 : 1,
+                    })}
+                  >
+                    <Text style={{ color: "#E2E8F0", fontFamily: "Figtree-Bold", fontSize: 20 }}>+</Text>
+                  </Pressable>
+                </>
+              )}
+            </View>
+          ))}
+          {draft.customBudgetSplit ? (
+              <SecondaryButton
+              onPress={() => updateDraft({ customBudgetSplit: null })}
+              accessibilityLabel="Reset allocations to the current recommendation"
+            >
+              Reset to recommendation
+            </SecondaryButton>
+          ) : null}
+        </View>
+
+        {/* ── Template picker ── */}
+        <View style={{ gap: 10 }}>
+          <SectionLabel text="Budget template" />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            style={{ marginHorizontal: -20 }}
+            contentContainerStyle={{ gap: 10, paddingHorizontal: 20 }}>
+            {BUDGET_TEMPLATE_LIST.map((tmpl) => (
+              <TemplateCard
+                key={tmpl.key}
+                template={tmpl}
+                isSelected={!draft.aiBudgetSplit && !draft.customBudgetSplit && draft.selectedTemplate === tmpl.key}
+                isRecommended={tmpl.key === recommendedTemplate}
+                onPress={() => updateDraft({ selectedTemplate: tmpl.key, aiBudgetSplit: null, customBudgetSplit: null })}
+              />
+            ))}
+          </ScrollView>
         </View>
 
         {/* Recurring expenses — tap-to-open dialog */}
@@ -1482,20 +1630,6 @@ export const StepPreview = memo(function StepPreview({ draft, updateDraft, previ
               ))}
             </View>
           </View>
-          <LabeledTextInput
-            label="Target Amount (GHS)"
-            keyboardType="decimal-pad"
-            returnKeyType="done"
-            value={draft.goalAmount}
-            onChangeText={(v) => updateDraft({ goalAmount: v })}
-          />
-          <LabeledTextInput
-            label="Timeline (e.g. 3 months)"
-            keyboardType="default"
-            returnKeyType="done"
-            value={draft.goalTimeline}
-            onChangeText={(v) => updateDraft({ goalTimeline: v })}
-          />
         </ExpandableGoalCard>
       </View>
 

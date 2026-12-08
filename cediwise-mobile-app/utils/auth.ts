@@ -6,22 +6,67 @@ import * as SecureStore from "expo-secure-store";
 import * as WebBrowser from "expo-web-browser";
 import { Platform } from "react-native";
 import { log } from "./logger";
-import type { User as SupabaseAuthUser } from "@supabase/supabase-js";
+import type { Session as SupabaseAuthSession, User as SupabaseAuthUser } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+import { getPlainLanguageErrorDescription } from "./plainLanguageErrors";
 import * as Sentry from "@sentry/react-native";
 import {
   formatAuthProviderDisplayValue,
   isApplePrivateRelayEmail,
 } from "./authProviderDisplay";
+import { isPhoneOtpAvailable } from "./authSunset";
+import { planSignOutWipe } from "./signOutStorage";
+import {
+  classifyExistingProviderIdentity,
+  isGoogleSignInSuccess,
+  identityLinkUserMatches,
+  runExclusiveProviderLink,
+  runExclusiveAuthSessionOperation,
+} from "./authIdentityPolicy";
+import {
+  getAuthSessionEpoch as readAuthSessionEpoch,
+  invalidateAuthSessionState,
+  isAuthSessionEpochCurrent,
+  isAuthSessionExplicitlyInvalidated,
+  markAuthSessionStateAuthenticated,
+} from "./authSessionPolicy";
 
 export { formatAuthProviderDisplayValue, isApplePrivateRelayEmail };
+export { runExclusiveAuthSessionOperation };
 
-/** Firebase Phone Auth: confirmation result stored after signInWithPhoneNumber for use on OTP screen. */
-let firebasePhoneConfirmation: {
+export function invalidateAuthSessionForLogout(): void {
+  invalidateAuthSessionState();
+  firebaseOtpRequestGeneration += 1;
+  firebasePhoneConfirmation = null;
+}
+
+export function getAuthSessionEpoch(): number {
+  return readAuthSessionEpoch();
+}
+
+export function markAuthSessionAuthenticated(): void {
+  markAuthSessionStateAuthenticated();
+}
+
+type FirebasePhoneConfirmation = {
   confirm: (
     code: string
   ) => Promise<{ user: { getIdToken: (force?: boolean) => Promise<string> } }>;
-} | null = null;
+  normalizedPhone: string;
+  authSessionEpoch: number;
+  requestGeneration: number;
+};
+
+/** Firebase Phone Auth challenge bound to its phone and auth intent. */
+let firebasePhoneConfirmation: FirebasePhoneConfirmation | null = null;
+let firebaseOtpRequestGeneration = 0;
+let firebaseOtpVerificationInFlight = false;
+
+function clearFirebasePhoneConfirmation(requestGeneration: number): void {
+  if (firebasePhoneConfirmation?.requestGeneration === requestGeneration) {
+    firebasePhoneConfirmation = null;
+  }
+}
 
 /** Message shown when Firebase native module is missing (e.g. in Expo Go). */
 export const FIREBASE_PHONE_UNAVAILABLE_MESSAGE =
@@ -55,6 +100,56 @@ export type AuthResult = {
   /** Set on success when caller should use persisted auth (e.g. OTP flow). */
   stored?: StoredAuthData | null;
 };
+
+const LOCAL_EMAIL_OTP_CODE_LENGTH = 6;
+
+function isLocalSupabaseHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase();
+  if (
+    normalized === "localhost" ||
+    normalized === "127.0.0.1" ||
+    normalized === "::1" ||
+    normalized.endsWith(".localhost")
+  ) {
+    return true;
+  }
+
+  const octets = normalized.split(".");
+  if (
+    octets.length !== 4 ||
+    octets.some((octet) => !/^\d{1,3}$/.test(octet) || Number(octet) > 255)
+  ) {
+    return false;
+  }
+
+  const [first, second] = octets.map(Number);
+  return (
+    first === 10 ||
+    (first === 192 && second === 168) ||
+    (first === 172 && second >= 16 && second <= 31) ||
+    (first === 169 && second === 254)
+  );
+}
+
+/** Local email OTP must never be available in release builds or against a hosted project. */
+export function isLocalEmailOtpEnabled(): boolean {
+  const isDevelopmentRuntime = typeof __DEV__ !== "undefined" && __DEV__;
+  if (
+    !isDevelopmentRuntime ||
+    process.env.EXPO_PUBLIC_DEV_EMAIL_OTP_ENABLED !== "true"
+  ) {
+    return false;
+  }
+
+  const configuredUrl = process.env.EXPO_PUBLIC_SUPABASE_URL?.trim();
+  if (!configuredUrl) return false;
+
+  try {
+    return isLocalSupabaseHostname(new URL(configuredUrl).hostname);
+  } catch {
+    return false;
+  }
+}
 
 export type StoredUserData = {
   id: string;
@@ -238,69 +333,57 @@ export async function handleOAuthCallbackFromUrl(
   url: string
 ): Promise<AuthResult> {
   if (!supabase) return { success: false, error: "App not configured" };
-  try {
-    const params = getQueryParams(url);
-    const accessToken = params.access_token;
-    const refreshToken = params.refresh_token;
-    const expiresAtSeconds = toNumber(params.expires_at);
-    const expiresInSeconds = toNumber(params.expires_in);
+  return runExclusiveAuthSessionOperation(async () => {
+    try {
+      const params = getQueryParams(url);
+      const accessToken = params.access_token;
+      const refreshToken = params.refresh_token;
+      const expiresAtSeconds = toNumber(params.expires_at);
+      const expiresInSeconds = toNumber(params.expires_in);
 
-    if (!accessToken || !refreshToken) {
-      return {
-        success: false,
-        error: "No tokens in OAuth callback URL",
-      };
-    }
+      if (!accessToken || !refreshToken) {
+        return { success: false, error: "No tokens in OAuth callback URL" };
+      }
+      const { error } = await supabase!.auth.setSession({ access_token: accessToken, refresh_token: refreshToken });
+      if (error) return { success: false, error: error.message };
+      markAuthSessionAuthenticated();
 
-    const { error } = await supabase.auth.setSession({
-      access_token: accessToken,
-      refresh_token: refreshToken,
-    });
-
-    if (error) {
-      return { success: false, error: error.message };
-    }
-
-    const { data: sessionData, error: sessionError } =
-      await supabase.auth.getSession();
-    if (sessionError || !sessionData?.session?.user) {
-      return {
-        success: false,
-        error: sessionError?.message ?? "Failed to establish session",
-      };
-    }
-
-    const userData = extractUserData(sessionData.session.user);
-    const expiresIn =
-      sessionData.session.expires_in ||
-      (expiresInSeconds ? Math.floor(expiresInSeconds) : undefined) ||
-      3600;
-    const expiresAt =
-      typeof (sessionData.session as any).expires_at === "number"
+      const { data: sessionData, error: sessionError } = await supabase!.auth.getSession();
+      if (sessionError || !sessionData?.session?.user) {
+        return { success: false, error: sessionError?.message ?? "Failed to establish session" };
+      }
+      const userData = extractUserData(sessionData.session.user);
+      const expiresIn = sessionData.session.expires_in || (expiresInSeconds ? Math.floor(expiresInSeconds) : undefined) || 3600;
+      const expiresAt = typeof (sessionData.session as any).expires_at === "number"
         ? (sessionData.session as any).expires_at * 1000
-        : expiresAtSeconds
-        ? Math.floor(expiresAtSeconds) * 1000
-        : Date.now() + expiresIn * 1000;
-
-    const authData: StoredAuthData = {
-      accessToken: sessionData.session.access_token,
-      refreshToken: sessionData.session.refresh_token || "",
-      expiresIn,
-      expiresAt,
-      user: userData,
-    };
-
-    const stored = await persistAuthAndVerify(authData);
-    return { success: true, stored };
-  } catch (e) {
-    const message =
-      e instanceof Error ? e.message : "Failed to complete sign-in";
-    log.error("OAuth callback from URL error:", message);
-    return { success: false, error: message };
-  }
+        : expiresAtSeconds ? Math.floor(expiresAtSeconds) * 1000 : Date.now() + expiresIn * 1000;
+      const stored = await persistAuthAndVerifyInternal({
+        accessToken: sessionData.session.access_token,
+        refreshToken: sessionData.session.refresh_token || "",
+        expiresIn,
+        expiresAt,
+        user: userData,
+      });
+      return { success: true, stored };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Failed to complete sign-in";
+      log.error("OAuth callback from URL error:", message);
+      return { success: false, error: message };
+    }
+  });
 }
 
 export async function requestOtp(phone: string): Promise<AuthResult> {
+  if (firebaseOtpVerificationInFlight) {
+    return { success: false, error: "Code verification is in progress. Wait for it to finish before requesting another code." };
+  }
+  const requestEpoch = getAuthSessionEpoch();
+  if (!isPhoneOtpAvailable()) {
+    return {
+      success: false,
+      error: "Phone sign-in ended on 1 February 2027. Continue with Google or Apple, or contact support if you cannot access your account.",
+    };
+  }
   const firebaseAuth = getFirebaseAuth();
   if (!firebaseAuth) {
     return {
@@ -308,11 +391,13 @@ export async function requestOtp(phone: string): Promise<AuthResult> {
       error: FIREBASE_PHONE_UNAVAILABLE_MESSAGE,
     };
   }
+  let requestGeneration = 0;
   try {
     const normalized = normalizePhoneForFirebase(phone);
     if (normalized.length < 10) {
       return { success: false, error: "Enter a valid phone number" };
     }
+    requestGeneration = ++firebaseOtpRequestGeneration;
     firebasePhoneConfirmation = null;
     const authInstance =
       typeof firebaseAuth === "function" ? firebaseAuth() : null;
@@ -320,16 +405,29 @@ export async function requestOtp(phone: string): Promise<AuthResult> {
       return { success: false, error: FIREBASE_PHONE_UNAVAILABLE_MESSAGE };
     }
     const confirmation = await authInstance.signInWithPhoneNumber(normalized);
-    firebasePhoneConfirmation = confirmation as {
-      confirm: (code: string) => Promise<{
-        user: { getIdToken: (force?: boolean) => Promise<string> };
-      }>;
+    if (
+      !isAuthSessionEpochCurrent(requestEpoch) ||
+      requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      return { success: false, error: "The sign-in request was interrupted by an account change. Try again." };
+    }
+    if (!isPhoneOtpAvailable()) {
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
+    const typedConfirmation = confirmation as Pick<FirebasePhoneConfirmation, "confirm">;
+    firebasePhoneConfirmation = {
+      confirm: (code) => typedConfirmation.confirm(code),
+      normalizedPhone: normalized,
+      authSessionEpoch: requestEpoch,
+      requestGeneration,
     };
-    log.debug("Firebase phone auth: code sent to", normalized);
     return { success: true };
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : "Unable to send code";
-    log.debug("Firebase signInWithPhoneNumber error:", message);
+    if (!isPhoneOtpAvailable()) {
+      clearFirebasePhoneConfirmation(requestGeneration);
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
     if (
       typeof message === "string" &&
       /RNFB|Native module.*not found/i.test(message)
@@ -348,8 +446,105 @@ export async function requestOtp(phone: string): Promise<AuthResult> {
     ) {
       return { success: false, error: "Too many attempts. Try again later." };
     }
-    return { success: false, error: message };
+    return { success: false, error: "Could not send a sign-in code. Check the number and try again." };
   }
+}
+
+/** Request a real Supabase email OTP for the local development stack only. */
+export async function requestLocalEmailOtp(email: string): Promise<AuthResult> {
+  if (!isLocalEmailOtpEnabled()) {
+    return { success: false, error: "Local email sign-in is disabled in this build." };
+  }
+  if (!supabase) return { success: false, error: "App not configured" };
+
+  const normalizedEmail = email.trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return { success: false, error: "Enter a valid email address" };
+  }
+
+  try {
+    const { error } = await supabase.auth.signInWithOtp({
+      email: normalizedEmail,
+      options: { shouldCreateUser: true },
+    });
+    if (error) return {
+      success: false,
+      error: getPlainLanguageErrorDescription(error.message) ?? "Couldn't send your sign-in code right now. Please try again in a moment.",
+    };
+    return { success: true };
+  } catch (e) {
+    return {
+      success: false,
+      error: getPlainLanguageErrorDescription(e instanceof Error ? e.message : undefined) ?? "Couldn't send your sign-in code right now. Please try again in a moment.",
+    };
+  }
+}
+
+/** Verify a local email OTP and persist it through CediWise's existing auth store. */
+export async function verifyLocalEmailOtp(
+  email: string,
+  code: string,
+): Promise<AuthResult> {
+  if (!isLocalEmailOtpEnabled()) {
+    return { success: false, error: "Local email sign-in is disabled in this build." };
+  }
+  if (!supabase) return { success: false, error: "App not configured" };
+  return runExclusiveAuthSessionOperation(async () => {
+
+  const normalizedEmail = email.trim().toLowerCase();
+  const normalizedCode = code.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+    return { success: false, error: "Enter a valid email address" };
+  }
+  if (!new RegExp(`^\\d{${LOCAL_EMAIL_OTP_CODE_LENGTH}}$`).test(normalizedCode)) {
+    return { success: false, error: `Enter all ${LOCAL_EMAIL_OTP_CODE_LENGTH} digits` };
+  }
+
+  try {
+    const { data, error } = await supabase!.auth.verifyOtp({
+      email: normalizedEmail,
+      token: normalizedCode,
+      type: "email",
+    });
+    if (error) {
+      const message = /invalid|expired|token/i.test(error.message)
+        ? "Invalid or expired code"
+        : error.message;
+      return { success: false, error: message };
+    }
+    if (!data.session) {
+      return { success: false, error: "Supabase did not return a sign-in session" };
+    }
+    markAuthSessionAuthenticated();
+
+    const session = data.session;
+    const expiresIn = session.expires_in || 3600;
+    const expiresAt =
+      typeof session.expires_at === "number"
+        ? session.expires_at * 1000
+        : Date.now() + expiresIn * 1000;
+    const stored = await persistAuthAndVerifyInternal({
+      accessToken: session.access_token,
+      refreshToken: session.refresh_token || "",
+      expiresIn,
+      expiresAt,
+      user: extractUserData(session.user),
+    });
+    if (!stored?.user?.id) {
+      return {
+        success: false,
+        error: "We couldn't save your sign-in on this device. Tap to try again.",
+      };
+    }
+
+    return { success: true, stored };
+  } catch (e) {
+    return {
+      success: false,
+      error: e instanceof Error ? e.message : "Unable to verify the local sign-in code",
+    };
+  }
+  });
 }
 
 export async function verifyOtp(
@@ -367,8 +562,8 @@ export async function updateUserProfileName(name: string): Promise<AuthResult> {
   if (!supabase) return { success: false, error: "App not configured" };
   const trimmed = (name || "").trim();
   if (!trimmed) return { success: false, error: "Please enter your name" };
-  try {
-    const { data, error } = await supabase.auth.updateUser({
+  return runExclusiveAuthSessionOperation(async () => { try {
+    const { data, error } = await supabase!.auth.updateUser({
       data: { full_name: trimmed },
     });
     if (error) return { success: false, error: error.message };
@@ -381,7 +576,7 @@ export async function updateUserProfileName(name: string): Promise<AuthResult> {
         ...authData,
         user: { ...authData.user, name: userData.name ?? trimmed },
       };
-      const stored = await persistAuthAndVerify(updated);
+      const stored = await persistAuthAndVerifyInternal(updated);
       return { success: true, stored };
     }
     return { success: true };
@@ -389,6 +584,7 @@ export async function updateUserProfileName(name: string): Promise<AuthResult> {
     const message = e instanceof Error ? e.message : "Could not save name";
     return { success: false, error: message };
   }
+  });
 }
 
 /** How the user signed in; used in profile UI (read-only). */
@@ -539,15 +735,36 @@ export async function storeAuthData(authData: StoredAuthData): Promise<void> {
  * Store auth data and verify by reading back. Use after building authData from session/OTP.
  * Returns stored data on success, null if read-back failed.
  */
-export async function persistAuthAndVerify(
+async function persistAuthAndVerifyInternal(
   authData: StoredAuthData
 ): Promise<StoredAuthData | null> {
   try {
-    await storeAuthData(authData);
+    if (!supabase || isAuthSessionExplicitlyInvalidated()) return null;
+    const { data, error } = await supabase.auth.getSession();
+    const session = data.session;
+    if (error || !session || session.user.id !== authData.user.id) return null;
+    const expiresIn = session.expires_in || authData.expiresIn || 3600;
+    const currentAuthData: StoredAuthData = {
+      ...authData,
+      accessToken: session.access_token,
+      refreshToken: session.refresh_token || authData.refreshToken,
+      expiresIn,
+      expiresAt: typeof session.expires_at === "number"
+        ? session.expires_at * 1000
+        : Date.now() + expiresIn * 1000,
+      user: { ...authData.user, ...extractUserData(session.user) },
+    };
+    await storeAuthData(currentAuthData);
     return await getStoredAuthData();
   } catch {
     return null;
   }
+}
+
+export function persistAuthAndVerify(
+  authData: StoredAuthData,
+): Promise<StoredAuthData | null> {
+  return runExclusiveAuthSessionOperation(() => persistAuthAndVerifyInternal(authData));
 }
 
 /**
@@ -584,10 +801,10 @@ export async function getStoredAuthData(options?: {
  */
 let refreshInFlight: Promise<StoredAuthData | null> | null = null;
 
-export async function refreshStoredSession(
+async function refreshStoredSessionUnlocked(
   overrideRefreshToken?: string
 ): Promise<StoredAuthData | null> {
-  if (!supabase) return null;
+  if (!supabase || isAuthSessionExplicitlyInvalidated()) return null;
   if (refreshInFlight) return refreshInFlight;
 
   try {
@@ -703,29 +920,53 @@ export async function refreshStoredSession(
   }
 }
 
-/**
- * Clear all app-local storage and cache (auth, budget, vitals, drafts).
- * Use on logout so the next user or re-login gets a clean slate.
- */
-export async function clearAllAppStorage(): Promise<void> {
+export function refreshStoredSession(
+  overrideRefreshToken?: string,
+): Promise<StoredAuthData | null> {
+  return runExclusiveAuthSessionOperation(() => refreshStoredSessionUnlocked(overrideRefreshToken));
+}
+
+async function readSignedInUserId(): Promise<string | null> {
   try {
-    await removeAuthStorage();
-    const keys = await AsyncStorage.getAllKeys();
-    const appKeys = keys.filter((k) => k.startsWith(CEDIWISE_STORAGE_PREFIX));
-    if (appKeys.length > 0) {
-      await AsyncStorage.multiRemove(appKeys);
-    }
+    const raw = await getAuthStorage();
+    return raw ? ((JSON.parse(raw) as Partial<StoredAuthData>).user?.id ?? null) : null;
   } catch {
-    // Best-effort clear
+    return null;
   }
 }
 
+async function wipeAppStorage(userId: string | null, discard: boolean): Promise<void> {
+  const { remove, mark } = planSignOutWipe(await AsyncStorage.getAllKeys(), { userId, discard });
+  // Mark first: a second wipe may run after the identity is already gone.
+  if (mark) await AsyncStorage.setItem(mark, "1");
+  if (remove.length > 0) await AsyncStorage.multiRemove(remove);
+}
+
 /**
- * Clear stored authentication data and all app cache (budget, vitals, etc.).
+ * Clear stored authentication data and app cache. The user's own sign-out
+ * (`requireVerifiedCredentialRemoval`) removes everything; a forced sign-out keeps
+ * that account's unsynced changes and drafts for its next sign-in.
  */
-export async function clearAuthData(): Promise<void> {
+export async function clearAuthData(
+  options: { requireVerifiedCredentialRemoval?: boolean } = {},
+): Promise<void> {
+  const userId = await readSignedInUserId();
+  if (options.requireVerifiedCredentialRemoval) {
+    await removeAuthStorage();
+    if (await getAuthStorage()) {
+      throw new Error("Could not verify that the saved authentication session was removed");
+    }
+    try {
+      await wipeAppStorage(userId, true);
+    } catch {
+      // Cache cleanup is best-effort; auth credential removal above is required.
+    }
+    return;
+  }
+
   try {
-    await clearAllAppStorage();
+    await removeAuthStorage();
+    await wipeAppStorage(userId, false);
   } catch {
     // Best-effort clear
   }
@@ -762,6 +1003,214 @@ export function extractUserData(user: any): StoredUserData {
     avatar: user.user_metadata?.avatar_url,
     lastLogin: new Date().toISOString(),
   };
+}
+
+export type LinkedAuthProviders = { google: boolean; apple: boolean };
+
+function getIdTokenSubject(token: string): string | null {
+  try {
+    const part = token.split(".")[1];
+    if (!part) return null;
+    const normalized = part.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normalized.padEnd(
+      normalized.length + ((4 - (normalized.length % 4)) % 4),
+      "=",
+    );
+    const decoded =
+      typeof atob === "function"
+        ? atob(padded)
+        : Buffer.from(padded, "base64").toString("binary");
+    const payload = JSON.parse(decoded) as { sub?: unknown };
+    return typeof payload.sub === "string" ? payload.sub : null;
+  } catch {
+    return null;
+  }
+}
+
+async function getCurrentAuthUser(): Promise<SupabaseAuthUser | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.auth.getUser();
+  return error ? null : data.user;
+}
+
+async function linkNativeIdentity(
+  provider: "google" | "apple",
+  token: string,
+  identityId: string,
+  expectedUserId: string,
+  expectedAuthEpoch: number,
+  accessToken?: string,
+): Promise<AuthResult> {
+  if (!supabase) return { success: false, error: "App not configured" };
+  return runExclusiveProviderLink(async () => {
+    try {
+      const currentUser = await getCurrentAuthUser();
+      const storedAuth = await getStoredAuthData({ allowExpired: true });
+      if (
+        !identityLinkUserMatches(expectedUserId, currentUser?.id ?? null) ||
+        storedAuth?.user.id !== expectedUserId ||
+        isAuthSessionExplicitlyInvalidated() ||
+        !isAuthSessionEpochCurrent(expectedAuthEpoch)
+      ) {
+        return { success: false, error: "Your active account changed. Sign in again and retry." };
+      }
+      const currentIdentities = currentUser?.identities ?? [];
+      const existingIdentity = classifyExistingProviderIdentity(currentIdentities, provider, identityId);
+      if (existingIdentity !== "not-linked") {
+        return existingIdentity === "same-identity"
+          ? { success: true }
+          : { success: false, error: `A different ${provider === "google" ? "Google" : "Apple"} account is already connected. Contact support if you need help changing it.` };
+      }
+
+      let linkError: { message?: string } | null = null;
+      let linkedUserId: string | null = null;
+      let linkedSession: SupabaseAuthSession | null = null;
+      try {
+      const { data, error } = await supabase!.auth.linkIdentity({ provider, token, ...(accessToken ? { access_token: accessToken } : {}) });
+        linkError = error;
+        linkedUserId = data?.user?.id ?? null;
+        linkedSession = data?.session ?? null;
+      } catch {
+        linkError = { message: "network" };
+      }
+
+      // Resolve lost responses using one authoritative user snapshot, and never
+      // persist a session until both initiating and returned identities match.
+      const verifiedUser = await getCurrentAuthUser();
+      if (
+        !identityLinkUserMatches(expectedUserId, verifiedUser?.id ?? null, linkedUserId ?? undefined) ||
+        isAuthSessionExplicitlyInvalidated() ||
+        !isAuthSessionEpochCurrent(expectedAuthEpoch)
+      ) {
+        return { success: false, error: "Your active account changed. Sign in again and contact support if the account looks different." };
+      }
+      const after = classifyExistingProviderIdentity(verifiedUser?.identities ?? [], provider, identityId);
+      if (linkError || !linkedSession) {
+        if (after === "same-identity") return { success: true };
+        const duplicate = after === "different-identity" || /already.*(linked|registered)|identity.*exists/i.test(linkError?.message ?? "");
+        return { success: false, error: duplicate
+          ? `That ${provider === "google" ? "Google" : "Apple"} account is already connected to another CediWise account. Sign in with it or contact support.`
+          : "Could not confirm whether this sign-in method connected. Check Account security before retrying." };
+      }
+      if (after !== "same-identity") {
+        return { success: false, error: "Could not confirm the connected sign-in method. Check your account security settings before retrying." };
+      }
+      const storedAuthAfterLink = await getStoredAuthData({ allowExpired: true });
+      if (
+        storedAuthAfterLink?.user.id !== expectedUserId ||
+        isAuthSessionExplicitlyInvalidated() ||
+        !isAuthSessionEpochCurrent(expectedAuthEpoch)
+      ) {
+        return { success: false, error: "Your active account changed. Sign in again and contact support if the account looks different." };
+      }
+      await storeAuthData({
+        accessToken: linkedSession.access_token,
+        refreshToken: linkedSession.refresh_token || "",
+        expiresIn: linkedSession.expires_in || 3600,
+        expiresAt: typeof linkedSession.expires_at === "number" ? linkedSession.expires_at * 1000 : Date.now() + (linkedSession.expires_in || 3600) * 1000,
+        user: extractUserData(verifiedUser!),
+      });
+      return { success: true };
+    } catch {
+      return { success: false, error: "Could not connect this sign-in method. Check your connection and try again." };
+    }
+  });
+}
+
+export async function getLinkedAuthProviders(expectedUserId: string): Promise<
+  { success: true; providers: LinkedAuthProviders } | { success: false; error: string }
+> {
+  if (!supabase) return { success: false, error: "App not configured" };
+  try {
+    const { data, error } = await supabase.auth.getUser();
+    if (error || !data.user || data.user.id !== expectedUserId) {
+      return { success: false, error: "Could not check connected sign-in methods. Try again." };
+    }
+    return {
+      success: true,
+      providers: {
+        google: (data.user.identities ?? []).some((identity) => identity.provider === "google"),
+        apple: (data.user.identities ?? []).some((identity) => identity.provider === "apple"),
+      },
+    };
+  } catch {
+    return { success: false, error: "Could not check connected sign-in methods. Try again." };
+  }
+}
+
+export async function linkGoogleIdentity(expectedUserId: string): Promise<AuthResult> {
+  if (!supabase) return { success: false, error: "App not configured" };
+  if (useWebGoogleSignIn) {
+    return { success: false, error: "Use a supported CediWise mobile build to connect Google." };
+  }
+  if (!expectedUserId) {
+    return { success: false, error: "Your sign-in has expired. Sign in again, then retry." };
+  }
+  const expectedAuthEpoch = getAuthSessionEpoch();
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { GoogleSignin } = require("@react-native-google-signin/google-signin");
+    if (Platform.OS === "android") {
+      await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+    }
+    const userInfo = await GoogleSignin.signIn();
+    if (!isGoogleSignInSuccess(userInfo)) {
+      return { success: false, error: "Google connection cancelled." };
+    }
+    const idToken = userInfo.data.idToken;
+    const subject = userInfo.data.user.id || (idToken ? getIdTokenSubject(idToken) : null);
+    if (!idToken || !subject) {
+      return { success: false, error: "Google did not return the sign-in details needed to connect this account. Try again." };
+    }
+    if (!isAuthSessionEpochCurrent(expectedAuthEpoch)) {
+      return { success: false, error: "Account state changed while Google was opening. Retry from Account security." };
+    }
+    return linkNativeIdentity("google", idToken, subject, expectedUserId, expectedAuthEpoch);
+  } catch (error) {
+    const code = error && typeof error === "object" && "code" in error
+      ? String((error as { code?: unknown }).code ?? "")
+      : "";
+    if (/CANCELED|SIGN_IN_CANCELLED/i.test(code)) {
+      return { success: false, error: "Google connection cancelled." };
+    }
+    if (/IN_PROGRESS/i.test(code)) {
+      return { success: false, error: "Google sign-in is already in progress. Try again in a moment." };
+    }
+    return { success: false, error: "Could not connect Google. Check your connection and try again." };
+  }
+}
+
+export async function linkAppleIdentity(expectedUserId: string): Promise<AuthResult> {
+  if (!supabase) return { success: false, error: "App not configured" };
+  if (!isAppleSignInEnvironmentSupported()) {
+    return { success: false, error: "Apple sign-in linking is available on a supported physical iPhone or iPad." };
+  }
+  if (!expectedUserId) {
+    return { success: false, error: "Your sign-in has expired. Sign in again, then retry." };
+  }
+  const expectedAuthEpoch = getAuthSessionEpoch();
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const AppleAuthentication = require("expo-apple-authentication");
+    if (!(await AppleAuthentication.isAvailableAsync())) {
+      return { success: false, error: "Apple sign-in is unavailable on this device." };
+    }
+    const credential = await AppleAuthentication.signInAsync({
+      requestedScopes: [AppleAuthentication.AppleAuthenticationScope.EMAIL],
+      clientId: "com.cediwise.app",
+    });
+    if (!credential.identityToken || !credential.user) {
+      return { success: false, error: "Apple did not return the sign-in details needed to connect this account. Try again." };
+    }
+    if (!isAuthSessionEpochCurrent(expectedAuthEpoch)) {
+      return { success: false, error: "Account state changed while Apple was opening. Retry from Account security." };
+    }
+    return linkNativeIdentity("apple", credential.identityToken, credential.user, expectedUserId, expectedAuthEpoch);
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "";
+    if (/cancel/i.test(message)) return { success: false, error: "Apple connection cancelled." };
+    return { success: false, error: "Could not connect Apple. Check your connection and try again." };
+  }
 }
 
 /**
@@ -814,6 +1263,7 @@ async function signInWithOAuthBrowser(): Promise<AuthResult> {
         log.error(`Session set error (${label}):`, user.error);
         return { success: false, error: user.error.message };
       }
+      markAuthSessionAuthenticated();
 
       await new Promise((resolve) => setTimeout(resolve, 1000));
 
@@ -872,6 +1322,7 @@ async function signInWithOAuthBrowser(): Promise<AuthResult> {
 
 export async function signInWithGoogle(): Promise<AuthResult> {
   if (!supabase) return { success: false, error: "App not configured" };
+  return runExclusiveAuthSessionOperation(async () => {
 
   // Web or Expo Go: Supabase OAuth + browser flow (native Google Sign-In SDK not available in Expo Go).
   if (useWebGoogleSignIn) {
@@ -880,8 +1331,11 @@ export async function signInWithGoogle(): Promise<AuthResult> {
 
   // Native dev/production build (not Expo Go): use Google Sign-In SDK + Supabase signInWithIdToken.
   // Dynamic require so Expo Go never loads the native module (avoids TurboModuleRegistry error).
-  const { GoogleSignin: GoogleSigninNative, statusCodes: statusCodesNative } =
+  const googleSignInModule =
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("@react-native-google-signin/google-signin");
+  const { GoogleSignin: GoogleSigninNative, statusCodes: statusCodesNative } =
+    googleSignInModule;
 
   try {
     // Ensure Google Play services / native SDK is available (Android).
@@ -892,8 +1346,10 @@ export async function signInWithGoogle(): Promise<AuthResult> {
     }
 
     const userInfo = await GoogleSigninNative.signIn();
-    const tokens = await GoogleSigninNative.getTokens();
-    const idToken = tokens.idToken || (userInfo as any)?.idToken;
+    if (!isGoogleSignInSuccess(userInfo)) {
+      return { success: false, error: "Sign-in cancelled" };
+    }
+    const idToken = userInfo.data.idToken;
 
     if (!idToken) {
       log.error("Google Sign-In returned no idToken");
@@ -903,7 +1359,7 @@ export async function signInWithGoogle(): Promise<AuthResult> {
       };
     }
 
-    const { data, error } = await supabase.auth.signInWithIdToken({
+    const { data, error } = await supabase!.auth.signInWithIdToken({
       provider: "google",
       token: idToken,
     });
@@ -932,6 +1388,7 @@ export async function signInWithGoogle(): Promise<AuthResult> {
       user: userData,
     };
 
+    markAuthSessionAuthenticated();
     await storeAuthData(authData);
     log.debug("✓ User data stored locally (native Google)");
     return { success: true };
@@ -964,6 +1421,7 @@ export async function signInWithGoogle(): Promise<AuthResult> {
     log.error("Google native sign-in error:", message);
     return { success: false, error: message };
   }
+  });
 }
 
 /**
@@ -972,6 +1430,7 @@ export async function signInWithGoogle(): Promise<AuthResult> {
  */
 export async function signInWithApple(): Promise<AuthResult> {
   if (!supabase) return { success: false, error: "App not configured" };
+  return runExclusiveAuthSessionOperation(async () => {
 
   if (Platform.OS !== "ios") {
     return {
@@ -1017,7 +1476,7 @@ export async function signInWithApple(): Promise<AuthResult> {
       };
     }
 
-    const { data, error } = await supabase.auth.signInWithIdToken({
+    const { data, error } = await supabase!.auth.signInWithIdToken({
       provider: "apple",
       token: idToken,
     });
@@ -1044,7 +1503,7 @@ export async function signInWithApple(): Promise<AuthResult> {
         .trim();
       if (fullName) {
         const { data: updateData, error: updateError } =
-          await supabase.auth.updateUser({
+          await supabase!.auth.updateUser({
             data: { full_name: fullName },
           });
         if (updateError) {
@@ -1070,6 +1529,7 @@ export async function signInWithApple(): Promise<AuthResult> {
       user: userData,
     };
 
+    markAuthSessionAuthenticated();
     await storeAuthData(authData);
     log.debug("✓ User data stored locally (native Apple)");
     return { success: true };
@@ -1087,6 +1547,7 @@ export async function signInWithApple(): Promise<AuthResult> {
     log.error("Apple native sign-in error:", raw);
     return { success: false, error: formatAppleAuthorizationError(raw) };
   }
+  });
 }
 
 /**
@@ -1140,23 +1601,85 @@ export async function verifyOtpAndStore(
   phone: string,
   code: string
 ): Promise<AuthResult> {
+  const signInEpoch = getAuthSessionEpoch();
+  if (!isPhoneOtpAvailable()) {
+    firebasePhoneConfirmation = null;
+    return {
+      success: false,
+      error: "Phone sign-in ended on 1 February 2027. Continue with Google or Apple, or contact support if you cannot access your account.",
+    };
+  }
   if (!supabase) return { success: false, error: "App not configured" };
   const confirmation = firebasePhoneConfirmation;
   if (!confirmation) {
     return { success: false, error: "Session expired. Request a new code." };
   }
+  if (confirmation.normalizedPhone !== normalizePhoneForFirebase(phone)) {
+    return { success: false, error: "This code was requested for a different phone number. Request a new code." };
+  }
+  if (
+    confirmation.authSessionEpoch !== signInEpoch ||
+    confirmation.requestGeneration !== firebaseOtpRequestGeneration
+  ) {
+    clearFirebasePhoneConfirmation(confirmation.requestGeneration);
+    return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+  }
+  if (firebaseOtpVerificationInFlight) {
+    return { success: false, error: "Code verification is already in progress." };
+  }
+  firebaseOtpVerificationInFlight = true;
   try {
     const credential = await confirmation.confirm(code.trim());
-    firebasePhoneConfirmation = null;
+    if (
+      !isAuthSessionEpochCurrent(signInEpoch) ||
+      confirmation.requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      clearFirebasePhoneConfirmation(confirmation.requestGeneration);
+      return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+    }
+    if (!isPhoneOtpAvailable()) {
+      clearFirebasePhoneConfirmation(confirmation.requestGeneration);
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
+    clearFirebasePhoneConfirmation(confirmation.requestGeneration);
     const idToken = await credential.user.getIdToken();
+    if (
+      !isAuthSessionEpochCurrent(signInEpoch) ||
+      confirmation.requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+    }
+    if (!isPhoneOtpAvailable()) {
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
     if (!idToken) {
       return { success: false, error: "Could not get sign-in token" };
     }
 
+    return await runExclusiveAuthSessionOperation(async () => {
+    if (
+      !isAuthSessionEpochCurrent(signInEpoch) ||
+      confirmation.requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+    }
+    if (!isPhoneOtpAvailable()) {
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
     const { data: sessionData, error: sessionError } =
-      await supabase.functions.invoke("auth-phone-firebase", {
+      await supabase!.functions.invoke("auth-phone-firebase", {
         body: { id_token: idToken },
       });
+
+    if (!isPhoneOtpAvailable()) {
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
+    if (
+      !isAuthSessionEpochCurrent(signInEpoch) ||
+      confirmation.requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+    }
 
     if (sessionError) {
       return { success: false, error: sessionError.message };
@@ -1175,10 +1698,35 @@ export async function verifyOtpAndStore(
       return { success: false, error: "Could not complete sign-in" };
     }
 
-    const { data: otpData, error: otpErr } = await supabase.auth.verifyOtp({
+    // A challenge issued before midnight must not establish a session after cutoff.
+    if (!isPhoneOtpAvailable()) {
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
+    if (
+      !isAuthSessionEpochCurrent(signInEpoch) ||
+      confirmation.requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+    }
+
+    const { data: otpData, error: otpErr } = await supabase!.auth.verifyOtp({
       token_hash: sessionData.token_hash,
       type: "magiclink",
     });
+
+    if (!isPhoneOtpAvailable()) {
+      invalidateAuthSessionForLogout();
+      if (otpData.session) await supabase!.auth.signOut({ scope: "local" });
+      return { success: false, error: "Phone sign-in is no longer available. Contact CediWise support for account recovery." };
+    }
+    if (
+      !isAuthSessionEpochCurrent(signInEpoch) ||
+      confirmation.requestGeneration !== firebaseOtpRequestGeneration
+    ) {
+      invalidateAuthSessionForLogout();
+      if (otpData.session) await supabase!.auth.signOut({ scope: "local" });
+      return { success: false, error: "Sign-in was interrupted by an account change. Request a new code and try again." };
+    }
 
     if (otpErr || !otpData.session) {
       return {
@@ -1186,6 +1734,7 @@ export async function verifyOtpAndStore(
         error: otpErr?.message ?? "Invalid or expired session",
       };
     }
+    markAuthSessionAuthenticated();
 
     const userData = extractUserData(otpData.session.user);
     const expiresIn = otpData.session.expires_in || 3600;
@@ -1200,14 +1749,17 @@ export async function verifyOtpAndStore(
       expiresAt,
       user: userData,
     };
-    const stored = await persistAuthAndVerify(authData);
+    const stored = await persistAuthAndVerifyInternal(authData);
     return { success: true, stored };
+    });
   } catch (e) {
-    firebasePhoneConfirmation = null;
+    clearFirebasePhoneConfirmation(confirmation.requestGeneration);
     const message = e instanceof Error ? e.message : "Unable to verify code";
     if (typeof message === "string" && /invalid|expired|wrong/i.test(message)) {
       return { success: false, error: "Invalid or expired code" };
     }
     return { success: false, error: message };
+  } finally {
+    firebaseOtpVerificationInFlight = false;
   }
 }

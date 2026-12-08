@@ -1,3 +1,5 @@
+import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
+import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
@@ -6,20 +8,14 @@ import {
   Calendar,
   DollarSign,
   Edit2,
+  MessageCircle,
   Plus,
   Trash2,
   TrendingDown,
 } from "lucide-react-native";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -30,53 +26,78 @@ import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { AIChatFAB } from "@/components/features/ai/AIChatFAB";
-import { useAIChatShellStore } from "@/stores/aiChatShellStore";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudget } from "@/hooks/useBudget";
 import { useTierContext } from "@/contexts/TierContext";
 import { useDebts } from "@/hooks/useDebts";
-import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { useDebtStore } from "@/stores/debtStore";
-import type { BudgetBucket, Debt } from "@/types/budget";
+import type { Debt, DebtPayment } from "@/types/budget";
+import { formatDebtInterestRate } from "@/utils/debtPresentation";
+import { toPesewas } from "@/utils/debtPayoff";
+import { SYNC_WAIT_TIMEOUT_ERROR } from "@/utils/budgetSync";
+import { shouldRedirectToBudgetForRestrictedUser } from "@/utils/tierGate";
 import { waitWhile } from "@/utils/waitWhile";
-import { Button } from "heroui-native";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+
 
 export default function DebtDashboardScreen() {
-  const { user } = useAuth();
-  const { canAccessBudget } = useTierContext();
+  const headerScrollIndicator = useHeaderScrollIndicator();
+  const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
+  const { user, isLoading: authLoading } = useAuth();
+  const { canAccessBudget, isLoading: tierLoading } = useTierContext();
+  const tierGateLoading = authLoading || tierLoading;
   const router = useRouter();
   const insets = useSafeAreaInsets();
 
   const { showSuccess, showError, showInfo } = useAppToast();
   const budget = useBudget(user?.id);
   const monthlyIncome = budget.totals?.monthlyNetIncome || 0;
-  const chatRemaining = useAIChatShellStore((s) => s.remainingChats);
 
   const {
+    debts,
     isLoading,
     error: debtsError,
     insights,
     addDebt,
+    updateDebt,
     deleteDebt,
     recordPayment,
+    voidPayment,
+    payments,
+    paymentHistoryError,
     calculatePayoffDate,
     getActiveDebts,
     refresh,
   } = useDebts(monthlyIncome);
 
   useEffect(() => {
-    if (!canAccessBudget) {
-      router.replace("/(tabs)/budget");
+    if (
+      shouldRedirectToBudgetForRestrictedUser({
+        hasUser: !!user?.id,
+        isLoading: tierGateLoading,
+        canAccessBudget,
+      })
+    ) {
+      router.dismissTo("/(tabs)/budget");
     }
-  }, [canAccessBudget, router]);
+  }, [canAccessBudget, router, tierGateLoading, user?.id]);
 
   const [refreshing, setRefreshing] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingDebt, setEditingDebt] = useState<Debt | null>(null);
   const [paymentDebt, setPaymentDebt] = useState<Debt | null>(null);
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentError, setPaymentError] = useState<string | null>(null);
+  const [isPaymentSaving, setIsPaymentSaving] = useState(false);
+  const paymentSaveLock = useRef(false);
+
+  useEffect(() => {
+    setEditingDebt(null);
+    setPaymentDebt(null);
+    setPaymentAmount("");
+    setPaymentError(null);
+  }, [user?.id]);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -108,46 +129,70 @@ export default function DebtDashboardScreen() {
             text: "Delete",
             style: "destructive",
             onPress: async () => {
-              await deleteDebt(debt.id);
-              Haptics.notificationAsync(
-                Haptics.NotificationFeedbackType.Success,
-              );
-              showSuccess("Deleted", "Debt removed successfully");
+              try {
+                await deleteDebt(debt.id);
+                Haptics.notificationAsync(
+                  Haptics.NotificationFeedbackType.Success,
+                );
+                showSuccess("Deleted", "Debt removed successfully");
+              } catch (error) {
+                showError(
+                  "Could not delete debt",
+                  error instanceof Error ? error.message : "Try again later.",
+                );
+              }
             },
           },
         ],
       );
     },
-    [deleteDebt, showSuccess],
+    [deleteDebt, showError, showSuccess],
   );
 
   const handleEdit = useCallback(
     (debt: Debt) => {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-      showInfo("Edit", "Edit debt coming in a future update.");
+      setEditingDebt(debt);
     },
-    [showInfo],
+    [],
   );
 
   const handleAddSubmit = useCallback(
-    async (payload: {
-      name: string;
-      totalAmount: number;
-      remainingAmount: number;
-      monthlyPayment: number;
-      interestRate?: number | null;
-    }) => {
-      await addDebt({
+    async (payload: Parameters<typeof addDebt>[0] & { sourceCycleId?: string | null }) => {
+      const terms = {
         name: payload.name,
         totalAmount: payload.totalAmount,
-        remainingAmount: payload.remainingAmount,
         monthlyPayment: payload.monthlyPayment,
         interestRate: payload.interestRate,
-      });
-      setShowAddModal(false);
-      showSuccess("Debt added", "Your debt has been added successfully");
+        loanType: payload.loanType,
+        interestRatePeriod: payload.interestRatePeriod,
+        quotedTotalRepayable: payload.quotedTotalRepayable,
+        termCount: payload.termCount,
+        termUnit: payload.termUnit,
+        repaymentFrequency: payload.repaymentFrequency,
+        scheduledPaymentAmount: payload.scheduledPaymentAmount,
+        nextPaymentDate: payload.nextPaymentDate,
+        prepaymentTreatment: payload.prepaymentTreatment,
+      };
+      try {
+        if (editingDebt) {
+          await updateDebt(editingDebt.id, terms);
+          setEditingDebt(null);
+          showSuccess("Debt updated", "Loan terms were updated. Record or void a payment to change the balance.");
+        } else {
+          await addDebt({ ...terms, remainingAmount: payload.remainingAmount, sourceCycleId: payload.sourceCycleId });
+          setShowAddModal(false);
+          showSuccess("Debt added", "Your debt has been added successfully");
+        }
+      } catch (error) {
+        showError(
+          editingDebt ? "Could not update debt" : "Could not add debt",
+          error instanceof Error ? error.message : "Try again later.",
+        );
+        throw error;
+      }
     },
-    [addDebt, showSuccess],
+    [addDebt, editingDebt, showError, showSuccess, updateDebt],
   );
 
   const handleRecordPayment = useCallback(
@@ -160,8 +205,43 @@ export default function DebtDashboardScreen() {
     [],
   );
 
+  const handleVoidPayment = useCallback((payment: DebtPayment) => {
+    Alert.alert(
+      "Void payment?",
+      "This restores the debt balance and removes this payment from budget spending. The history entry will remain marked as voided.",
+      [
+        { text: "Keep payment", style: "cancel" },
+        {
+          text: "Void payment",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              const result = await voidPayment(payment.id);
+              if (result.isVoidPending) {
+                showInfo("Void saved", "It will sync when you’re back online.");
+              } else {
+                showSuccess("Payment voided", "The debt and budget were updated.");
+              }
+            } catch (error) {
+              showError(
+                "Could not void payment",
+                error instanceof Error ? error.message : "Try again later.",
+              );
+            }
+          },
+        },
+      ],
+    );
+  }, [showError, showInfo, showSuccess, voidPayment]);
+
+  const openDebtAssistant = useCallback(() => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    router.navigate("/debt/ai-chat" as any);
+  }, [router]);
+
   const activeDebts = getActiveDebts();
   const hasDebts = activeDebts.length > 0;
+  const closedDebts = debts.filter((debt) => !debt.isActive);
 
   const cycles = useMemo(
     () => budget.state?.cycles ?? [],
@@ -172,19 +252,23 @@ export default function DebtDashboardScreen() {
     ({ item }: { item: Debt }) => (
       <DebtItem
         debt={item}
+        payments={payments.filter((payment) => payment.debtId === item.id)}
         cycles={cycles}
         onEdit={handleEdit}
         onDelete={handleDelete}
         onRecordPayment={handleRecordPayment}
+        onVoidPayment={handleVoidPayment}
         calculatePayoffDate={calculatePayoffDate}
         delay={0}
       />
     ),
     [
       cycles,
+      payments,
       handleEdit,
       handleDelete,
       handleRecordPayment,
+      handleVoidPayment,
       calculatePayoffDate,
     ],
   );
@@ -204,7 +288,7 @@ export default function DebtDashboardScreen() {
                   void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
                   void refresh();
                 }}
-                style={({ pressed }) => [
+                style={({ pressed }: { pressed: boolean }) => [
                   styles.retryButton,
                   pressed && styles.retryButtonPressed,
                 ]}>
@@ -221,6 +305,14 @@ export default function DebtDashboardScreen() {
               <Text style={styles.loadingLabel}>Loading debts…</Text>
             </Card>
           </Animated.View>
+        ) : null}
+
+        {paymentHistoryError ? (
+          <Card style={styles.historyErrorCard}>
+            <Text style={styles.paymentHistoryErrorText}>
+              Payment history may be out of date. Pull to refresh to try again.
+            </Text>
+          </Card>
         ) : null}
 
         {hasDebts && (
@@ -246,7 +338,7 @@ export default function DebtDashboardScreen() {
                 style={styles.insightCardContainer}>
                 <Card style={styles.insightCard}>
                   <TrendingDown size={20} color="#f59e0b" />
-                  <Text style={styles.insightLabel}>Monthly Payment</Text>
+                  <Text style={styles.insightLabel}>Monthly installments only</Text>
                   <Text style={styles.insightValue}>
                     ₵{insights.totalMonthlyPayment.toLocaleString("en-GB")}
                   </Text>
@@ -258,9 +350,14 @@ export default function DebtDashboardScreen() {
                 style={styles.insightCardContainer}>
                 <Card style={styles.insightCard}>
                   <Calendar size={20} color="#10b981" />
-                  <Text style={styles.insightLabel}>Payoff Time</Text>
+                  <Text style={styles.insightLabel}>Longest estimate</Text>
                   <Text style={styles.insightValue}>
-                    {insights.projectedPayoffMonths} months
+                    {insights.projectedPayoffMonths == null
+                      ? "Unavailable for non-monthly or incomplete schedules"
+                      : `${insights.projectedPayoffMonths} months`}
+                  </Text>
+                  <Text style={styles.insightAssumption}>
+                    Principal only. Each monthly payment stays with its current debt; no interest or fees.
                   </Text>
                 </Card>
               </Animated.View>
@@ -291,33 +388,80 @@ export default function DebtDashboardScreen() {
           </View>
         )}
 
+        {hasDebts && user && canAccessBudget ? (
+          <Button
+            variant="secondary"
+            onPress={openDebtAssistant}
+            style={styles.assistantButton}
+            accessibilityLabel="Ask the debt assistant about your payoff plan">
+            <MessageCircle size={18} color="#E2E8F0" />
+            <Text style={styles.assistantButtonLabel}>Ask about debt payoff</Text>
+          </Button>
+        ) : null}
+
         {!hasDebts && !isLoading && !debtsError && (
           <Animated.View entering={FadeInDown.duration(300).delay(0)}>
             <Card style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>No Active Debts</Text>
               <Text style={styles.emptyText}>
-                Track your loans, credit cards, and other debts to stay on top
-                of your payments.
+                {closedDebts.length > 0
+                  ? "Your closed debts and payment history are listed below."
+                  : "Track your loans, credit cards, and other debts to stay on top of your payments."}
               </Text>
             </Card>
           </Animated.View>
         )}
       </>
     ),
-    [hasDebts, isLoading, insights, debtsError, refresh],
+    [
+      canAccessBudget,
+      debtsError,
+      hasDebts,
+      closedDebts.length,
+      insights,
+      isLoading,
+      openDebtAssistant,
+      paymentHistoryError,
+      refresh,
+      user,
+    ],
   );
 
-  if (!canAccessBudget) {
+  if (tierGateLoading) {
+    return (
+      <View style={styles.container}>
+        <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered />
+        <View style={styles.gateLoadingContent}>
+          <ActivityIndicator
+            size="large"
+            color="#10b981"
+            accessibilityLabel="Checking account access"
+          />
+          <Text style={styles.gateLoadingLabel}>Checking your account…</Text>
+        </View>
+      </View>
+    );
+  }
+
+  if (!user || !canAccessBudget) {
     return null;
   }
 
   const handlePaymentSave = async () => {
-    if (!paymentDebt) return;
-    const amount = parseFloat(paymentAmount || "0");
+    if (!paymentDebt || paymentSaveLock.current) return;
+    const normalizedInput = paymentAmount.trim();
+    if (!/^(?:\d+(?:\.\d{1,2})?|\.\d{1,2})$/.test(normalizedInput)) {
+      setPaymentError("Enter an amount with no more than two decimal places.");
+      return;
+    }
+    const amount = Number(normalizedInput);
+    const amountPesewas = toPesewas(amount);
+    const remainingPesewas = toPesewas(paymentDebt.remainingAmount);
     if (
-      Number.isNaN(amount) ||
-      amount <= 0 ||
-      amount > paymentDebt.remainingAmount
+      amountPesewas == null ||
+      remainingPesewas == null ||
+      amountPesewas <= 0 ||
+      amountPesewas > remainingPesewas
     ) {
       setPaymentError(
         `Enter an amount between 0 and ₵${paymentDebt.remainingAmount.toLocaleString(
@@ -326,28 +470,36 @@ export default function DebtDashboardScreen() {
       );
       return;
     }
+    paymentSaveLock.current = true;
+    setIsPaymentSaving(true);
     try {
-      await recordPayment(paymentDebt.id, amount);
       const categories = budget.state?.categories ?? [];
-      const activeCycleId = budget.activeCycle?.id;
+      const activeCycleId = budget.activeCycle?.id ?? budget.state?.cycles[0]?.id;
+      if (!activeCycleId) {
+        throw new Error("Set up a budget cycle before recording a debt payment.");
+      }
       const debtPaymentsCategory = categories.find(
         (c) =>
           c.name === "Debt Payments" &&
-          (!activeCycleId || c.cycleId === activeCycleId),
+          c.cycleId === activeCycleId,
       );
-      const bucket: BudgetBucket = "needs";
-      await budget.addTransaction({
-        bucket,
+      const payment = await recordPayment(paymentDebt.id, amount, {
+        cycleId: activeCycleId,
         categoryId: debtPaymentsCategory?.id ?? null,
-        amount,
-        note: "Debt Payment",
-        occurredAt: new Date(),
-        debtId: paymentDebt.id,
+        occurredAt: new Date().toISOString(),
+        interestRateAtPayment: paymentDebt.interestRate ?? null,
       });
-      await Haptics.notificationAsync(
-        Haptics.NotificationFeedbackType.Success,
-      );
-      showSuccess("Payment recorded", "Debt updated successfully");
+      if (payment.isPending) {
+        showInfo(
+          "Payment saved",
+          !payment.syncError || payment.syncError === SYNC_WAIT_TIMEOUT_ERROR
+            ? "It will sync when you’re back online."
+            : `Saved on this device; sync will retry. ${payment.syncError}`,
+        );
+      } else {
+        await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        showSuccess("Payment recorded", "Debt and budget were updated together.");
+      }
       setPaymentDebt(null);
       setPaymentAmount("");
       setPaymentError(null);
@@ -356,6 +508,9 @@ export default function DebtDashboardScreen() {
         "Error",
         err instanceof Error ? err.message : "Failed to record payment",
       );
+    } finally {
+      paymentSaveLock.current = false;
+      setIsPaymentSaving(false);
     }
   };
 
@@ -367,20 +522,35 @@ export default function DebtDashboardScreen() {
         data={activeDebts}
         renderItem={renderItem}
         keyExtractor={keyExtractor}
-        ListHeaderComponent={listHeader}
+        ListHeaderComponent={<>
+          <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+          {listHeader}
+        </>}
         contentContainerStyle={[
           styles.scrollContent,
           { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
         ]}
+        onScroll={onPullScroll}
+        scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl
+          <PullRefreshControl
+            pullY={pullY} scrollY={pullScrollY}
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={PULL_REFRESH_EMERALD}
-            colors={[PULL_REFRESH_EMERALD]}
           />
         }
-        ListFooterComponent={<View style={styles.listFooter} />}
+        ListFooterComponent={
+          <View style={styles.listFooter}>
+            {closedDebts.length > 0 ? (
+              <View style={styles.closedDebtsSection}>
+                <Text style={styles.closedDebtsTitle}>Closed debts and payment history</Text>
+                {closedDebts.map((debt) => (
+                  <View key={debt.id}>{renderItem({ item: debt })}</View>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        } {...headerScrollIndicator}
       />
 
       {/* Add Button */}
@@ -388,6 +558,7 @@ export default function DebtDashboardScreen() {
         <Button
           onPress={() => {
             Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            setEditingDebt(null);
             setShowAddModal(true);
           }}>
           <Plus size={20} />
@@ -396,8 +567,13 @@ export default function DebtDashboardScreen() {
       </View>
 
       <AddDebtModal
-        visible={showAddModal}
-        onClose={() => setShowAddModal(false)}
+        visible={showAddModal || editingDebt !== null}
+        editing={editingDebt !== null}
+        initialValues={editingDebt}
+        onClose={() => {
+          setShowAddModal(false);
+          setEditingDebt(null);
+        }}
         onSubmit={handleAddSubmit}
       />
 
@@ -424,6 +600,7 @@ export default function DebtDashboardScreen() {
         }
         primaryLabel="Save payment"
         onPrimary={handlePaymentSave}
+        loading={isPaymentSaving}
         secondaryLabel="Cancel"
         onSecondary={() => {
           setPaymentDebt(null);
@@ -449,12 +626,6 @@ export default function DebtDashboardScreen() {
         ) : null}
       </AppDialog>
 
-      {user && canAccessBudget && (
-        <AIChatFAB
-          remaining={chatRemaining}
-          targetRoute="/debt/ai-chat"
-        />
-      )}
     </View>
   );
 }
@@ -462,27 +633,37 @@ export default function DebtDashboardScreen() {
 // Memoized Debt Item Component
 const DebtItem = React.memo(function DebtItem({
   debt,
+  payments,
   cycles,
   onEdit,
   onDelete,
   onRecordPayment,
+  onVoidPayment,
   calculatePayoffDate,
   delay,
 }: {
   debt: Debt;
+  payments: DebtPayment[];
   cycles: { id: string; startDate: string; endDate: string }[];
   onEdit: (debt: Debt) => void;
   onDelete: (debt: Debt) => void;
   onRecordPayment: (debt: Debt) => void;
+  onVoidPayment: (payment: DebtPayment) => void;
   calculatePayoffDate: (debt: Debt) => string | null;
   delay: number;
 }) {
+  const [historyExpanded, setHistoryExpanded] = useState(false);
   const progress =
     debt.totalAmount > 0
       ? ((debt.totalAmount - debt.remainingAmount) / debt.totalAmount) * 100
       : 0;
 
   const payoffDate = calculatePayoffDate(debt);
+  const interestRateLabel = formatDebtInterestRate(debt.interestRate);
+  const repaymentFrequency = debt.repaymentFrequency ?? "monthly";
+  const scheduledPayment =
+    debt.scheduledPaymentAmount ?? debt.monthlyPayment;
+  const loanTypeLabel = (debt.loanType ?? "unspecified").replaceAll("_", " ");
 
   return (
     <Animated.View entering={FadeInDown.duration(300).delay(delay)} className="mb-4">
@@ -493,11 +674,33 @@ const DebtItem = React.memo(function DebtItem({
             <Text style={styles.debtName} numberOfLines={1}>
               {debt.name}
             </Text>
-            {debt.interestRate && (
+            {interestRateLabel !== null ? (
               <Text style={styles.debtInterest}>
-                {debt.interestRate.toFixed(1)}% APR
+                {interestRateLabel}
+                {debt.interestRatePeriod && debt.interestRatePeriod !== "unknown"
+                  ? ` · quoted ${debt.interestRatePeriod}`
+                  : " · period unknown"}
               </Text>
-            )}
+            ) : null}
+            <Text style={styles.debtSource}>Loan type: {loanTypeLabel}</Text>
+            {debt.quotedTotalRepayable != null ? (
+              <Text style={styles.debtSource}>
+                Original quoted total: ₵{debt.quotedTotalRepayable.toLocaleString("en-GB")}
+              </Text>
+            ) : null}
+            {debt.termCount != null && debt.termUnit ? (
+              <Text style={styles.debtSource}>
+                Original term: {debt.termCount} {debt.termUnit}
+              </Text>
+            ) : null}
+            {debt.nextPaymentDate ? (
+              <Text style={styles.debtSource}>
+                Next due: {new Date(`${debt.nextPaymentDate}T00:00:00`).toLocaleDateString("en-GB")}
+              </Text>
+            ) : null}
+            <Text style={styles.debtSource}>
+              Early payment: {(debt.prepaymentTreatment ?? "unknown").replaceAll("_", " ")}
+            </Text>
             {debt.sourceCycleId && (() => {
               const cycle = cycles.find((c) => c.id === debt.sourceCycleId);
               return cycle ? (
@@ -532,14 +735,22 @@ const DebtItem = React.memo(function DebtItem({
         {/* Payment Info */}
         <View style={styles.paymentInfo}>
           <View style={styles.paymentRow}>
-            <Text style={styles.paymentLabel}>Monthly Payment</Text>
+            <Text style={styles.paymentLabel}>
+              {repaymentFrequency === "monthly"
+                ? "Monthly Payment"
+                : repaymentFrequency === "unknown"
+                  ? "Payment schedule unknown"
+                  : `Installment · ${repaymentFrequency.replaceAll("_", " ")}`}
+            </Text>
             <Text style={styles.paymentValue}>
-              ₵{debt.monthlyPayment.toLocaleString("en-GB")}
+              {scheduledPayment > 0
+                ? `₵${scheduledPayment.toLocaleString("en-GB")}`
+                : "Not entered"}
             </Text>
           </View>
           {payoffDate && (
             <View style={styles.paymentRow}>
-              <Text style={styles.paymentLabel}>Projected Payoff</Text>
+              <Text style={styles.paymentLabel}>Estimate (principal only)</Text>
               <Text style={styles.paymentValue}>
                 {new Date(payoffDate).toLocaleDateString("en-GB", {
                   month: "short",
@@ -550,40 +761,117 @@ const DebtItem = React.memo(function DebtItem({
           )}
         </View>
 
-        {/* Actions */}
-        <View style={styles.actions}>
-          <Button
-            onPress={() => onRecordPayment(debt)}
-            style={({ pressed }) => [
-              styles.actionButtonPrimary,
-              pressed && styles.actionPressed,
-            ]}>
-            <DollarSign size={18} color="#FFFFFF" />
-            <Text style={styles.actionTextPrimary}>Record Payment</Text>
-          </Button>
-
-          <View style={styles.secondaryActions}>
-            <Button
-              variant="secondary"
-              onPress={() => onEdit(debt)}
-              style={({ pressed }) => [
-                styles.actionButton,
-                pressed && styles.actionPressed,
-              ]}>
-              <Edit2 size={18} color="#64748B" />
-            </Button>
-
-            <Button
-              variant="danger-soft"
-              onPress={() => onDelete(debt)}
-              style={({ pressed }) => [
-                styles.actionButton,
-                pressed && styles.actionPressed,
-              ]}>
-              <Trash2 size={18} color="#ef4444" />
-            </Button>
-          </View>
+        <View style={styles.historySection}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: historyExpanded }}
+            onPress={() => setHistoryExpanded((expanded) => !expanded)}
+            style={styles.historyToggle}>
+            <Text style={styles.historyToggleText}>
+              Payment history ({payments.length})
+            </Text>
+            <Text style={styles.historyToggleText}>
+              {historyExpanded ? "Hide" : "Show"}
+            </Text>
+          </Pressable>
+          {historyExpanded ? (
+            payments.length === 0 ? (
+              <Text style={styles.historyEmptyText}>No payments recorded yet.</Text>
+            ) : (
+              <View style={styles.historyItems}>
+                {payments.map((payment) => (
+                  <View key={payment.id} style={styles.historyItem}>
+                    <View style={styles.historyItemText}>
+                      <Text style={styles.historyDate}>
+                        {new Date(payment.occurredAt).toLocaleDateString("en-GB", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                        })}
+                        {payment.source === "legacy" ? " · Previous payment" : ""}
+                      </Text>
+                      {payment.remainingBefore != null && payment.remainingAfter != null ? (
+                        <Text style={styles.historyBalance}>
+                          ₵{payment.remainingBefore.toLocaleString("en-GB")} → ₵{payment.remainingAfter.toLocaleString("en-GB")}
+                        </Text>
+                      ) : payment.source === "legacy" ? (
+                        <Text style={styles.historyUnknown}>Original balance details unavailable</Text>
+                      ) : null}
+                      {payment.interestRateAtPayment != null ? (
+                        <Text style={styles.historyUnknown}>
+                          {payment.interestRateAtPayment.toFixed(1)}% rate entered
+                        </Text>
+                      ) : null}
+                      {payment.isPending ? (
+                        <Text style={styles.historyPending}>
+                          {payment.syncError ? "Sync needs attention" : "Pending sync"}
+                        </Text>
+                      ) : null}
+                      {payment.isVoidPending ? (
+                        <Text style={styles.historyPending}>
+                          {payment.voidSyncError ? "Void sync needs attention" : "Void pending sync"}
+                        </Text>
+                      ) : null}
+                    </View>
+                    <Text style={styles.historyAmount}>
+                      {payment.voidedAt
+                        ? "Voided"
+                        : `−₵${payment.amount.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
+                    </Text>
+                    {payment.source === "app" && !payment.voidedAt && !payment.isVoidPending ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Void payment of ${payment.amount} cedis`}
+                        onPress={() => onVoidPayment(payment)}
+                        style={styles.voidPaymentButton}>
+                        <Text style={styles.voidPaymentLabel}>Void</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ))}
+              </View>
+            )
+          ) : null}
         </View>
+
+        {/* Closed debts keep their payment history reachable for review and void. */}
+        {debt.isActive ? (
+          <View style={styles.actions}>
+            <Button
+              onPress={() => onRecordPayment(debt)}
+              style={({ pressed }: { pressed: boolean }) => [
+                styles.actionButtonPrimary,
+                pressed && styles.actionPressed,
+              ]}>
+              <DollarSign size={18} color="#FFFFFF" />
+              <Text style={styles.actionTextPrimary}>Record Payment</Text>
+            </Button>
+
+            <View style={styles.secondaryActions}>
+              <Button
+                variant="secondary"
+                onPress={() => onEdit(debt)}
+                style={({ pressed }: { pressed: boolean }) => [
+                  styles.actionButton,
+                  pressed && styles.actionPressed,
+                ]}>
+                <Edit2 size={18} color="#64748B" />
+              </Button>
+
+              <Button
+                variant="danger-soft"
+                onPress={() => onDelete(debt)}
+                style={({ pressed }: { pressed: boolean }) => [
+                  styles.actionButton,
+                  pressed && styles.actionPressed,
+                ]}>
+                <Trash2 size={18} color="#ef4444" />
+              </Button>
+            </View>
+          </View>
+        ) : (
+          <Text style={styles.closedDebtNote}>Closed debt · recorded payments remain available above.</Text>
+        )}
       </Card>
     </Animated.View>
   );
@@ -615,7 +903,30 @@ const styles = StyleSheet.create({
     width: 60,
   },
   listFooter: {
-    height: 100,
+    minHeight: 36,
+    paddingBottom: 64,
+    gap: 8,
+  },
+  closedDebtsSection: {
+    gap: 8,
+    marginTop: 12,
+  },
+  closedDebtsTitle: {
+    color: "#94A3B8",
+    fontFamily: "Figtree-SemiBold",
+    fontSize: 14,
+    marginBottom: 4,
+  },
+  gateLoadingContent: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 12,
+  },
+  gateLoadingLabel: {
+    color: "#94A3B8",
+    fontFamily: "Figtree-Medium",
+    fontSize: 15,
   },
   summaryCard: {
     paddingVertical: 24,
@@ -646,6 +957,16 @@ const styles = StyleSheet.create({
   insightCardContainer: {
     flex: 1,
   },
+  assistantButton: {
+    width: "100%",
+    minHeight: 52,
+    marginTop: 12,
+  },
+  assistantButtonLabel: {
+    color: "#E2E8F0",
+    fontFamily: "Figtree-SemiBold",
+    fontSize: 15,
+  },
   insightCard: {
     padding: 16,
     gap: 8,
@@ -660,6 +981,12 @@ const styles = StyleSheet.create({
     fontFamily: "Figtree-Bold",
     fontSize: 20,
     letterSpacing: -0.5,
+  },
+  insightAssumption: {
+    color: "#64748B",
+    fontFamily: "Figtree-Regular",
+    fontSize: 10,
+    lineHeight: 14,
   },
   ratioCard: {
     padding: 20,
@@ -782,6 +1109,12 @@ const styles = StyleSheet.create({
     fontSize: 12,
     marginTop: 2,
   },
+  closedDebtNote: {
+    color: "#94A3B8",
+    fontFamily: "Figtree-Medium",
+    fontSize: 12,
+    paddingTop: 8,
+  },
   debtAmountContainer: {
     alignItems: "flex-end",
   },
@@ -821,6 +1154,88 @@ const styles = StyleSheet.create({
     paddingTop: 8,
     borderTopWidth: 1,
     borderTopColor: "rgba(148, 163, 184, 0.1)",
+  },
+  historySection: {
+    marginTop: 14,
+    borderTopWidth: 1,
+    borderTopColor: "rgba(148, 163, 184, 0.18)",
+    paddingTop: 10,
+  },
+  historyToggle: {
+    minHeight: 40,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  historyToggleText: {
+    color: "#CBD5E1",
+    fontFamily: "Figtree-SemiBold",
+    fontSize: 13,
+  },
+  historyItems: {
+    gap: 10,
+    paddingTop: 8,
+  },
+  historyItem: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  historyItemText: {
+    flex: 1,
+    gap: 2,
+  },
+  historyDate: {
+    color: "#94A3B8",
+    fontFamily: "Figtree-Medium",
+    fontSize: 12,
+  },
+  historyBalance: {
+    color: "#CBD5E1",
+    fontFamily: "Figtree-Medium",
+    fontSize: 12,
+  },
+  historyUnknown: {
+    color: "#64748B",
+    fontFamily: "Figtree-Regular",
+    fontSize: 11,
+  },
+  historyPending: {
+    color: "#FBBF24",
+    fontFamily: "Figtree-Medium",
+    fontSize: 11,
+  },
+  historyAmount: {
+    color: "#E2E8F0",
+    fontFamily: "Figtree-SemiBold",
+    fontSize: 13,
+  },
+  voidPaymentButton: {
+    minHeight: 36,
+    minWidth: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  voidPaymentLabel: {
+    color: "#FCA5A5",
+    fontFamily: "Figtree-SemiBold",
+    fontSize: 12,
+  },
+  historyEmptyText: {
+    color: "#94A3B8",
+    fontFamily: "Figtree-Regular",
+    fontSize: 12,
+    paddingVertical: 8,
+  },
+  historyErrorCard: {
+    marginTop: 12,
+    padding: 12,
+  },
+  paymentHistoryErrorText: {
+    color: "#FBBF24",
+    fontFamily: "Figtree-Medium",
+    fontSize: 13,
   },
   paymentRow: {
     flexDirection: "row",

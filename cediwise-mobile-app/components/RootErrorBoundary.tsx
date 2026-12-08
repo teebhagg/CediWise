@@ -1,6 +1,8 @@
 import * as React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
+import { toUserFacingMessage } from "@/utils/plainErrorMessage";
 import { reportError } from "@/utils/telemetry";
 
 type Props = { children: React.ReactNode };
@@ -44,7 +46,7 @@ export class RootErrorBoundary extends React.Component<Props, State> {
         <View style={styles.container}>
           <Text style={styles.title}>Something went wrong</Text>
           <Text style={styles.message} selectable>
-            {this.state.error.message}
+            {toUserFacingMessage(this.state.error)}
           </Text>
           {__DEV__ && this.state.error.stack ? (
             <Text style={styles.stack} selectable>

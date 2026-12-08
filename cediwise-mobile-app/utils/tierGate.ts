@@ -5,12 +5,34 @@
 
 export type UserTier = "free" | "budget" | "sme";
 
+export function isTierLoadingForCurrentUser(input: {
+  authLoading: boolean;
+  requestLoading: boolean;
+  currentUserId: string | null;
+  resolvedUserId: string | null | undefined;
+}): boolean {
+  return (
+    input.authLoading ||
+    input.requestLoading ||
+    input.currentUserId !== input.resolvedUserId
+  );
+}
+
+export function shouldRedirectToBudgetForRestrictedUser(input: {
+  hasUser: boolean;
+  isLoading: boolean;
+  canAccessBudget: boolean;
+}): boolean {
+  return input.hasUser && !input.isLoading && !input.canAccessBudget;
+}
+
 export interface TierInfo {
   tier: UserTier;
   effectiveTier: UserTier; // tier after considering trial
   isOnTrial: boolean;
   trialEndsAt: string | null;
   canAccessBudget: boolean;
+  canExportExpenses: boolean;
   /** AI chat is available on all tiers; daily limits vary by effective tier. */
   canAccessAIChat: boolean;
   canAccessSME: boolean;
@@ -55,11 +77,13 @@ export function getTierInfo(
   const trialExpiry = parseDate(trialEndsAt);
   const isOnTrial = trialExpiry !== null && trialExpiry > now;
   const status = subscriptionStatus ?? null;
-  const inGrace = status === "grace_period";
+  const graceExpiry = parseDate(gracePeriodEnd ?? null);
+  const inGrace = status === "grace_period" && graceExpiry !== null && graceExpiry > now;
 
-  // EFFECTIVE TIER: SME takes absolute priority if on trial.
-  // Otherwise, use the stored tier (including grace_period — plan stays paid until janitor).
-  const effectiveTier: UserTier = isOnTrial ? "sme" : tier;
+  // Only verified active access (or an unexpired grace window) can unlock a paid tier.
+  // A pending provider subscription is not proof that its first charge succeeded.
+  const hasPaidAccess = status === null || status === "active" || inGrace;
+  const effectiveTier: UserTier = isOnTrial ? "sme" : hasPaidAccess ? tier : "free";
 
   return {
     tier,
@@ -67,6 +91,7 @@ export function getTierInfo(
     isOnTrial,
     trialEndsAt,
     canAccessBudget: effectiveTier !== "free",
+    canExportExpenses: effectiveTier === "budget" || effectiveTier === "sme",
     canAccessAIChat: true,
     canAccessSME: effectiveTier === "sme",
     pendingTier: pendingTier ?? null,
@@ -78,9 +103,13 @@ export function getTierInfo(
   };
 }
 
+/** Trial policy cutover: 2026-12-20T00:00:00Z (Ghana is UTC+0). Keep in sync with supabase/functions/_shared/trialPolicy.ts. */
+const TRIAL_POLICY_CUTOVER_MS = Date.UTC(2026, 11, 20);
+
 /**
- * First 100 users get 60 days. Everyone else gets 30 days.
+ * New trial duration shown in trial-related UI: 30 days through 19 December 2026,
+ * 15 days from 20 December 2026. The server issues the actual trial end dates.
  */
-export function getTrialDays(isEarlyBird: boolean): number {
-  return isEarlyBird ? 60 : 30;
+export function getTrialDays(nowMs: number = Date.now()): number {
+  return nowMs < TRIAL_POLICY_CUTOVER_MS ? 30 : 15;
 }

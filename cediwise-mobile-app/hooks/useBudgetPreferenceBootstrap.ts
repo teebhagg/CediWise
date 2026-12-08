@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useBudget } from "@/hooks/useBudget";
 import { useProfileVitals } from "@/hooks/useProfileVitals";
+import { useTaxConfig } from "@/hooks/useTaxConfig";
 import { runBudgetPreferenceBootstrapCore } from "@/utils/budgetPreferenceBootstrapCore";
 
 /**
@@ -10,6 +11,7 @@ import { runBudgetPreferenceBootstrapCore } from "@/utils/budgetPreferenceBootst
  */
 export function useBudgetPreferenceBootstrap(userId: string | null | undefined) {
   const profileVitals = useProfileVitals(userId);
+  const taxConfig = useTaxConfig();
   const {
     state,
     isLoading,
@@ -34,10 +36,11 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
       budgetLoading: isLoading,
       pendingCount,
       state,
-      setupBudget,
+      taxConfig,
+      setupBudget: async (params) => { await setupBudget(params); },
       addIncomeSource,
       updateIncomeSource,
-      recalculateBudget,
+      recalculateBudget: async () => { await recalculateBudget(); },
       reload,
     });
     return () => {
@@ -50,6 +53,7 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
     profileVitals.vitals,
     pendingCount,
     state,
+    taxConfig,
     setupBudget,
     addIncomeSource,
     updateIncomeSource,

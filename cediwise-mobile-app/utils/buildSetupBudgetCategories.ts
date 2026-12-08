@@ -9,6 +9,7 @@ import type {
   BudgetCycle,
   BudgetState,
 } from "@/types/budget";
+import type { TaxConfig } from "@/utils/taxSync";
 import {
   buildMinimalCategoryNames,
   categoryNamesFromFullSeed,
@@ -46,6 +47,7 @@ export type BuildSetupBudgetCategoriesParams = {
   mergedFixed: Record<string, number>;
   state: BudgetState;
   skipValidation?: boolean;
+  taxConfig?: TaxConfig;
 };
 
 function categoryKey(bucket: BudgetBucket, name: string): string {
@@ -123,6 +125,7 @@ export function buildSetupBudgetCategories(
     mergedFixed,
     state,
     skipValidation,
+    taxConfig,
   } = params;
 
   const allNames = resolveCategoryNames(params);
@@ -219,6 +222,7 @@ export function buildSetupBudgetCategories(
       cycle,
       categories,
       incomeSources: state.incomeSources,
+      taxConfig,
     });
     if (!validation.valid || overflows.length > 0) {
       throw new BudgetPlanSetupError(validation);

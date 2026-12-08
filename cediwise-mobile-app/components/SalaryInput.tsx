@@ -1,6 +1,7 @@
 import { Pencil, X } from 'lucide-react-native';
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, Text, TextInput, TextInputProps, View } from 'react-native';
+import { Text, TextInput, TextInputProps, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { formatCurrency } from '../utils/formatCurrency';
 import { Card } from './Card';
@@ -21,7 +22,7 @@ type SalaryInputProps = TextInputProps & {
 export function SalaryInput({ label = 'Monthly Salary', value, onChangeText, onFocus, onBlur, ...rest }: SalaryInputProps) {
     const focusAnim = useSharedValue(0);
     const scaleAnim = useSharedValue(1);
-    const inputRef = useRef<TextInput>(null);
+    const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
     const [isEditing, setIsEditing] = useState(false);
     const [displayValue, setDisplayValue] = useState(value ?? '');
     useEffect(() => {
@@ -54,7 +55,7 @@ export function SalaryInput({ label = 'Monthly Salary', value, onChangeText, onF
         <AnimatedView style={[cardAnimatedStyle]} className="w-full">
             <Card
                 blurred={true}
-                className="relative bg-[rgba(18,22,33,0.9)] rounded-lg border border-white/10 pt-10 pb-5 px-5"
+                className="relative pt-10"
             >
                 <AnimatedText className="absolute top-3 left-5 text-slate-400 text-sm z-10">
                     {label}

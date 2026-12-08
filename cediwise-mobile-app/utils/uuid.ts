@@ -19,7 +19,10 @@ export function uuidv4(): string {
 
 export function isUuid(value: unknown): value is string {
   if (typeof value !== 'string') return false;
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
-    value
+  // PostgreSQL's uuid type validates the canonical 8-4-4-4-12 hex shape but
+  // does not require RFC version/variant marker bits. Keep this check aligned
+  // with the database so deterministic UUIDs and newer UUID versions sync.
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+    value,
   );
 }

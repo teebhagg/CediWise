@@ -1,5 +1,6 @@
 import { memo, useEffect, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   Easing,
   useAnimatedStyle,
@@ -9,6 +10,7 @@ import Animated, {
 import { AppTextField } from '../../AppTextField';
 import { Card } from '../../Card';
 import { PrimaryButton } from '../../PrimaryButton';
+import { ButtonText } from '@/components/ButtonText';
 
 const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => i + 1);
 
@@ -56,7 +58,7 @@ export const BudgetSetupCycleCard = memo(function BudgetSetupCycleCard({
   const selectedDay = parseInt(paydayDay || '25', 10);
 
   return (
-    <Card className="">
+    <Card>
       <Text className="text-white text-lg font-semibold">Start your budget</Text>
       <Text className="text-muted-foreground text-sm mt-1">
         Set your monthly take-home Pay and payday to get started. 
@@ -80,7 +82,7 @@ export const BudgetSetupCycleCard = memo(function BudgetSetupCycleCard({
             <View className={`w-5 h-5 rounded border items-center justify-center ${applyDeductions ? 'bg-emerald-500 border-emerald-500' : 'border-slate-400'}`}>
               {applyDeductions && <Text className="text-[10px] text-slate-950 font-bold">✓</Text>}
             </View>
-            <Text className="text-slate-400 text-xs">Apply SSNIT + Tax deductions</Text>
+            <ButtonText className="text-slate-400 text-xs">Apply SSNIT + Tax deductions</ButtonText>
           </Pressable>
         </View>
 
@@ -91,12 +93,12 @@ export const BudgetSetupCycleCard = memo(function BudgetSetupCycleCard({
             onPress={() => setPaydayOpen((prev) => !prev)}
             className="h-12 rounded-xl border border-slate-400/30 bg-slate-500/10 px-4 flex-row items-center justify-between active:bg-slate-500/20"
           >
-            <Text className="text-slate-200 font-medium">
+            <ButtonText className="text-slate-200">
               Day {selectedDay} of each month
-            </Text>
-            <Text className="text-slate-400 text-xs">
+            </ButtonText>
+            <ButtonText className="text-slate-400 text-xs">
               {paydayOpen ? 'Hide' : 'Change'}
-            </Text>
+            </ButtonText>
           </Pressable>
           
           <Animated.View style={dropdownAnimStyle}>
@@ -116,9 +118,9 @@ export const BudgetSetupCycleCard = memo(function BudgetSetupCycleCard({
                         : 'bg-slate-500/10 border-slate-400/20'
                     }`}
                   >
-                    <Text className={`text-xs font-medium ${isSelected ? 'text-emerald-400' : 'text-slate-300'}`}>
+                    <ButtonText className={`text-xs ${isSelected ? 'text-emerald-400' : 'text-slate-300'}`}>
                       {day}
-                    </Text>
+                    </ButtonText>
                   </Pressable>
                 );
               })}

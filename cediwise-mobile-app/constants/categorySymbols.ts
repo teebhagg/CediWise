@@ -1,0 +1,43 @@
+/** SF Symbol for each category icon, for native iOS menus. */
+import type { SFSymbol } from "sf-symbols-typescript";
+
+import type { CategoryIconName } from "./categoryIcons";
+
+export const CATEGORY_SYMBOLS: Record<CategoryIconName, SFSymbol> = {
+  Home: "house.fill",
+  GraduationCap: "graduationcap.fill",
+  Bus: "bus.fill",
+  ShoppingCart: "cart.fill",
+  Church: "building.columns.fill",
+  Zap: "bolt.fill",
+  Droplets: "drop.fill",
+  Trash2: "trash.fill",
+  UtensilsCrossed: "fork.knife",
+  Shirt: "tshirt.fill",
+  Laptop: "laptopcomputer",
+  Gamepad2: "gamecontroller.fill",
+  Music: "music.note",
+  Dumbbell: "dumbbell.fill",
+  Plane: "airplane",
+  Heart: "heart.fill",
+  Briefcase: "briefcase.fill",
+  Wallet: "wallet.bifold.fill",
+  PiggyBank: "banknote.fill",
+  Landmark: "building.columns.fill",
+  Receipt: "doc.text.fill",
+  ArrowLeftRight: "arrow.left.arrow.right",
+  Shield: "shield.fill",
+  TrendingUp: "chart.line.uptrend.xyaxis",
+  RotateCcw: "arrow.counterclockwise",
+  Coins: "dollarsign.circle.fill",
+  Baby: "figure.and.child.holdinghands",
+  Smartphone: "iphone",
+  Tv: "tv.fill",
+  BookOpen: "book.fill",
+  Palette: "paintpalette.fill",
+  Cake: "birthday.cake.fill",
+  Beer: "mug.fill",
+  Gift: "gift.fill",
+  Sparkles: "sparkles",
+  Plus: "plus",
+};

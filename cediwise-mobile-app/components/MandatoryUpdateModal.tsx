@@ -1,20 +1,46 @@
-import { Button, Dialog, ScrollShadow } from "heroui-native";
+import { Button } from '@/components/PlatformButton';
+import { Dialog, ScrollShadow } from "heroui-native";
 import { AlertTriangle } from "lucide-react-native";
 import { ScrollView, StyleSheet, Text, View, Platform } from "react-native";
 import { GlassView } from "./GlassView";
 import { LinearGradient } from "expo-linear-gradient";
+import { Card } from "@/components/Card";
 
 type MandatoryUpdateModalProps = {
   visible: boolean;
-  onUpdatePress: () => void;
+  checking: boolean;
+  onUpdatePress: () => Promise<void>;
+  onCheckAgain: () => Promise<void>;
   releaseNotes?: string | null;
+  version?: string | null;
+  storeOpenError?: string | null;
 };
+
+function getReleaseEntries(notes: string) {
+  const entries = notes
+    .split(/\r?\n/)
+    .map((line) =>
+      line
+        .trim()
+        .replace(/^#{1,6}\s*/, '')
+        .replace(/^(?:[-*•]\s+|\d+[.)]\s+)/, ''),
+    )
+    .filter((line) => line.length > 0 && !/^what['’]?s new$/i.test(line));
+
+  return entries;
+}
 
 export function MandatoryUpdateModal({
   visible,
+  checking,
   onUpdatePress,
+  onCheckAgain,
   releaseNotes,
+  version,
+  storeOpenError,
 }: MandatoryUpdateModalProps) {
+  const releaseEntries = releaseNotes ? getReleaseEntries(releaseNotes) : [];
+
   return (
     <Dialog isOpen={visible} onOpenChange={() => {}}>
       <Dialog.Portal>
@@ -44,14 +70,46 @@ export function MandatoryUpdateModal({
 
                   <Text style={styles.description}>
                     A newer version of CediWise is required to continue. Please update from
-                    the App Store.
+                    {Platform.OS === "android" ? " Google Play." : " the App Store."}
                   </Text>
 
-                  {releaseNotes ? (
-                    <View style={styles.notesWrap}>
-                      <Text style={styles.notesLabel}>What is new</Text>
-                      <Text style={styles.notesText}>{releaseNotes}</Text>
-                    </View>
+                  {storeOpenError ? (
+                    <Text accessibilityRole="alert" style={styles.errorText}>
+                      {storeOpenError}
+                    </Text>
+                  ) : null}
+
+                  {releaseEntries.length > 0 ? (
+                    <Card padding="sm" style={styles.notesWrap}>
+                      <View style={styles.notesHeader}>
+                        <View>
+                          <Text style={styles.notesKicker}>CEDIWISE UPDATES</Text>
+                          <Text style={styles.notesLabel}>Changelog</Text>
+                          <Text style={styles.notesCaption}>What changed in this release</Text>
+                        </View>
+                        {version ? (
+                          <View style={styles.versionBadge}>
+                            <Text style={styles.versionText}>v{version}</Text>
+                          </View>
+                        ) : null}
+                      </View>
+
+                      <View style={styles.notesList}>
+                        {releaseEntries.map((entry, index) => (
+                          <View key={`${index}-${entry}`} style={styles.noteRow}>
+                            <View style={styles.noteTimeline}>
+                              <View style={styles.noteDot} />
+                              {index < releaseEntries.length - 1 ? (
+                                <View style={styles.noteLine} />
+                              ) : null}
+                            </View>
+                            <Card padding="sm" style={styles.noteCard}>
+                              <Text style={styles.notesText}>{entry}</Text>
+                            </Card>
+                          </View>
+                        ))}
+                      </View>
+                    </Card>
                   ) : null}
 
                   <Button
@@ -61,7 +119,19 @@ export function MandatoryUpdateModal({
                     className="w-full h-12 rounded-xl bg-emerald-500"
                   >
                     <Button.Label className="text-slate-950 font-semibold">
-                      Update now
+                      Update CediWise
+                    </Button.Label>
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="md"
+                    isDisabled={checking}
+                    onPress={onCheckAgain}
+                    className="w-full h-12 rounded-xl bg-slate-700/70"
+                    accessibilityLabel={checking ? "Checking update policy" : "Check again"}
+                  >
+                    <Button.Label className="text-slate-100 font-semibold">
+                      {checking ? "Checking…" : "Check again"}
                     </Button.Label>
                   </Button>
                 </View>
@@ -112,27 +182,80 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     textAlign: "left",
   },
-  notesWrap: {
-    marginTop: 4,
-    marginBottom: 8,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: "rgba(30,41,59,0.65)",
-    borderWidth: 1,
-    borderColor: "rgba(71,85,105,0.45)",
-  },
-  notesLabel: {
+  errorText: {
     fontSize: 13,
     fontFamily: "Figtree-Medium",
-    color: "#cbd5e1",
-    marginBottom: 6,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
+    color: "#FCA5A5",
+    lineHeight: 19,
+  },
+  notesWrap: { marginTop: 4, marginBottom: 8, gap: 14 },
+  notesHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 12,
+  },
+  notesKicker: {
+    fontSize: 9,
+    fontFamily: "Figtree-Bold",
+    color: "#86cda3",
+    letterSpacing: 1.15,
+  },
+  notesCaption: {
+    marginTop: 3,
+    fontSize: 12,
+    fontFamily: "Figtree-Regular",
+    color: "#94a3a0",
+  },
+  versionBadge: {
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(110,231,183,0.25)",
+    backgroundColor: "rgba(16,185,129,0.12)",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  versionText: {
+    fontSize: 11,
+    fontFamily: "Figtree-Bold",
+    color: "#a7f3c4",
+  },
+  notesList: {
+    gap: 8,
+  },
+  noteRow: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+  },
+  noteTimeline: {
+    width: 10,
+    alignItems: "center",
+    paddingTop: 13,
+  },
+  noteDot: {
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+    backgroundColor: "#6ee7b7",
+  },
+  noteLine: {
+    flex: 1,
+    width: 1,
+    minHeight: 18,
+    backgroundColor: "rgba(110,231,183,0.3)",
+  },
+  noteCard: { flex: 1 },
+  notesLabel: {
+    marginTop: 4,
+    fontSize: 17,
+    fontFamily: "Figtree-Bold",
+    color: "#f1f5f9",
   },
   notesText: {
     fontSize: 14,
     fontFamily: "Figtree-Regular",
     color: "#e2e8f0",
-    lineHeight: 20,
+    lineHeight: 21,
   },
 });

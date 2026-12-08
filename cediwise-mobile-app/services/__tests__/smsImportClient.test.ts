@@ -4,6 +4,7 @@ import {
   sortCandidatePayloadsOldestFirst,
   toImportPayload,
 } from "../smsImportClient";
+import { getStoredAuthData } from "@/utils/auth";
 
 jest.mock("expo-crypto", () => {
   const crypto = jest.requireActual<typeof import("crypto")>("crypto");
@@ -51,6 +52,13 @@ function mockResponse(options: {
 describe("smsImportClient", () => {
   beforeEach(() => {
     fetchMock.mockReset();
+    jest.mocked(getStoredAuthData).mockImplementation(async () => ({
+      accessToken: "test-token",
+      refreshToken: "refresh",
+      expiresIn: 3600,
+      expiresAt: Date.now() + 3_600_000,
+      user: { id: "user-1", email: "test@example.com", lastLogin: new Date().toISOString() },
+    }));
   });
 
   it("posts a single SMS with bearer auth", async () => {
@@ -80,6 +88,25 @@ describe("smsImportClient", () => {
         }),
       }),
     );
+  });
+
+  it("cancels an import if the active account changed before upload", async () => {
+    jest.mocked(getStoredAuthData).mockImplementationOnce(async () => ({
+      accessToken: "account-b-token",
+      refreshToken: "refresh-b",
+      expiresIn: 3600,
+      expiresAt: Date.now() + 3_600_000,
+      user: { id: "user-b", email: "b@example.com", lastLogin: new Date().toISOString() },
+    }));
+
+    await expect(
+      importSmsMessage(
+        { message: "Payment made for GHS 10.00 to SHOP." },
+        "manual",
+        "user-a",
+      ),
+    ).rejects.toMatchObject({ code: "unauthorized" });
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("maps 422 to no_active_budget_cycle", async () => {

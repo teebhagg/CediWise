@@ -17,16 +17,11 @@ import * as Haptics from "expo-haptics";
 import { Bug, Lightbulb, MessageCircle, Star } from "lucide-react-native";
 import { recordFullFeedbackScreenSubmitted } from "@/utils/feedbackPromptStorage";
 import { useCallback, useMemo, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Card } from "@/components/Card";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 type FeedbackCategory = "bug_report" | "feature_request" | "general_comment";
 
@@ -42,6 +37,7 @@ const CATEGORIES: {
 ];
 
 export default function FeedbackScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { isConnected } = useConnectivity();
@@ -199,7 +195,7 @@ export default function FeedbackScreen() {
           paddingBottom: insets.bottom + 32,
         }}
         keyboardShouldPersistTaps="handled"
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}
       >
         <Text
           style={{ fontFamily: "Figtree-Regular" }}
@@ -319,10 +315,7 @@ export default function FeedbackScreen() {
         </Text>
 
         {isConnected === false ? (
-          <View
-            className="mt-6 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3"
-            accessibilityRole="alert"
-          >
+          <Card tone="warning" padding="sm" className="mt-6" accessibilityRole="alert">
             <Text
               style={{ fontFamily: "Figtree-Medium" }}
               className="text-amber-200 text-sm leading-5"
@@ -330,7 +323,7 @@ export default function FeedbackScreen() {
               You can&apos;t send feedback until you have an active internet
               connection. Please connect and try again.
             </Text>
-          </View>
+          </Card>
         ) : null}
 
         <View className="mt-8">

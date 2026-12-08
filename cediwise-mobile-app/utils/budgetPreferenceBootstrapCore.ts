@@ -1,5 +1,6 @@
 import type { BudgetState } from "@/types/budget";
 import type { ProfileVitals } from "@/utils/profileVitals";
+import type { TaxConfig } from "@/utils/taxSync";
 import {
   computeIntelligentAllocationFromProfile,
   hasMeaningfulPreferenceSignals,
@@ -50,6 +51,7 @@ export type BudgetPreferenceBootstrapInput = {
   budgetLoading: boolean;
   pendingCount: number;
   state: BudgetState | null;
+  taxConfig?: TaxConfig;
 } & BudgetPreferenceBootstrapFns;
 
 /**
@@ -68,6 +70,7 @@ export async function runBudgetPreferenceBootstrapCore(
     budgetLoading,
     pendingCount,
     state,
+    taxConfig,
     setupBudget,
     addIncomeSource,
     updateIncomeSource,
@@ -96,7 +99,7 @@ export async function runBudgetPreferenceBootstrapCore(
   if (inFlightRef.current) return "skipped";
   inFlightRef.current = true;
   try {
-    const allocation = computeIntelligentAllocationFromProfile(vitals);
+    const allocation = computeIntelligentAllocationFromProfile(vitals, taxConfig);
     const existingPrimary = findPrimaryIncomeSource(state?.incomeSources);
     if (existingPrimary) {
       await updateIncomeSource(existingPrimary.id, {

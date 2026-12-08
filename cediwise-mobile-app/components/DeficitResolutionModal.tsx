@@ -1,5 +1,6 @@
+import { Button } from '@/components/PlatformButton';
 import * as Haptics from "expo-haptics";
-import { Button, Dialog } from "heroui-native";
+import { Dialog } from "heroui-native";
 import { AlertTriangle, Banknote, PiggyBank, X } from "lucide-react-native";
 import { Platform, StyleSheet, Text, View } from "react-native";
 

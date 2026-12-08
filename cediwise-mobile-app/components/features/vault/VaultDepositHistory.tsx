@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 import type { VaultDeposit, VaultDepositSource } from "@/types/budget";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { sortDepositsVaultLedgerOrder } from "@/utils/vaultCalculator";
+import { Card } from "@/components/Card";
 
 function labelForDeposit(d: VaultDeposit): string {
   if (d.source === "initial") return "Starting balance";
@@ -23,7 +24,7 @@ export function filterAndSortVaultDeposits(
 
 export function VaultDepositListItem({ item }: { item: VaultDeposit }) {
   return (
-    <View className="rounded-lg border border-white/10 bg-white/5 px-4 py-3">
+    <Card padding="sm">
       <Text className="text-white font-medium">{labelForDeposit(item)}</Text>
       <View className="flex-row justify-between mt-1">
         <Text className="text-emerald-300 text-lg font-semibold">
@@ -40,6 +41,6 @@ export function VaultDepositListItem({ item }: { item: VaultDeposit }) {
       <Text className="text-white/35 text-[10px] mt-1 uppercase tracking-wide">
         {item.source === "initial" ? "Initial" : "Cycle surplus"}
       </Text>
-    </View>
+    </Card>
   );
 }

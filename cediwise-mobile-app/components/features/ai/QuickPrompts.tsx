@@ -1,5 +1,6 @@
 import { analytics } from "@/utils/analytics";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 export interface QuickPromptsProps {
   healthScore?: { score: number } | null;

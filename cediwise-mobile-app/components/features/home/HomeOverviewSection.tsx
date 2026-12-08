@@ -42,7 +42,7 @@ export function HomeOverviewSection({
 
   return (
     <>
-      <Animated.View style={animatedStyle} className="mb-6 gap-3">
+      <Animated.View style={animatedStyle} className="gap-3">
         <OverviewCard
           label="Monthly Net Income"
           amount={formatCurrency(incomeTaxSummary.net)}
@@ -56,7 +56,7 @@ export function HomeOverviewSection({
           icon={<TrendingDown color="#FCA5A5" size={24} />}
         />
       </Animated.View>
-      <Text className="text-slate-400 text-xs text-center mb-4">{OVERVIEW_HELPER}</Text>
+      <Text className="text-slate-400 text-xs text-center">{OVERVIEW_HELPER}</Text>
     </>
   );
 }

@@ -1,10 +1,12 @@
+import { HeaderFilterChip } from "@/components/header/HeaderFilterChip";
 import type { BudgetBucket } from "@/types/budget";
 import { DEFAULT_BOTTOM_HEIGHT } from "@/components/CediWiseHeader";
 import * as Haptics from "expo-haptics";
 import type { LucideIcon } from "lucide-react-native";
 import { LayoutGrid, PiggyBank, Shield, Sparkles } from "lucide-react-native";
 import { memo, useCallback } from "react";
-import { FlatList, Pressable, Text, View } from "react-native";
+import { Platform, FlatList, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 export type CategoryFilterKey = "all" | BudgetBucket;
 
@@ -164,18 +166,26 @@ function CategoryBucketFilterBarInner({ active, counts, onChange }: Props) {
         showsHorizontalScrollIndicator={false}
         extraData={active}
         contentContainerStyle={{
-          paddingHorizontal: 8,
+          paddingHorizontal: 20,
           gap: 10,
           alignItems: "center",
         }}
-        renderItem={({ item }) => (
+        renderItem={({ item }) =>
+          Platform.OS === "ios" ? (
+            <HeaderFilterChip
+              label={`${item.label}  ${counts[item.key]}`}
+              selected={active === item.key}
+              onPress={() => handlePress(item.key)}
+            />
+          ) : (
           <FilterPill
             item={item}
             selected={active === item.key}
             count={counts[item.key]}
             onPress={handlePress}
           />
-        )}
+          )
+        }
       />
     </View>
   );

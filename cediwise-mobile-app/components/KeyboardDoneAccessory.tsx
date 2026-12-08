@@ -1,4 +1,5 @@
-import { InputAccessoryView, Keyboard, Platform, Pressable, Text, View } from "react-native";
+import { InputAccessoryView, Keyboard, Platform, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 export function KeyboardDoneAccessory({ accessoryId }: { accessoryId: string }) {
   if (Platform.OS !== "ios") return null;

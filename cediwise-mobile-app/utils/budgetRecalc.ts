@@ -5,7 +5,6 @@ import {
 import type {
   BudgetBucket,
   BudgetCategory,
-  BudgetCycle,
   BudgetState,
   RecurringExpense,
 } from "../types/budget";
@@ -20,6 +19,7 @@ import {
 } from "./recurringHelpers";
 import type { TaxConfig } from "./taxSync";
 import { uuidv4 } from "./uuid";
+import { selectActiveBudgetCycle } from "./budgetCycleSelector";
 
 export type BudgetRecalcOptions = {
   recurringExpenses?: RecurringExpense[];
@@ -35,7 +35,7 @@ export function recalculateBudgetFromAllocations(
   state: BudgetState,
   options?: BudgetRecalcOptions,
 ): BudgetState {
-  const activeCycle = getActiveCycle(state);
+  const activeCycle = selectActiveBudgetCycle(state.cycles);
   if (!activeCycle) return state;
 
   const recurring = options?.recurringExpenses ?? [];
@@ -57,7 +57,7 @@ export function recalculateBudgetFromAllocations(
 
   const now = new Date().toISOString();
   let workingCats = state.categories.filter(
-    (c) => c.cycleId === activeCycle.id,
+    (c) => c.cycleId === activeCycle.id && !c.isArchived,
   );
 
   const reserveAuto = effectiveRecurring.filter((e) => e.autoAllocate);
@@ -133,13 +133,14 @@ export function recalculateBudgetFromAllocations(
   }
 
   const limitsByBucketAndName = new Map<string, number>();
+  const historical = getHistoricalAvgByCategory(state, activeCycle.id);
 
   for (const bucket of ["needs", "wants", "savings"] as const) {
     const bucketCats = workingCats.filter((c) => c.bucket === bucket);
     const inputs: CategoryLimitInput[] = bucketCats.map((c) => ({
       name: c.name,
       bucket,
-      fixedAmount: fixedByCatId.get(c.id),
+      fixedAmount: fixedByCatId.get(c.id) ?? (c.manualOverride ? c.limitAmount : undefined),
       manualOverride: c.manualOverride,
     }));
     const limits = computeWeightedCategoryLimits(
@@ -147,37 +148,58 @@ export function recalculateBudgetFromAllocations(
       inputs,
       state.prefs?.lifeStage ?? null,
     );
-    limits.forEach((amt, name) =>
-      limitsByBucketAndName.set(`${bucket}:${name}`, amt),
+    const fixedTotal = inputs.reduce(
+      (sum, input) => sum + Math.max(0, input.fixedAmount ?? 0),
+      0,
     );
+    const flexible = bucketCats
+      .filter((category) => {
+        const fixedAmount = fixedByCatId.get(category.id);
+        return !category.manualOverride && !(fixedAmount !== undefined && fixedAmount > 0);
+      })
+      .map((category) => {
+        const templateLimit = limits.get(category.name);
+        if (templateLimit == null) return { category, amount: 0 };
+        const hist = historical.get(`${bucket}:${category.name}`);
+        return {
+          category,
+          amount: blendAllocation(
+            templateLimit,
+            hist?.avgSpent ?? null,
+            hist?.variance ?? 0,
+            hist?.cycleCount ?? 0,
+          ),
+        };
+      });
+    const blendedTotal = flexible.reduce((sum, entry) => sum + entry.amount, 0);
+    const available = Math.max(0, bucketTotals[bucket] - fixedTotal);
+    const scale = blendedTotal > available && blendedTotal > 0
+      ? available / blendedTotal
+      : 1;
+
+    for (const input of inputs) {
+      if ((input.fixedAmount ?? 0) > 0) {
+        limitsByBucketAndName.set(`${bucket}:${input.name}`, input.fixedAmount ?? 0);
+      }
+    }
+    for (const { category, amount } of flexible) {
+      // Round down only while scaling so decimal rounding cannot exceed the envelope.
+      const bounded = scale < 1
+        ? Math.floor(amount * scale * 100) / 100
+        : Math.round(amount * 100) / 100;
+      limitsByBucketAndName.set(`${bucket}:${category.name}`, bounded);
+    }
   }
 
-  const historical = getHistoricalAvgByCategory(state, activeCycle.id);
-
   const nextActiveCats = workingCats.map((c) => {
-    if (c.manualOverride && !fixedByCatId.has(c.id)) return c;
-    if (c.manualOverride && fixedByCatId.has(c.id)) {
-      const templateLimit = limitsByBucketAndName.get(`${c.bucket}:${c.name}`);
-      if (templateLimit == null) return c;
-      const hist = historical.get(`${c.bucket}:${c.name}`);
-      const limit = blendAllocation(
-        templateLimit,
-        hist?.avgSpent ?? null,
-        hist?.variance ?? 0,
-        hist?.cycleCount ?? 0,
-      );
-      return { ...c, limitAmount: limit, updatedAt: now };
+    const fixedAmount = fixedByCatId.get(c.id);
+    if (fixedAmount !== undefined) {
+      return { ...c, limitAmount: fixedAmount, updatedAt: now };
     }
+    if (c.manualOverride) return c;
     const templateLimit = limitsByBucketAndName.get(`${c.bucket}:${c.name}`);
     if (templateLimit == null) return c;
-    const hist = historical.get(`${c.bucket}:${c.name}`);
-    const limit = blendAllocation(
-      templateLimit,
-      hist?.avgSpent ?? null,
-      hist?.variance ?? 0,
-      hist?.cycleCount ?? 0,
-    );
-    return { ...c, limitAmount: limit, updatedAt: now };
+    return { ...c, limitAmount: templateLimit, updatedAt: now };
   });
 
   const nextCategories = state.categories.map((c) => {
@@ -187,7 +209,8 @@ export function recalculateBudgetFromAllocations(
   });
 
   const existingIds = new Set(nextCategories.map((c) => c.id));
-  const appended = newCats.filter((c) => !existingIds.has(c.id));
+  // Append the recalculated copies: the originals in `newCats` still have a 0 limit.
+  const appended = nextActiveCats.filter((c) => !existingIds.has(c.id));
 
   return {
     ...state,
@@ -196,10 +219,23 @@ export function recalculateBudgetFromAllocations(
   };
 }
 
-function getActiveCycle(state: BudgetState): BudgetCycle | null {
-  if (!state.cycles.length) return null;
-  const sorted = [...state.cycles].sort(
-    (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
+/**
+ * Categories of the newest cycle in `next` that are new, or whose limit changed.
+ * The cycle is read from `next`, because a caller's rendered state can still
+ * point at the previous cycle straight after a new one is set up.
+ */
+export function getCategoriesToSync(
+  before: BudgetState,
+  next: BudgetState,
+): BudgetCategory[] {
+  const activeCycle = selectActiveBudgetCycle(next.cycles);
+  if (!activeCycle) return [];
+  const previousLimits = new Map(
+    before.categories.map((c) => [c.id, c.limitAmount]),
   );
-  return sorted[0] ?? null;
+  return next.categories.filter(
+    (c) =>
+      c.cycleId === activeCycle.id &&
+      previousLimits.get(c.id) !== c.limitAmount,
+  );
 }

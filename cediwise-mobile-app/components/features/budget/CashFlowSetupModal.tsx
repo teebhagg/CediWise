@@ -1,11 +1,13 @@
+import { Button } from '@/components/PlatformButton';
 import { AppTextField } from "@/components/AppTextField";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { useCashFlowStore } from "@/stores/cashFlowStore";
 import { formatCurrency } from "@/utils/formatCurrency";
-import { Button } from "heroui-native";
+
 import { usePostHog } from "posthog-react-native";
 import { useEffect, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
+import { Card } from "@/components/Card";
 
 type Props = {
   visible: boolean;
@@ -145,7 +147,7 @@ export function CashFlowSetupModal({
       </View>
 
       {parsedBalance > 0 && parsedIncome > 0 && (
-        <View className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl p-4 mb-4">
+        <Card tone="accent" padding="sm" className="mb-4">
           <Text className="text-emerald-400 text-sm font-semibold mb-1">
             Starting balance
           </Text>
@@ -155,13 +157,13 @@ export function CashFlowSetupModal({
           <Text className="text-slate-400 text-xs mt-1">
             Monthly income: GHS {formatCurrency(parsedIncome)}
           </Text>
-        </View>
+        </Card>
       )}
 
       {error ? (
-        <View className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 mb-4">
+        <Card tone="danger" padding="sm" className="mb-4">
           <Text className="text-red-400 text-sm">{error}</Text>
-        </View>
+        </Card>
       ) : null}
 
       <View className="gap-3">

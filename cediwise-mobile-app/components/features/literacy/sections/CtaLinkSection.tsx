@@ -3,7 +3,8 @@ import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { ArrowRight, Calculator, PiggyBank, TrendingUp, Wallet } from "lucide-react-native";
 import React, { useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type CtaSection = Extract<LessonSection, { type: "cta_link" }>;
 

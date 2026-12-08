@@ -1,6 +1,6 @@
 import type { LessonModule, ModuleInfo } from "@/types/literacy";
 
-/** All 7 modules, 34 lessons — Phase 8 full curriculum per FRD §30 */
+/** All 9 modules, 41 lessons — verified against the bundled lesson registry. */
 export const MODULES: ModuleInfo[] = [
   {
     id: "MOD-01",

@@ -156,3 +156,12 @@ export function getCategoryIcon(
   if (customIconMap?.[categoryName]) return customIconMap[categoryName];
   return CATEGORY_NAME_TO_ICON[categoryName] ?? DEFAULT_CATEGORY_ICON;
 }
+
+/** Stable background colour for a category's icon circle. */
+export function categoryIconBackgroundColor(categoryId: string): string {
+  let hash = 0;
+  for (let i = 0; i < categoryId.length; i++) {
+    hash = (hash + categoryId.charCodeAt(i)) | 0;
+  }
+  return CATEGORY_ICON_COLORS[Math.abs(hash) % CATEGORY_ICON_COLORS.length];
+}

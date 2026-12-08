@@ -4,10 +4,41 @@
  * 20% unified rate (15% VAT + 2.5% NHIL + 2.5% GETFund)
  */
 
-import type { BusinessType, SMETotals, SMETransaction, ThresholdStatus, ThresholdInfo } from "../types/sme";
+import type { BusinessType, SMETotals, SMETransaction, ThresholdInfo } from "../types/sme";
+import { decimalNumberToCents } from "./smeMoMoTextImport";
 
 export const VAT_RATE = 0.2;
 export const VAT_THRESHOLD_GHS = 750_000;
+export const VAT_EFFECTIVE_DATE = "2026-01-01";
+export const VAT_EFFECTIVE_DATE_LABEL = "1 January 2026";
+export const MODIFIED_TAX_EFFECTIVE_DATE_LABEL = "1 September 2026";
+export const MODIFIED_TAX_RATE = 0.03;
+export const MODIFIED_TAX_MIN_TURNOVER_GHS = 20_000;
+export const MODIFIED_TAX_MAX_TURNOVER_GHS = 750_000;
+
+/**
+ * Estimate Presumptive Tax Based on Turnover for a user who confirms they meet
+ * GRA's Modified Taxation Scheme eligibility conditions. The caller supplies
+ * recorded business sales, not the VAT-threshold taxable-supply value.
+ */
+export function calculateModifiedTaxEstimate(
+  annualBusinessTurnover: number,
+  eligibilityConfirmed: boolean,
+): number | null {
+  const turnover = Number.isFinite(annualBusinessTurnover)
+    ? Math.round(annualBusinessTurnover * 100) / 100
+    : Number.NaN;
+  if (
+    !eligibilityConfirmed ||
+    !Number.isFinite(turnover) ||
+    turnover <= MODIFIED_TAX_MIN_TURNOVER_GHS ||
+    turnover > MODIFIED_TAX_MAX_TURNOVER_GHS
+  ) {
+    return null;
+  }
+
+  return Math.round(turnover * MODIFIED_TAX_RATE * 100) / 100;
+}
 
 /**
  * Calculate VAT amount from a gross (VAT-inclusive) amount.
@@ -16,8 +47,7 @@ export const VAT_THRESHOLD_GHS = 750_000;
  */
 export function calculateVAT(amount: number, applicable: boolean): number {
   if (!applicable || amount <= 0) return 0;
-  const net = amount / (1 + VAT_RATE);
-  return Math.round((amount - net) * 100) / 100;
+  return extractVAT(amount).vat;
 }
 
 /**
@@ -27,81 +57,90 @@ export function calculateVAT(amount: number, applicable: boolean): number {
  *   vat = 120 - 100 = 20
  */
 export function extractVAT(grossAmount: number): { vat: number; net: number } {
-  const net = Math.round((grossAmount / (1 + VAT_RATE)) * 100) / 100;
-  const vat = Math.round((grossAmount - net) * 100) / 100;
-  return { vat, net };
+  if (!Number.isFinite(grossAmount) || grossAmount <= 0) return { vat: 0, net: 0 };
+  const grossCents = decimalNumberToCents(grossAmount);
+  if (grossCents === null || grossCents <= 0n || grossCents > BigInt(Number.MAX_SAFE_INTEGER)) {
+    return { vat: 0, net: 0 };
+  }
+  // GRA's Act 1151 guidance derives the combined 20% tax fraction as 1/6
+  // of the inclusive total. Round that tax fraction to the nearest pesewa,
+  // then keep net and tax reconciled to the entered gross amount.
+  const vatCents = (grossCents + 3n) / 6n;
+  const netCents = grossCents - vatCents;
+  return { vat: Number(vatCents) / 100, net: Number(netCents) / 100 };
 }
 
 /**
- * Get VAT threshold status.
- * Goods: GHS 750,000 annual turnover threshold.
- * Services/Mixed: No threshold — all service providers must register.
+ * Get VAT threshold status for the current GRA rule.
+ * Goods use the trailing 12-month taxable-supply value; service and mixed
+ * profiles follow their separate Act 1151 registration treatment.
  */
 export function getThresholdInfo(
-  annualTurnover: number,
+  turnoverLast12Months: number,
   businessType: BusinessType
 ): ThresholdInfo {
-  if (businessType === "services" || businessType === "mixed") {
-    return {
-      status: "services_no_threshold",
-      annualTurnover,
-      threshold: VAT_THRESHOLD_GHS,
-      percentage: 0,
-      message:
-        "All service providers must register for VAT regardless of turnover. There is no threshold exemption for services under Act 1151.",
-    };
-  }
+  const validTurnover = Number.isFinite(turnoverLast12Months)
+    ? Math.max(0, Math.round(turnoverLast12Months * 100) / 100)
+    : 0;
+  const guidance =
+    `Act 1177 applies the GHS 750,000 rolling threshold to taxable supplies of goods and services. This ${businessType} profile tracks recorded sales as an estimate; it does not classify exempt or zero-rated supplies or apply forecast rules. Confirm your case with GRA or a tax professional.`;
 
-  // Goods
-  if (annualTurnover <= 0) {
+  if (validTurnover <= 0) {
     return {
       status: "ok",
-      annualTurnover: 0,
+      turnoverLast12Months: 0,
       threshold: VAT_THRESHOLD_GHS,
       percentage: 0,
-      message: "Add your first sale to start tracking your VAT threshold.",
+      message: `Add sales to start tracking the GHS 750,000 threshold. ${guidance}`,
     };
   }
 
-  const percentage = Math.min(
-    100,
-    Math.round((annualTurnover / VAT_THRESHOLD_GHS) * 100)
-  );
+  const percentage = Math.min(100, Math.floor((validTurnover / VAT_THRESHOLD_GHS) * 100));
 
-  if (annualTurnover >= VAT_THRESHOLD_GHS) {
+  if (validTurnover > VAT_THRESHOLD_GHS) {
     return {
       status: "over_threshold",
-      annualTurnover,
+      turnoverLast12Months: validTurnover,
       threshold: VAT_THRESHOLD_GHS,
       percentage: 100,
-      message:
-        "You have exceeded the GHS 750,000 threshold. You must register for VAT with GRA.",
+      message: `Recorded sales exceed the GHS 750,000 threshold. Registration may be required; confirm with GRA. ${guidance}`,
     };
   }
+
+  if (validTurnover === VAT_THRESHOLD_GHS) {
+    return {
+      status: "at_threshold",
+      turnoverLast12Months: validTurnover,
+      threshold: VAT_THRESHOLD_GHS,
+      percentage: 100,
+      message: `Recorded sales are exactly at GHS 750,000. Confirm your registration status with GRA. ${guidance}`,
+    };
+  }
+
   if (percentage >= 80) {
     return {
       status: "approaching_80",
-      annualTurnover,
+      turnoverLast12Months: validTurnover,
       threshold: VAT_THRESHOLD_GHS,
       percentage,
-      message: `You are at ${percentage}% of the GHS 750,000 threshold. Consider registering for VAT soon.`,
+      message: `Recorded sales are at least ${percentage}% of the GHS 750,000 threshold. ${guidance}`,
     };
   }
   if (percentage >= 60) {
     return {
       status: "warning_60",
-      annualTurnover,
+      turnoverLast12Months: validTurnover,
       threshold: VAT_THRESHOLD_GHS,
       percentage,
-      message: `You are at ${percentage}% of the threshold. Start preparing for VAT registration.`,
+      message: `Recorded sales are at least ${percentage}% of the threshold. ${guidance}`,
     };
   }
   return {
     status: "ok",
-    annualTurnover,
+    turnoverLast12Months: validTurnover,
     threshold: VAT_THRESHOLD_GHS,
     percentage,
-    message: "You are below the VAT registration threshold for goods.",
+    message: `Recorded sales are below the GHS 750,000 threshold. ${guidance}`,
   };
 }
 
@@ -168,4 +207,98 @@ export function computeAnnualTurnover(
     }
   }
   return turnover;
+}
+
+function dateOnly(value: string | Date): string | null {
+  if (typeof value === "string") {
+    const match = value.match(/^(\d{4}-\d{2}-\d{2})/);
+    if (!match) return null;
+    const [year, month, day] = match[1].split("-").map(Number);
+    const date = new Date(Date.UTC(year, month - 1, day));
+    return date.getUTCFullYear() === year &&
+      date.getUTCMonth() === month - 1 &&
+      date.getUTCDate() === day
+      ? match[1]
+      : null;
+  }
+
+  if (!Number.isFinite(value.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Africa/Accra",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(value);
+  const values = Object.fromEntries(parts.map(({ type, value: part }) => [type, part]));
+  return `${values.year}-${values.month}-${values.day}`;
+}
+
+function dateMonthsBefore(date: string, months: number): string {
+  const [year, month, day] = date.split("-").map(Number);
+  const targetIndex = year * 12 + (month - 1) - months;
+  const targetYear = Math.floor(targetIndex / 12);
+  const targetMonth = targetIndex - targetYear * 12 + 1;
+  const lastDay = new Date(Date.UTC(targetYear, targetMonth, 0)).getUTCDate();
+  const targetDay = Math.min(day, lastDay);
+  return `${targetYear}-${String(targetMonth).padStart(2, "0")}-${String(targetDay).padStart(2, "0")}`;
+}
+
+/**
+ * Sum taxable goods-supply values in the trailing 12-month date window.
+ * The Act excludes VAT, NHIL, and GETFund from a taxable supply's value;
+ * entered VAT-inclusive amounts are reduced by their stored tax component.
+ */
+export function computeRolling12MonthTurnover(
+  transactions: SMETransaction[],
+  asOf: string | Date = new Date(),
+): number {
+  const endDate = dateOnly(asOf);
+  if (!endDate) return 0;
+  const startDate = dateMonthsBefore(endDate, 12);
+
+  const totalCents = transactions.reduce((total, transaction) => {
+    const transactionDate = dateOnly(transaction.transactionDate);
+    if (
+      transaction.type !== "income" ||
+      !transactionDate ||
+      transactionDate < startDate ||
+      transactionDate > endDate ||
+      !Number.isFinite(transaction.amount) ||
+      transaction.amount <= 0
+    ) {
+      return total;
+    }
+    const taxComponentCents = transaction.vatApplicable && Number.isFinite(transaction.vatAmount)
+      ? Math.max(0, Math.round(transaction.vatAmount * 100))
+      : 0;
+    const taxableSupplyValueCents = Math.max(0, Math.round(transaction.amount * 100) - taxComponentCents);
+    return total + taxableSupplyValueCents;
+  }, 0);
+  return totalCents / 100;
+}
+
+/** Sum recorded business income in the trailing 12-month window before VAT deductions. */
+export function computeRolling12MonthBusinessSales(
+  transactions: SMETransaction[],
+  asOf: string | Date = new Date(),
+): number {
+  const endDate = dateOnly(asOf);
+  if (!endDate) return 0;
+  const startDate = dateMonthsBefore(endDate, 12);
+
+  const totalCents = transactions.reduce((total, transaction) => {
+    const transactionDate = dateOnly(transaction.transactionDate);
+    if (
+      transaction.type !== "income" ||
+      !transactionDate ||
+      transactionDate < startDate ||
+      transactionDate > endDate ||
+      !Number.isFinite(transaction.amount) ||
+      transaction.amount <= 0
+    ) {
+      return total;
+    }
+    return total + Math.round(transaction.amount * 100);
+  }, 0);
+  return totalCents / 100;
 }

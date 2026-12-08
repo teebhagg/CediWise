@@ -1,3 +1,4 @@
+import { SyncArcSpinner } from '@/components/features/budget/SyncArcSpinner';
 import { useEffect } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
@@ -5,9 +6,9 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withRepeat,
-  withSequence,
   withTiming,
 } from 'react-native-reanimated';
+import { Card } from "@/components/Card";
 
 function SkeletonBlock({
   height,
@@ -49,7 +50,7 @@ export function BudgetLoadingSkeleton() {
     <Animated.View style={pulseStyle}>
       <View className="gap-4">
         {/* Card: Budget Overview layout */}
-        <View className="rounded-2xl overflow-hidden border border-slate-400/20 bg-slate-500/10 p-5 gap-3">
+        <Card className="gap-3">
           <View className="flex-row justify-between items-start gap-3">
             <View className="flex-1 gap-2">
               <SkeletonBlock height={20} width="50%" radius={8} />
@@ -72,7 +73,7 @@ export function BudgetLoadingSkeleton() {
             <SkeletonBlock height={14} width={100} radius={6} />
             <SkeletonBlock height={16} width={70} radius={6} />
           </View>
-        </View>
+        </Card>
         {/* Quick actions / categories area */}
         <SkeletonBlock height={80} width="100%" radius={16} />
         <View className="gap-2">
@@ -85,56 +86,11 @@ export function BudgetLoadingSkeleton() {
 }
 
 export function InlineSyncPill({ visible, label, className }: { visible: boolean; label: string; className?: string }) {
-  const spin = useSharedValue(0);
-  const pulse = useSharedValue(0);
-
-  useEffect(() => {
-    if (!visible) return;
-    spin.value = withRepeat(
-      withTiming(1, { duration: 1100, easing: Easing.linear }),
-      -1,
-      false,
-    );
-    pulse.value = withRepeat(
-      withSequence(
-        withTiming(1, { duration: 700, easing: Easing.inOut(Easing.quad) }),
-        withTiming(0, { duration: 700, easing: Easing.inOut(Easing.quad) }),
-      ),
-      -1,
-      true,
-    );
-  }, [pulse, spin, visible]);
-
-  const spinStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${spin.value * 360}deg` }],
-  }));
-
-  const glowStyle = useAnimatedStyle(() => ({
-    opacity: 0.35 + pulse.value * 0.45,
-    transform: [{ scale: 0.92 + pulse.value * 0.12 }],
-  }));
-
   if (!visible) return null;
 
   return (
-    <View className={`flex-row items-center gap-2.5 px-3 py-2.5 rounded-full bg-emerald-500/20 border border-emerald-500/30 ${className}`}>
-      <Animated.View style={glowStyle}>
-        <Animated.View
-          style={[
-            {
-              width: 14,
-              height: 14,
-              borderRadius: 7,
-              borderWidth: 2,
-              borderTopColor: 'rgba(167, 243, 208, 0.95)',
-              borderRightColor: 'rgba(167, 243, 208, 0.2)',
-              borderBottomColor: 'rgba(167, 243, 208, 0.2)',
-              borderLeftColor: 'rgba(167, 243, 208, 0.55)',
-            },
-            spinStyle,
-          ]}
-        />
-      </Animated.View>
+    <View className={`flex-row items-center gap-2 px-3 py-2 rounded-full bg-emerald-500/15 border border-emerald-500/25 ${className ?? ''}`}>
+      <SyncArcSpinner size={14} strokeWidth={2} color="#A7F3D0" />
       <Text className="text-slate-200 font-medium text-xs">{label}</Text>
     </View>
   );

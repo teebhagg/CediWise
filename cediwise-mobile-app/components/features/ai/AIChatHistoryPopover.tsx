@@ -1,6 +1,7 @@
 import { Menu, Separator } from "heroui-native";
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, Text, View, ScrollView, Dimensions, ActivityIndicator } from "react-native";
+import { Text, View, ScrollView, Dimensions, ActivityIndicator } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useState, useEffect } from "react";
 import { fetchChatSessions, type AIChatSession } from "@/hooks/aiChatTransport";
 import { reportError } from "@/utils/telemetry";
@@ -13,12 +14,21 @@ export interface AIChatHistoryPopoverProps {
   currentSessionId: string;
   onSelectSession: (sessionId: string) => void;
   onNewChat: () => void;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  renderTrigger?: boolean;
 }
 
 export function AIChatHistoryPopover(props: AIChatHistoryPopoverProps) {
   const { userId, currentSessionId, onSelectSession, onNewChat } = props;
   const [sessions, setSessions] = useState<AIChatSession[]>([]);
-  const [open, setOpen] = useState(false);
+  const [internalOpen, setInternalOpen] = useState(false);
+  const open = props.open ?? internalOpen;
+  const renderTrigger = props.renderTrigger ?? true;
+  const setOpen = (next: boolean) => {
+    if (props.open == null) setInternalOpen(next);
+    props.onOpenChange?.(next);
+  };
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -71,22 +81,24 @@ export function AIChatHistoryPopover(props: AIChatHistoryPopoverProps) {
 
   return (
     <Menu presentation="popover" isOpen={open} onOpenChange={setOpen}>
-      <Menu.Trigger asChild>
-        <Pressable
-          style={({ pressed }) => ({
-            width: 44,
-            height: 44,
-            alignItems: "center",
-            justifyContent: "center",
-            opacity: pressed ? 0.7 : 1,
-            marginRight: -10,
-          })}
-          accessibilityRole="button"
-          accessibilityLabel="Chat history"
-        >
-          <Ionicons name="time-outline" size={24} color="#94a3b8" />
-        </Pressable>
-      </Menu.Trigger>
+      {renderTrigger ? (
+        <Menu.Trigger asChild>
+          <Pressable
+            style={({ pressed }) => ({
+              width: 44,
+              height: 44,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: pressed ? 0.7 : 1,
+              marginRight: -10,
+            })}
+            accessibilityRole="button"
+            accessibilityLabel="Chat history"
+          >
+            <Ionicons name="time-outline" size={24} color="#94a3b8" />
+          </Pressable>
+        </Menu.Trigger>
+      ) : null}
       <Menu.Portal>
         <Menu.Overlay />
         <Menu.Content

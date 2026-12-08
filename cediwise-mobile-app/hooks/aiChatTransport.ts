@@ -177,7 +177,10 @@ export async function fetchChatHistory(
   userId: string,
   sessionId: string,
 ): Promise<BudgetGiftedMessage[]> {
-  const { data, error } = await supabase
+  const client = supabase;
+  if (!client) return [];
+
+  const { data, error } = await client
     .from("ai_chat_history")
     .select("*")
     .eq("user_id", userId)
@@ -229,9 +232,12 @@ export interface AIChatSession {
 export async function fetchChatSessions(
   userId: string,
 ): Promise<AIChatSession[]> {
+  const client = supabase;
+  if (!client) return [];
+
   // Fetch recent history rows to group into sessions.
   // In a production app with huge history, we'd use a dedicated RPC or view.
-  const { data, error } = await supabase
+  const { data, error } = await client
     .from("ai_chat_history")
     .select("session_id, created_at, content, role")
     .eq("user_id", userId)
@@ -283,17 +289,20 @@ export async function fetchChatUsage(
   userId: string,
 ): Promise<{ remaining: number; limit: number; tier: string } | null> {
   try {
+    const client = supabase;
+    if (!client) return null;
+
     // 1. Get current date in ISO format (YYYY-MM-DD) for usage tracking
     // We try to match the server's day logic
     const usageDate = new Date().toISOString().split("T")[0];
 
     const [{ data: sub }, { data: usage }] = await Promise.all([
-      supabase
+      client
         .from("subscriptions")
         .select("plan, trial_ends_at")
         .eq("user_id", userId)
         .maybeSingle(),
-      supabase
+      client
         .from("ai_chat_usage_daily")
         .select("message_count")
         .eq("user_id", userId)

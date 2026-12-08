@@ -1,5 +1,7 @@
+import { toUserFacingMessage } from "@/utils/plainErrorMessage";
 import * as React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import { reportError, type ReportErrorContext } from "@/utils/telemetry";
 
@@ -58,7 +60,7 @@ export class FeatureErrorBoundary extends React.Component<Props, State> {
         <View style={styles.container}>
           <Text style={styles.title}>{title}</Text>
           <Text style={styles.message} selectable>
-            {this.state.error.message}
+            {toUserFacingMessage(this.state.error)}
           </Text>
           <Text style={styles.hint}>{description}</Text>
           {__DEV__ && this.state.error.stack ? (

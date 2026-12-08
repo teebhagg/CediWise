@@ -44,7 +44,7 @@ export function checkCategoryLimitImpact(params: {
     savings: monthlyNetIncome * cycle.savingsPct,
   };
 
-  const cycleCats = categories.filter((c) => c.cycleId === cycle.id);
+  const cycleCats = categories.filter((c) => c.cycleId === cycle.id && !c.isArchived);
   const currentSumByBucket: Record<BudgetBucket, number> = {
     needs: 0,
     wants: 0,

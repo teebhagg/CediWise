@@ -1,7 +1,12 @@
 import {
   isAlwaysIncludedMoMoNetwork,
-  MOMO_SENDER_HINTS,
+  MOMO_SENDER_ALIASES,
 } from "../constants/smsImport";
+import {
+  extractFirstGhsAmount,
+  hasOnlyWellFormedGhsAmounts,
+  parseGhsAmountToPesewas,
+} from "./momoSmsAmount";
 
 export type MoMoSmsMessage = {
   address?: string | null;
@@ -62,13 +67,19 @@ export function normalizeSmsAddress(address: string | undefined | null): string 
 }
 
 /**
- * Uppercase sender and strip spaces/punctuation so variants like
- * "MobileMoney", "Mobile Money", and "AT-Money" match the same allowlist hints.
+ * Match case-insensitively while preserving punctuation. Only the explicit
+ * space and hyphen variants in the allowlist are accepted.
  */
 export function canonicalizeSmsSender(address: string | undefined | null): string {
-  return normalizeSmsAddress(address)
-    .toUpperCase()
-    .replace(/[^A-Z0-9]/g, "");
+  const value = address ?? "";
+  // Carrier sender names are ASCII. Reject invisible controls and Unicode
+  // lookalikes instead of stripping them into a trusted ASCII identifier.
+  if (/[\u0000-\u001f\u007f]/u.test(value) || /[^\x00-\x7f]/u.test(value)) {
+    return "";
+  }
+  const canonical = value.trim().toUpperCase().replace(/ {2,}/g, " ");
+  if (!/^[A-Z0-9]+(?:[ -]+[A-Z0-9]+)*$/.test(canonical)) return "";
+  return canonical;
 }
 
 /**
@@ -93,7 +104,11 @@ export function withoutPartyName(body: string): string {
 }
 
 export function normalizeSmsBody(body: string | undefined | null): string {
-  return (body ?? "").replace(/\s+/g, " ").trim();
+  return (body ?? "")
+    .replace(/GH[₵¢]/gi, "GHS")
+    .replace(/\bGHC\b/gi, "GHS")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 /**
@@ -141,8 +156,7 @@ export function inferMoMoProviderFromContent(
   address: string | undefined | null,
   body: string | undefined | null,
 ): SenderProvider {
-  const fromAddress = inferMoMoSender(address ?? "");
-  if (fromAddress !== "unknown") return fromAddress;
+  if (address) return inferMoMoSender(address);
   const text = normalizeSmsBody(body);
   const confirmId = BODY_STRUCTURE_RULES[0];
   if (confirmId && confirmId.re.test(text)) return confirmId.provider;
@@ -153,23 +167,12 @@ export function inferMoMoProviderFromContent(
 
 export function inferMoMoSender(address: string): SenderProvider {
   const canonical = canonicalizeSmsSender(address);
-  if (
-    !canonical ||
-    !MOMO_SENDER_HINTS.some((hint) => canonical.includes(canonicalizeSmsSender(hint)))
-  ) {
-    return "unknown";
-  }
-  if (canonical.includes("TELECEL") || canonical.includes("VODAFONE") || canonical.includes("TCASH")) return "telecel_cash";
-  if (canonical.includes("AIRTELTIGO") || canonical.includes("ATMONEY")) {
-    return "at_money";
-  }
-  // MOBILEMONEY must be checked explicitly: it does not contain the substring "MOMO".
-  if (
-    canonical.includes("MTN") ||
-    canonical.includes("MOMO") ||
-    canonical.includes("MOBILEMONEY")
-  ) {
-    return "mtn_momo";
+  if (!canonical) return "unknown";
+  for (const [provider, aliases] of Object.entries(MOMO_SENDER_ALIASES) as [
+    Exclude<SenderProvider, "unknown">,
+    readonly string[],
+  ][]) {
+    if (aliases.some((alias) => canonicalizeSmsSender(alias) === canonical)) return provider;
   }
   return "unknown";
 }
@@ -185,11 +188,19 @@ export function isMoMoTransactionBody(body: string, sender?: string): boolean {
   const text = normalizeSmsBody(body);
   if (text.length < 20) return false;
   const isReversal = REVERSAL_PATTERN.test(text);
-  if (!/GHS/i.test(text) && !(isReversal && REVERSAL_REFERENCE_PATTERN.test(text))) return false;
-  const provider = sender ? inferMoMoSender(normalizeSmsAddress(sender)) : "unknown";
   // Status words inside a free-text reference ("Reference: pending invoice") do not make a
-  // successful payment pending; only the transaction clause is checked.
+  // successful payment pending, and amounts quoted there are not the transaction amount.
   const withoutReference = stripReferenceText(text);
+  const hasCurrency = /\bGHS/i.test(text);
+  if (hasCurrency && !hasOnlyWellFormedGhsAmounts(withoutReference)) return false;
+  const firstAmount = hasCurrency ? extractFirstGhsAmount(isReversal ? text : withoutReference) : null;
+  if (hasCurrency && firstAmount == null && !isReversal) return false;
+  const firstAmountPesewas = firstAmount == null ? null : parseGhsAmountToPesewas(firstAmount);
+  if (firstAmount != null && firstAmountPesewas == null) return false;
+  if (!isReversal && firstAmountPesewas != null && firstAmountPesewas <= 0) return false;
+  if (!hasCurrency && !(isReversal && REVERSAL_REFERENCE_PATTERN.test(text))) return false;
+  const provider = sender ? inferMoMoSender(normalizeSmsAddress(sender)) : "unknown";
+  if (sender && provider === "unknown") return false;
   // Status words inside a merchant or recipient name ("PENDING CO") do not make it pending either.
   const statusText = withoutPartyName(withoutReference);
   if (
@@ -209,7 +220,7 @@ export function isLikelyMoMoSms(message: {
   body: string;
 }): boolean {
   return (
-    isLikelyMoMoSender(normalizeSmsAddress(message.address)) &&
+    isLikelyMoMoSender(message.address ?? "") &&
     isMoMoTransactionBody(message.body, message.address ?? undefined)
   );
 }
@@ -221,6 +232,7 @@ export function filterMoMoSmsMessages<T extends MoMoSmsMessage>(
   const maxDateMs = options.maxDateMs ?? Date.now();
   return messages
     .filter((row) => {
+      if (!Number.isFinite(row.date) || row.date <= 0) return false;
       if (row.date < options.minDateMs || row.date > maxDateMs) return false;
       return isLikelyMoMoSms(row);
     })

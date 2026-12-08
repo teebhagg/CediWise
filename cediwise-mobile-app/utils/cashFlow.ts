@@ -1,4 +1,4 @@
-import { toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
+import { recurringStatus, toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
 
 export type DataSufficiency = "insufficient" | "warmup" | "full";
 
@@ -21,6 +21,8 @@ type RecurringExpenseInput = {
   amount: number;
   frequency: "weekly" | "bi_weekly" | "monthly" | "quarterly" | "annually";
   isActive: boolean;
+  startDate?: string | null;
+  endDate?: string | null;
 };
 
 export function toMonthlyEquivalent(expense: RecurringExpenseInput): number {
@@ -62,7 +64,7 @@ export function computeCashFlowProjection(
   }
 
   const fixedMonthlyExpenses = recurringExpenses
-    .filter((e) => e.isActive)
+    .filter((e) => recurringStatus(e) === "active")
     .reduce((sum, e) => sum + toMonthlyEquivalent(e), 0);
 
   const totalVariableSpending = transactions.reduce(

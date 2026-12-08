@@ -1,5 +1,10 @@
-import React, { useMemo, useState, type LayoutChangeEvent } from "react";
-import { View, type ViewProps, StyleSheet } from "react-native";
+import React, { useMemo, useState } from "react";
+import {
+  View,
+  type LayoutChangeEvent,
+  type ViewProps,
+  StyleSheet,
+} from "react-native";
 
 // Types
 type BlurTint = "light" | "dark" | "default" | "extraLight" | "regular" | "prominent";

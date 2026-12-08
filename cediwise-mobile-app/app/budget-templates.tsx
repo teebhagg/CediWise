@@ -1,24 +1,19 @@
+import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
+import { DEFAULT_BOTTOM_HEIGHT } from "@/components/CediWiseHeader";
+import { HeaderFilterChip } from "@/components/header/HeaderFilterChip";
+import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import { Button, Dialog } from "heroui-native";
+import { Dialog } from "heroui-native";
 import { CheckCircle2, ChevronRight, Info, LayoutTemplate } from "lucide-react-native";
 import React, { useCallback, useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Platform,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { BackButton } from "@/components/BackButton";
-import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { Card } from "@/components/Card";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import { useAppToast } from "@/hooks/useAppToast";
@@ -32,6 +27,7 @@ import { reportError } from "@/utils/telemetry";
 import { formatAllocation } from "@/utils/reallocationEngine";
 import { supabase } from "@/utils/supabase";
 import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const LIFE_STAGE_FILTERS: { value: LifeStage | "all"; label: string }[] = [
   { value: "all", label: "All" },
@@ -42,6 +38,8 @@ const LIFE_STAGE_FILTERS: { value: LifeStage | "all"; label: string }[] = [
 ];
 
 export default function BudgetTemplatesScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator(DEFAULT_BOTTOM_HEIGHT);
+  const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const budget = useBudget(user?.id);
@@ -184,15 +182,16 @@ export default function BudgetTemplatesScreen() {
     [openApplyModal, handlePreview],
   );
 
+  const LifeStageChip = Platform.OS === "ios" ? HeaderFilterChip : FilterChip;
   const renderLifeStageFilter = useCallback(
     ({ item }: { item: (typeof LIFE_STAGE_FILTERS)[number] }) => (
-      <FilterChip
+      <LifeStageChip
         label={item.label}
         selected={selectedLifeStage === item.value}
         onPress={() => setSelectedLifeStage(item.value)}
       />
     ),
-    [selectedLifeStage],
+    [LifeStageChip, selectedLifeStage],
   );
 
   const lifeStageKeyExtractor = useCallback(
@@ -220,7 +219,7 @@ export default function BudgetTemplatesScreen() {
         flexDirection: "row",
         gap: 10,
         alignItems: "center",
-        paddingHorizontal: 8,
+        paddingHorizontal: 20,
       }}
     />
   );
@@ -244,25 +243,29 @@ export default function BudgetTemplatesScreen() {
           paddingBottom: 32,
           gap: 16,
         }}
+        ListHeaderComponent={
+          <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+        }
+        onScroll={onPullScroll}
+        scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl
+          <PullRefreshControl
+            pullY={pullY} scrollY={pullScrollY}
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={PULL_REFRESH_EMERALD}
-            colors={[PULL_REFRESH_EMERALD]}
           />
         }
         ListEmptyComponent={
           !loading ? (
             <Animated.View entering={FadeInDown.duration(300)}>
-              <Card className="items-center py-10">
+              <Card className="items-center">
                 <Text className="text-slate-500 text-center text-sm" style={{ fontFamily: "Figtree-Regular" }}>
                   No templates found for this filter.
                 </Text>
               </Card>
             </Animated.View>
           ) : null
-        }
+        } {...headerScrollIndicator}
       />
 
       <Dialog isOpen={applyModalVisible} onOpenChange={(open) => !open && closeApplyModal()}>
@@ -429,7 +432,7 @@ const TemplateCard = React.memo(function TemplateCard({
 
   return (
     <Animated.View entering={FadeInDown.duration(300).delay(delay)} className={'py-2'}>
-      <Card className="gap-4 p-5">
+      <Card className="gap-4">
         {/* Header */}
         <View className="flex-row justify-between items-start">
           <View className="flex-1 mr-3">
@@ -459,14 +462,14 @@ const TemplateCard = React.memo(function TemplateCard({
         </Text>
 
         {/* Allocation Display */}
-        <View className="flex-row justify-between items-center py-3 px-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+        <Card tone="accent" padding="sm" className="flex-row justify-between items-center">
           <Text className="text-slate-400 text-[13px]" style={{ fontFamily: "Figtree-Medium" }}>
             Allocation
           </Text>
           <Text className="text-emerald-500 text-xl" style={{ fontFamily: "Figtree-Bold", letterSpacing: -0.5 }}>
             {allocation}
           </Text>
-        </View>
+        </Card>
 
         {/* Breakdown */}
         <View className="gap-2">

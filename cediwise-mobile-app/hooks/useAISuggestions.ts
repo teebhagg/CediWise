@@ -97,7 +97,8 @@ export function useAISuggestions() {
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       log.error("[useAISuggestions]", msg);
-      setError(msg);
+      // The raw message is for logs; users get something they can act on.
+      setError("Couldn't get AI suggestions right now. Continue manually, or try again later.");
       analytics.track("ai_suggestions_error", { message: msg });
       throw e;
     } finally {

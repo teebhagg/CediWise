@@ -7,6 +7,7 @@
  */
 
 import { computeGhanaTax2026Monthly } from "@/utils/ghanaTax";
+import type { TaxConfig } from "@/utils/taxSync";
 
 export type LifeStage = "student" | "young_professional" | "family" | "retiree";
 export type SpendingStyle = "conservative" | "moderate" | "liberal";
@@ -35,6 +36,7 @@ export type UserBudgetProfile = {
   livingBuffer?: number;
   lifeStage?: LifeStage | null;
   dependentsCount?: number;
+  taxConfig?: TaxConfig;
   incomeFrequency?: "weekly" | "bi_weekly" | "monthly";
   spendingStyle?: SpendingStyle | null;
   financialPriority?: FinancialPriority | null;
@@ -110,7 +112,7 @@ export function computeIntelligentAllocation(
       : DEFAULT_LIVING_BUFFER;
 
   const salaryNet = profile.applyTax
-    ? computeGhanaTax2026Monthly(profile.stableSalary).netTakeHome
+    ? computeGhanaTax2026Monthly(profile.stableSalary, profile.taxConfig).netTakeHome
     : profile.stableSalary;
   const netIncome = Math.max(0, salaryNet + profile.sideIncome);
   const fixedCosts = Math.max(

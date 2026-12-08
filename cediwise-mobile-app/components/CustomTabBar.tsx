@@ -1,15 +1,10 @@
 import { GlassView } from "@/components/GlassView";
-import type { BottomTabBarProps } from "@react-navigation/bottom-tabs";
+import { ButtonText } from "@/components/ButtonText";
+import type { Tabs } from "expo-router";
 import * as Haptics from "expo-haptics";
-import React, { useEffect, useMemo } from "react";
-import {
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import React, { useCallback, useEffect, useMemo } from "react";
+import { Platform, StyleSheet, View, useWindowDimensions } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { TourZone } from "react-native-lumen";
 import Animated, {
   interpolate,
@@ -19,23 +14,25 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-// Tunables to match your reference (once you share the screenshot/video frame).
+// Shaped like the iOS tab bar: a capsule bar with a capsule selection.
 const H_MARGIN = 16;
-const PADDING = 10;
-const BAR_RADIUS = 28;
+const PADDING = 6;
 const BAR_HEIGHT = 68;
-const INDICATOR_HEIGHT = 50;
-const INDICATOR_RADIUS = 20;
+const BAR_RADIUS = BAR_HEIGHT / 2;
+const INDICATOR_HEIGHT = BAR_HEIGHT - PADDING * 2;
+const INDICATOR_RADIUS = INDICATOR_HEIGHT / 2;
 
-const INDICATOR_MAX_WIDTH = 85;
+const INDICATOR_MAX_WIDTH = 104;
 const INDICATOR_MIN_WIDTH = 30;
-const BG = "#0f172a";
 const BORDER = "rgba(255,255,255,0.12)";
 const BORDER_IOS = "rgba(255,255,255,0.14)";
 const ACTIVE = "#22C55E";
-const INACTIVE = "#94A3B8";
+const INACTIVE = "#E2E8F0";
+const INDICATOR_FILL = "rgba(255,255,255,0.12)";
 
 const SPRING = { damping: 18, stiffness: 220, mass: 0.6 } as const;
+
+type BottomTabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>["tabBar"]>>[0];
 
 export function CustomTabBar(props: BottomTabBarProps) {
   const { state, descriptors, navigation } = props;
@@ -55,23 +52,27 @@ export function CustomTabBar(props: BottomTabBarProps) {
 
   const indicatorWidth = useMemo(() => {
     // Keep the active pill from becoming comically wide on tablets.
-    return Math.min(INDICATOR_MAX_WIDTH, Math.max(56, step - 8));
+    return Math.min(INDICATOR_MAX_WIDTH, Math.max(56, step));
   }, [step]);
 
   const x = useSharedValue(0);
+
+  const indicatorX = useCallback(
+    (index: number) =>
+      H_MARGIN +
+      PADDING +
+      step * index +
+      Math.max(0, (step - indicatorWidth) / 2),
+    [indicatorWidth, step],
+  );
 
   useEffect(() => {
     const activeRouteKey = state.routes[state.index]?.key;
     const visibleIndex = visibleRoutes.findIndex(r => r.key === activeRouteKey);
     if (visibleIndex === -1) return;
 
-    const target =
-      H_MARGIN +
-      PADDING +
-      step * visibleIndex +
-      Math.max(0, (step - indicatorWidth) / 2);
-    x.value = withSpring(target, SPRING);
-  }, [indicatorWidth, state.index, state.routes, visibleRoutes, step, x]);
+    x.value = withSpring(indicatorX(visibleIndex), SPRING);
+  }, [indicatorX, state.index, state.routes, visibleRoutes, x]);
 
   const indicatorStyle = useAnimatedStyle(() => {
     return {
@@ -112,8 +113,14 @@ export function CustomTabBar(props: BottomTabBarProps) {
             });
 
             if (!focused && !event.defaultPrevented) {
-              navigation.navigate(route.name);
+              // Move the selection first, so it answers the tap even while the
+              // next screen is still rendering.
+              x.value = withSpring(
+                indicatorX(visibleRoutes.indexOf(route)),
+                SPRING,
+              );
               void Haptics.selectionAsync();
+              requestAnimationFrame(() => navigation.navigate(route.name));
             }
           };
 
@@ -126,7 +133,7 @@ export function CustomTabBar(props: BottomTabBarProps) {
 
           const icon = options.tabBarIcon?.({
             focused,
-            color: focused ? BG : INACTIVE,
+            color: focused ? ACTIVE : INACTIVE,
             size: 22,
           });
 
@@ -174,7 +181,7 @@ export function CustomTabBar(props: BottomTabBarProps) {
         name="Navigation"
         description="Switch between Home, Budget, Learn, and Business anytime."
         shape="rounded-rect"
-        borderRadius={28}>
+        borderRadius={BAR_RADIUS}>
         {Platform.OS === "ios" ? (
           <View collapsable={false}>
             <GlassView intensity={30} tint="dark" style={styles.blurIos}>
@@ -216,11 +223,7 @@ function TabButton({
 
   const labelStyle = useAnimatedStyle(() => {
     const opacity = interpolate(focus.value, [0, 1], [0.6, 1]);
-    const translateY = interpolate(focus.value, [0, 1], [2, 0]);
-    return {
-      opacity,
-      transform: [{ translateY }],
-    };
+    return { opacity };
   });
 
   return (
@@ -233,11 +236,11 @@ function TabButton({
       accessibilityLabel={label}>
       <View style={styles.iconWrap}>{children}</View>
       <Animated.View style={labelStyle}>
-        <Text
-          style={[styles.label, { color: focused ? BG : INACTIVE }]}
+        <ButtonText
+          style={[styles.label, { color: focused ? ACTIVE : INACTIVE }]}
           numberOfLines={1}>
           {label}
-        </Text>
+        </ButtonText>
       </Animated.View>
     </Pressable>
   );
@@ -273,7 +276,7 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 10 },
   },
   borderIos: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: BAR_RADIUS,
     borderWidth: 1,
     borderColor: BORDER_IOS,
@@ -288,7 +291,7 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   border: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     borderRadius: BAR_RADIUS,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: BORDER,
@@ -305,9 +308,8 @@ const styles = StyleSheet.create({
     top: (BAR_HEIGHT - INDICATOR_HEIGHT) / 2,
     left: -16,
     right: 0,
-    backgroundColor: ACTIVE,
+    backgroundColor: INDICATOR_FILL,
     borderRadius: INDICATOR_RADIUS,
-    opacity: 0.95,
   },
   item: {
     flex: 1,
@@ -315,7 +317,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     gap: 4,
-    borderRadius: 18,
+    borderRadius: INDICATOR_RADIUS,
   },
   pressed: {
     transform: [{ scale: 0.98 }],
@@ -326,7 +328,6 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 11,
-    fontWeight: "600",
     letterSpacing: -0.2,
   },
 });

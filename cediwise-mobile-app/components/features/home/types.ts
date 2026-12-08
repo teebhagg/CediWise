@@ -6,7 +6,7 @@ export type IncomeTaxSummary = {
   net: number;
   deductions: number;
   totalSsnit: number;
-  totalNhis: number;
+  totalNhifTransfer: number;
   totalPaye: number;
   breakdowns: {
     src: {
@@ -17,7 +17,7 @@ export type IncomeTaxSummary = {
       applyDeductions: boolean;
     };
     taxable: boolean;
-    tax: { ssnit: number; nhis: number; paye: number; netTakeHome: number };
+    tax: { ssnit: number; nhifTransfer: number; paye: number; netTakeHome: number };
   }[];
 };
 
@@ -31,8 +31,8 @@ export type BudgetTotals = {
   needsLimit: number;
   wantsLimit: number;
   savingsLimit: number;
-  spentTotal: number;
+  spentTotal: number | null;
   /** Flexible envelope left: net income − logged spend this cycle. */
-  unspentThisMonth: number;
-  spentByBucket: Record<BudgetBucket, number>;
+  unspentThisMonth: number | null;
+  spentByBucket: Record<BudgetBucket, number | null>;
 };

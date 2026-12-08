@@ -1,6 +1,11 @@
 import { useAppToast } from "@/hooks/useAppToast";
 import { trackBudgetEnforcementChanged } from "@/utils/budgetAnalytics";
-import { useBudgetScreenState } from "@/components/features/budget/useBudgetScreenState";
+import { useAuth } from "@/hooks/useAuth";
+import { useBudget } from "@/hooks/useBudget";
+import {
+  DEFAULT_BUDGET_ENFORCEMENT,
+  normalizeBudgetEnforcement,
+} from "@/utils/budgetPlanConstants";
 import * as Haptics from "expo-haptics";
 import { useCallback, useRef, useState } from "react";
 import { Text, View } from "react-native";
@@ -24,10 +29,14 @@ const OPTIONS = [
 
 export function BudgetEnforcementList() {
   const { showInfo } = useAppToast();
-  const { derived, budget } = useBudgetScreenState();
+  const { user } = useAuth();
+  // The budget data hook only: the full screen state is far heavier to mount.
+  const budget = useBudget(user?.id);
   const [loading, setLoading] = useState(false);
   const isUpdatingRef = useRef(false);
-  const current = derived.budgetEnforcement ?? "strict";
+  const current = normalizeBudgetEnforcement(
+    budget.state?.prefs?.budgetEnforcement ?? DEFAULT_BUDGET_ENFORCEMENT,
+  );
 
   const onSelect = useCallback(
     async (mode: (typeof OPTIONS)[number]["value"]) => {

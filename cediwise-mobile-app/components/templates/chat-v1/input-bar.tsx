@@ -1,12 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import {
-  View,
-  TextInput,
-  StyleSheet,
-  Pressable,
-  Platform,
-  type TextInputContentSizeChangeEvent,
-} from "react-native";
+import { View, TextInput, StyleSheet, Platform, type TextInputContentSizeChangeEvent } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { chatTheme } from "@/constants/chatTheme";
 import { useResponsive } from "@/helpers/hooks/use-responsive";
 import { Ionicons } from "@expo/vector-icons";
@@ -35,7 +29,7 @@ export const InputBar: React.FC<InputBarProps> = ({
 
   const [value, setValue] = useState<string>(initialValue);
   const [inputHeight, setInputHeight] = useState<number>(0);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (initialValue) {

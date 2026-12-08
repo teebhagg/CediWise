@@ -16,6 +16,10 @@ import { calculateVAT } from "./vatEngine";
 
 const SME_STATE_KEY_PREFIX = "@cediwise_sme_state:";
 const SME_QUEUE_KEY_PREFIX = "@cediwise_sme_queue:";
+const smeQueueWriteTails = new Map<string, Promise<unknown>>();
+const smeStateWriteTails = new Map<string, Promise<unknown>>();
+const smeStateRevisions = new Map<string, number>();
+const smeQueueRevisions = new Map<string, number>();
 
 export const SME_CHANGED_EVENT = "cediwise_sme_changed";
 
@@ -33,6 +37,26 @@ function stateKey(userId: string) {
 
 function queueKey(userId: string) {
   return `${SME_QUEUE_KEY_PREFIX}${userId}`;
+}
+
+function withSMEQueueWriteLock<T>(userId: string, action: () => Promise<T>): Promise<T> {
+  const previous = smeQueueWriteTails.get(userId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(action);
+  smeQueueWriteTails.set(userId, run);
+  return run.finally(() => {
+    if (smeQueueWriteTails.get(userId) === run) {
+      smeQueueWriteTails.delete(userId);
+    }
+  });
+}
+
+function withSMEStateWriteLock<T>(userId: string, action: () => Promise<T>): Promise<T> {
+  const previous = smeStateWriteTails.get(userId) ?? Promise.resolve();
+  const run = previous.catch(() => undefined).then(action);
+  smeStateWriteTails.set(userId, run);
+  return run.finally(() => {
+    if (smeStateWriteTails.get(userId) === run) smeStateWriteTails.delete(userId);
+  });
 }
 
 const PAYMENT_METHOD_VALUES: readonly PaymentMethod[] = [
@@ -155,15 +179,128 @@ export async function loadSMEState(userId: string): Promise<SMEState> {
   }
 }
 
-export async function saveSMEState(next: SMEState): Promise<void> {
-  const state: SMEState = { ...next, updatedAt: new Date().toISOString() };
-  await AsyncStorage.setItem(stateKey(state.userId), JSON.stringify(state));
-  emitSMEChanged(state.userId);
+/** Read the stored draft count strictly so sign-out cannot hide drafts behind a corrupt cache. */
+export async function countStoredSMEDraftsForSignOut(userId: string): Promise<number> {
+  const raw = await AsyncStorage.getItem(stateKey(userId));
+  if (!raw) return 0;
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new Error("Could not verify saved SME drafts.");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("Could not verify saved SME drafts.");
+  }
+  const state = parsed as Partial<SMEState>;
+  if (state.userId !== userId || state.version !== 1) {
+    throw new Error("Could not verify saved SME drafts.");
+  }
+  if (state.draftBatchTransactions === undefined) return 0;
+  if (!Array.isArray(state.draftBatchTransactions)) {
+    throw new Error("Could not verify saved SME drafts.");
+  }
+  // Count every stored entry, including entries the normal restore path cannot decode.
+  return state.draftBatchTransactions.length;
+}
+
+/** Serialize a cache update against other account-scoped state mutations. */
+export async function updateSMEState(
+  userId: string,
+  update: (current: SMEState) => SMEState,
+  afterPersist?: (saved: SMEState) => void | Promise<void>,
+): Promise<SMEState> {
+  return withSMEStateWriteLock(userId, async () => {
+    const current = await loadSMEState(userId);
+    const state: SMEState = { ...update(current), userId, version: 1 as const, updatedAt: new Date().toISOString() };
+    await AsyncStorage.setItem(stateKey(userId), JSON.stringify(state));
+    smeStateRevisions.set(userId, (smeStateRevisions.get(userId) ?? 0) + 1);
+    await afterPersist?.(state);
+    emitSMEChanged(userId);
+    return state;
+  });
+}
+
+export function getSMEStateRevision(userId: string): number {
+  return smeStateRevisions.get(userId) ?? 0;
+}
+
+/** Commit a remote snapshot only if no local state/queue change raced its fetch. */
+export async function updateSMEStateIfQueueEmpty(
+  userId: string,
+  expectedRevision: number,
+  expectedQueueRevision: number,
+  isCurrentAccount: () => boolean,
+  update: (current: SMEState) => SMEState,
+): Promise<boolean> {
+  return withSMEQueueWriteLock(userId, async () =>
+    withSMEStateWriteLock(userId, async () => {
+      if (!isCurrentAccount()) return false;
+      const queue = await loadSMEQueue(userId);
+      if (
+        queue.items.length > 0 ||
+        (smeQueueRevisions.get(userId) ?? 0) !== expectedQueueRevision ||
+        !isCurrentAccount()
+      ) return false;
+      const current = await loadSMEState(userId);
+      if (
+        (smeStateRevisions.get(userId) ?? 0) !== expectedRevision ||
+        !isCurrentAccount()
+      ) return false;
+      const state: SMEState = {
+        ...update(current),
+        userId,
+        version: 1,
+        updatedAt: new Date().toISOString(),
+      };
+      await AsyncStorage.setItem(stateKey(userId), JSON.stringify(state));
+      smeStateRevisions.set(userId, expectedRevision + 1);
+      emitSMEChanged(userId);
+      return true;
+    }),
+  );
+}
+
+export async function updateSMEProfileIfMissing(
+  userId: string,
+  expectedRevision: number,
+  isCurrentAccount: () => boolean,
+  profile: SMEState["profile"],
+): Promise<boolean> {
+  if (!profile) return false;
+  return withSMEQueueWriteLock(userId, async () =>
+    withSMEStateWriteLock(userId, async () => {
+      const current = await loadSMEState(userId);
+      if (
+        current.profile ||
+        (smeStateRevisions.get(userId) ?? 0) !== expectedRevision ||
+        !isCurrentAccount()
+      ) return false;
+      const state: SMEState = {
+        ...current,
+        profile,
+        userId,
+        version: 1,
+        updatedAt: new Date().toISOString(),
+      };
+      await AsyncStorage.setItem(stateKey(userId), JSON.stringify(state));
+      smeStateRevisions.set(userId, expectedRevision + 1);
+      emitSMEChanged(userId);
+      return true;
+    }),
+  );
 }
 
 export async function clearSMEState(userId: string): Promise<void> {
-  await AsyncStorage.multiRemove([stateKey(userId), queueKey(userId)]);
-  emitSMEChanged(userId);
+  await withSMEQueueWriteLock(userId, async () => {
+    await withSMEStateWriteLock(userId, async () => {
+      await AsyncStorage.multiRemove([stateKey(userId), queueKey(userId)]);
+      smeStateRevisions.set(userId, (smeStateRevisions.get(userId) ?? 0) + 1);
+      smeQueueRevisions.set(userId, (smeQueueRevisions.get(userId) ?? 0) + 1);
+      emitSMEChanged(userId);
+    });
+  });
 }
 
 // ─── Queue (reuses BudgetMutation / BudgetQueue types) ─────────────
@@ -191,32 +328,57 @@ export async function loadSMEQueue(userId: string): Promise<BudgetQueue> {
   }
 }
 
-export async function saveSMEQueue(next: BudgetQueue): Promise<void> {
+async function saveSMEQueueUnderLock(next: BudgetQueue): Promise<void> {
   const queue: BudgetQueue = { ...next, updatedAt: new Date().toISOString() };
   await AsyncStorage.setItem(queueKey(queue.userId), JSON.stringify(queue));
+  smeQueueRevisions.set(queue.userId, (smeQueueRevisions.get(queue.userId) ?? 0) + 1);
+}
+
+export function getSMEQueueRevision(userId: string): number {
+  return smeQueueRevisions.get(userId) ?? 0;
+}
+
+export async function saveSMEQueue(next: BudgetQueue): Promise<void> {
+  await withSMEQueueWriteLock(next.userId, () => saveSMEQueueUnderLock(next));
 }
 
 export async function enqueueSMEMutation(
   userId: string,
   mutation: Omit<BudgetMutation, "retryCount">
 ): Promise<BudgetMutation> {
-  const queue = await loadSMEQueue(userId);
-  const item: BudgetMutation = {
-    ...mutation,
-    retryCount: 0,
-  };
-  queue.items.push(item);
-  await saveSMEQueue(queue);
-  return item;
+  if (mutation.userId !== userId || mutation.payload.user_id !== userId) {
+    throw new Error("SME mutation user does not match its account queue.");
+  }
+  return withSMEQueueWriteLock(userId, async () => {
+    const queue = await loadSMEQueue(userId);
+    const item: BudgetMutation = {
+      ...mutation,
+      retryCount: 0,
+    };
+    queue.items.push(item);
+    await saveSMEQueueUnderLock(queue);
+    return item;
+  });
 }
 
 export async function removeSMEQueuedMutation(
   userId: string,
   mutationId: string
 ): Promise<void> {
-  const queue = await loadSMEQueue(userId);
-  queue.items = queue.items.filter((m) => m.id !== mutationId);
-  await saveSMEQueue(queue);
+  await removeSMEQueuedMutations(userId, [mutationId]);
+}
+
+export async function removeSMEQueuedMutations(
+  userId: string,
+  mutationIds: string[],
+): Promise<void> {
+  if (mutationIds.length === 0) return;
+  const ids = new Set(mutationIds);
+  await withSMEQueueWriteLock(userId, async () => {
+    const queue = await loadSMEQueue(userId);
+    queue.items = queue.items.filter((mutation) => !ids.has(mutation.id));
+    await saveSMEQueueUnderLock(queue);
+  });
 }
 
 export async function updateSMEQueuedMutation(
@@ -224,12 +386,14 @@ export async function updateSMEQueuedMutation(
   mutationId: string,
   patch: Partial<BudgetMutation>
 ): Promise<void> {
-  const queue = await loadSMEQueue(userId);
-  const idx = queue.items.findIndex((m) => m.id === mutationId);
-  if (idx !== -1) {
-    queue.items[idx] = { ...queue.items[idx], ...patch };
-    await saveSMEQueue(queue);
-  }
+  await withSMEQueueWriteLock(userId, async () => {
+    const queue = await loadSMEQueue(userId);
+    const idx = queue.items.findIndex((m) => m.id === mutationId);
+    if (idx !== -1) {
+      queue.items[idx] = { ...queue.items[idx], ...patch };
+      await saveSMEQueueUnderLock(queue);
+    }
+  });
 }
 
 export function makeQueueId(): string {

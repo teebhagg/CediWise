@@ -31,6 +31,13 @@ export default function ProfileLayout() {
         }}
       />
       <Stack.Screen
+        name="security"
+        options={{
+          headerShown: false,
+          title: "Account security",
+        }}
+      />
+      <Stack.Screen
         name="import-sms"
         options={{
           headerShown: false,

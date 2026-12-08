@@ -1,5 +1,4 @@
 import {
-  BookOpen,
   BriefcaseBusiness,
   Calculator,
   Wallet,
@@ -17,25 +16,19 @@ export const ONBOARDING_DEMO_SLIDES: DemoSlide[] = [
   {
     source: require("../assets/videos/onboarding/smart-budget-snippet.mp4"),
     icon: Wallet,
-    title: "Smart Budget",
-    caption: "Set budgets that match your lifestyle",
-  },
-  {
-    source: require("../assets/videos/onboarding/sme-snippet.mp4"),
-    icon: BriefcaseBusiness,
-    title: "SME Ledger",
-    caption: "Track customers and manage business finances",
+    title: "Budget from payday",
+    caption: "Split your pay into Needs, Wants and Savings.",
   },
   {
     source: require("../assets/videos/onboarding/tax-calculator-snippet.mp4"),
     icon: Calculator,
-    title: "Tax & Salary",
-    caption: "Calculate PAYE, SSNIT, and net pay instantly",
+    title: "Check your take-home pay",
+    caption: "See estimated PAYE, SSNIT and net salary.",
   },
   {
-    source: require("../assets/videos/onboarding/learn-snippet.mp4"),
-    icon: BookOpen,
-    title: "Financial Literacy",
-    caption: "Learn money management in bite-sized lessons",
+    source: require("../assets/videos/onboarding/sme-snippet.mp4"),
+    icon: BriefcaseBusiness,
+    title: "Run your business books",
+    caption: "Record sales and expenses, and track VAT.",
   },
 ];

@@ -14,14 +14,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
-  FlatList,
   LayoutAnimation,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
+  type FlatListProps,
 } from "react-native";
-import { GiftedChat, type IMessage } from "react-native-gifted-chat";
+import { Pressable } from "@/components/PlatformPressable";
+import {
+  GiftedChat,
+  type BubbleProps,
+  type IMessage,
+} from "react-native-gifted-chat";
 import { Ionicons } from "@expo/vector-icons";
 const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
@@ -49,7 +53,7 @@ export type BudgetChatV1Props = {
   giftedUser: IMessage["user"];
   /** Header + list top offset (safe area / sheet chrome). */
   topChromeHeight: number;
-  chipOptions: IChipOption[];
+  chipOptions?: IChipOption[];
   welcomeTitle: string;
   welcomeSubtitle: string;
   onSendPlain: (text: string) => void;
@@ -68,17 +72,14 @@ export type BudgetChatV1Props = {
   onRegenerate?: () => void;
   /** GiftedChat list background */
   surfaceColor?: string;
-  renderBubble: (props: {
-    currentMessage?: BudgetGiftedMessage;
-    [key: string]: unknown;
-  }) => ReactElement;
+  renderBubble: (props: BubbleProps<BudgetGiftedMessage>) => ReactElement;
 };
 
 export function BudgetChatV1({
   messages,
   giftedUser,
   topChromeHeight,
-  chipOptions,
+  chipOptions = [],
   welcomeTitle,
   welcomeSubtitle,
   onSendPlain,
@@ -116,11 +117,36 @@ export function BudgetChatV1({
   // Get display width
   const { width } = useResponsive();
 
-  const chatRef = useRef<FlatList>(null);
-  const flatListRef = useRef<FlatList>(null);
+  type BudgetGiftedChatProps = React.ComponentProps<
+    typeof GiftedChat<BudgetGiftedMessage>
+  >;
+  type BudgetGiftedChatListRef = NonNullable<
+    BudgetGiftedChatProps["messageContainerRef"]
+  >["current"];
+  type BudgetGiftedListViewProps = NonNullable<
+    BudgetGiftedChatProps["listViewProps"]
+  > & Pick<FlatListProps<BudgetGiftedMessage>, "contentContainerStyle">;
+  const flatListRef = useRef<BudgetGiftedChatListRef>(null!);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
   const offsetY = useRef(0);
   const layoutHeight = useRef(0);
+  const listViewProps: BudgetGiftedListViewProps = {
+    onLayout: ({ nativeEvent }) => {
+      layoutHeight.current = nativeEvent.layout.height;
+    },
+    contentContainerStyle: {
+      paddingTop: screen.rv({
+        compact: 8,
+        medium: 24,
+        expanded: 32,
+      }),
+      paddingBottom: screen.rv({
+        compact: 12,
+        medium: 20,
+        expanded: 24,
+      }),
+    },
+  };
 
   const isUserMsg = (uid: unknown) => String(uid) === String(giftedUser._id);
 
@@ -238,10 +264,11 @@ export function BudgetChatV1({
         locations={[...chatTheme.gradientLocations]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
       <ChatHeader
         mode="sheet"
+        unifiedHeader
         title={headerTitle}
         subtitle={headerSubtitle}
         onClosePress={onClose}
@@ -255,8 +282,8 @@ export function BudgetChatV1({
         </View>
       ) : null}
 
-      <GiftedChat
-        ref={chatRef}
+      <GiftedChat<BudgetGiftedMessage>
+        messageContainerRef={flatListRef}
         messages={[...messages]}
         renderMessageText={(props) => {
           const msg = props.currentMessage;
@@ -337,18 +364,9 @@ export function BudgetChatV1({
             </View>
           );
         }}
-        isAvatarVisibleForEveryMessage={false}
         showAvatarForEveryMessage={false}
-        isUserAvatarVisible={false}
         renderAvatar={() => null}
-        renderBubble={(messageBubbleProps) =>
-          renderBubble(
-            messageBubbleProps as {
-              currentMessage?: BudgetGiftedMessage;
-              [key: string]: unknown;
-            },
-          )
-        }
+        renderBubble={renderBubble}
         onSend={() => {
           /* composer uses InputBar + onSendPlain */
         }}
@@ -373,47 +391,21 @@ export function BudgetChatV1({
           </View>
         )}
         renderChatEmpty={renderChatEmpty}
-        listViewProps={{
-          ref: flatListRef,
-          onScroll: ({ nativeEvent }) => {
-            const { contentOffset, contentSize, layoutMeasurement } =
-              nativeEvent;
-            offsetY.current = contentOffset.y;
-            layoutHeight.current = layoutMeasurement.height;
-            const distanceFromBottom =
-              contentSize.height - layoutMeasurement.height - contentOffset.y;
-            setShowScrollBtn(distanceFromBottom > 120);
-          },
-          onLayout: ({ nativeEvent }) => {
-            layoutHeight.current = nativeEvent.layout.height;
-          },
-          onContentSizeChange: (contentWidth, contentHeight) => {
-            if (layoutHeight.current > 0) {
-              const distanceFromBottom =
-                contentHeight - layoutHeight.current - offsetY.current;
-              setShowScrollBtn(distanceFromBottom > 120);
-            }
-          },
-          scrollEventThrottle: 100,
-          contentContainerStyle: {
-            paddingTop: screen.rv({
-              compact: 8,
-              medium: 24,
-              expanded: 32,
-            }),
-            paddingBottom: screen.rv({
-              compact: 12,
-              medium: 20,
-              expanded: 24,
-            }),
-          },
+        handleOnScroll={(event) => {
+          const { contentOffset, contentSize, layoutMeasurement } = event;
+          offsetY.current = contentOffset.y;
+          layoutHeight.current = layoutMeasurement.height;
+          const distanceFromBottom =
+            contentSize.height - layoutMeasurement.height - contentOffset.y;
+          setShowScrollBtn(distanceFromBottom > 120);
         }}
+        listViewProps={listViewProps}
         messagesContainerStyle={{ backgroundColor: "transparent" }}
       />
       {showScrollBtn && (
-        <TouchableOpacity
+        <Pressable
           onPress={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          style={{
+          style={({ pressed }) => ({
             position: "absolute",
             bottom: 180,
             left: width / 2 - 20,
@@ -431,9 +423,10 @@ export function BudgetChatV1({
             shadowOpacity: 0.3,
             shadowRadius: 4,
             elevation: 10,
-          }}>
+            opacity: pressed ? 0.2 : 1,
+          })}>
           <Ionicons name="chevron-down" size={20} color="#f8fafc" />
-        </TouchableOpacity>
+        </Pressable>
       )}
     </View>
   );

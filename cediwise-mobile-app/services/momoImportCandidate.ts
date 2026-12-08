@@ -7,6 +7,7 @@ import {
   type SmsExpenseCaptureItem,
 } from "./momoSmsExpensePreview";
 import { sha256Hex } from "@/utils/sha256";
+import { extractFirstGhsAmount, extractGhsAmountAfter, parseGhsAmountToPesewas } from "./momoSmsAmount";
 
 export type MoMoProvider = "mtn_momo" | "telecel_cash" | "at_money";
 export type MoMoEventType =
@@ -60,12 +61,6 @@ function extractReversedReceiptId(body: string): string | null {
   return null;
 }
 
-function amountToPesewas(value: string | undefined): number | null {
-  const amount = Number((value ?? "0").replace(/,/g, ""));
-  const pesewas = Math.round(amount * 100);
-  return Number.isSafeInteger(pesewas) && pesewas >= 0 ? pesewas : null;
-}
-
 /** Amount of the transaction clause itself, ignoring balances quoted earlier in the text. */
 function extractTransactionAmount(body: string): string | undefined {
   return body.match(
@@ -82,6 +77,8 @@ function inferEventType(rawBody: string): MoMoEventType {
   if (/cash out|withdraw/i.test(body)) return "cash_out";
   if (/bank transfer|\bto\s+bank\b/i.test(body)) return "bank_transfer";
   if (/wallet transfer|own account/i.test(body)) return "wallet_transfer";
+  // A stated purchase purpose ("sent to 024... for data bundle") is airtime, not a transfer.
+  if (/\bfor\s+(?:airtime|data\s+bundle)\b/i.test(stripReferenceText(rawBody))) return "airtime_data";
   // Explicit person-to-person wording wins over keywords that can sit in a recipient name
   // ("You have sent GHS 10.00 to BILL"), so it always goes to expense-or-transfer review.
   if (/sent to|you have sent/i.test(body)) return "p2p_send";
@@ -105,11 +102,11 @@ export function buildMoMoImportCandidate(
   const preview = previewSmsExpense(message);
   const eventType = inferEventType(body);
   const amountMatch = eventType === "reversal"
-    ? body.match(/GHS\s*([\d,]+(?:\.\d{1,2})?)/i)?.[1]
+    ? extractFirstGhsAmount(body) ?? undefined
     : extractTransactionAmount(stripReferenceText(body));
   const rawPrincipal = preview
     ? Math.round(preview.amount * 100)
-    : amountMatch ? amountToPesewas(amountMatch) : null;
+    : parseGhsAmountToPesewas(amountMatch);
   if (rawPrincipal != null && !Number.isSafeInteger(rawPrincipal)) return null;
   // The server schema rejects a zero principal: drop the amount on reversals, skip other events.
   if (rawPrincipal === 0 && eventType !== "reversal") return null;
@@ -118,14 +115,22 @@ export function buildMoMoImportCandidate(
   // another fee ("Reference: Fee: GHS 10.00") or transaction id, which would book the wrong fee
   // or make two payments collide on one receipt.
   const bodyWithoutReference = stripReferenceText(body);
-  const feeMatch = bodyWithoutReference.match(/(?:Fee|You were charged)(?:\s+was)?[:\s]+GHS\s*([\d,]+(?:\.\d{1,2})?)/i);
-  const feePesewas = feeMatch ? amountToPesewas(feeMatch[1]) : 0;
+  const feeMarker = /(?:Fee|You were charged)(?:\s+was)?[:\s]+GHS\s*/i.exec(bodyWithoutReference);
+  const feeEnd = feeMarker ? feeMarker.index + feeMarker[0].length : 0;
+  const feeValue = feeMarker
+    ? /^\s*-\s*(?=$|[.,;:!?)}\]])/.test(bodyWithoutReference.slice(feeEnd))
+      ? "-"
+      : extractGhsAmountAfter(bodyWithoutReference, feeEnd)
+    : undefined;
+  if (feeMarker && feeValue == null) return null;
+  const feePesewas = feeValue === "-" || feeValue == null ? 0 : parseGhsAmountToPesewas(feeValue);
   if (feePesewas == null) return null;
   const reversedReceiptId = eventType === "reversal" ? extractReversedReceiptId(body) : null;
   const parsedReceiptId = extractReceiptId(bodyWithoutReference);
   const receiptId = eventType === "reversal" && parsedReceiptId === reversedReceiptId
     ? null
     : parsedReceiptId;
+  if (eventType === "reversal" ? reversedReceiptId == null : principalPesewas == null || principalPesewas <= 0) return null;
   const counterparty = preview?.description.replace(/^MoMo\s*→\s*/, "").replace(/\s*\(#.*\)$/, "") ?? null;
   const localIdentity = `${provider}|${receiptId ?? "no-ref"}|${message.date}|${sha256Hex(body)}`;
   const autoEligible = ["merchant_payment", "bill_payment", "airtime_data"].includes(eventType);

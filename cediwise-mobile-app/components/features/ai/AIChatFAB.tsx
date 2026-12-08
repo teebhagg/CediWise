@@ -2,7 +2,8 @@ import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useCallback, useRef } from "react";
-import { Pressable, Text, View, type LayoutChangeEvent } from "react-native";
+import { Text, View, type LayoutChangeEvent } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
@@ -25,7 +26,7 @@ export function AIChatFAB({
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const badge = typeof remaining === "number" && remaining <= 2;
-  const shellRef = useRef<View>(null);
+  const shellRef = useRef<React.ComponentRef<typeof View>>(null);
   const layoutRef = useRef({ w: 56, h: 56 });
 
   const onFabLayout = useCallback((e: LayoutChangeEvent) => {

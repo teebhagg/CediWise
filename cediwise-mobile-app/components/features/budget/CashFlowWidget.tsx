@@ -2,7 +2,8 @@ import * as Haptics from "expo-haptics";
 import { usePostHog } from "posthog-react-native";
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import {
   ChevronRight,
   Lock,
@@ -37,6 +38,7 @@ type Props = {
   prefillSalary?: number | null;
   cycleTransactions: BudgetTransaction[];
   cycleStartDate?: string | null;
+  historyComplete: boolean;
   onUpgradePress?: () => void;
 };
 
@@ -47,6 +49,7 @@ export function CashFlowWidget({
   prefillSalary,
   cycleTransactions,
   cycleStartDate,
+  historyComplete,
   onUpgradePress,
 }: Props) {
   const router = useRouter();
@@ -70,7 +73,7 @@ export function CashFlowWidget({
   const dataStale = isDataStale(lastReset);
 
   const projection = useMemo(() => {
-    if (isLoading || !isSetup || balance == null || !cycleStartDate) return null;
+    if (isLoading || !isSetup || balance == null || !cycleStartDate || !historyComplete) return null;
     return computeCashFlowProjection(
       balance,
       cycleTransactions.map((t) => ({
@@ -81,6 +84,8 @@ export function CashFlowWidget({
         amount: e.amount,
         frequency: e.frequency,
         isActive: e.isActive,
+        startDate: e.startDate,
+        endDate: e.endDate,
       })),
       cycleStartDate
     );
@@ -91,6 +96,7 @@ export function CashFlowWidget({
     cycleStartDate,
     isSetup,
     isLoading,
+    historyComplete,
   ]);
 
   // PostHog: fire cash_flow_viewed once when the widget is visible and projection is available
@@ -108,7 +114,7 @@ export function CashFlowWidget({
   // ── Free tier gate ──────────────────────────────────────────────────────────
   if (!canAccessBudget) {
     return (
-      <Card className="border border-slate-700/50">
+      <Card>
         <View className="flex-row items-center gap-3">
           <View className="w-10 h-10 rounded-xl bg-emerald-500/15 items-center justify-center">
             <Wallet size={20} color="#10B981" />
@@ -141,10 +147,19 @@ export function CashFlowWidget({
     );
   }
 
+  if (isSetup && !historyComplete) {
+    return (
+      <Card className="border border-amber-500/25">
+        <Text className="text-white font-semibold text-base">Survive the Month</Text>
+        <Text className="text-slate-400 text-xs mt-1 leading-[18px]">Run-out and safe-to-spend figures need complete transaction history for this cycle.</Text>
+      </Card>
+    );
+  }
+
   // ── Hydrating cash flow store (avoid treating null projection as empty state) ─
   if (isLoading) {
     return (
-      <Card className="border border-slate-700/50">
+      <Card>
         <View className="py-10 items-center justify-center gap-2">
           <ActivityIndicator size="small" color={EMERALD} />
           <Text className="text-slate-500 text-xs">Loading cash flow…</Text>
@@ -157,7 +172,7 @@ export function CashFlowWidget({
   if (dataStale && isSetup) {
     return (
       <>
-        <Card className="border border-amber-500/30">
+        <Card className="border-amber-500/30">
           <View className="flex-row items-center gap-3">
             <View className="w-10 h-10 rounded-xl bg-amber-500/15 items-center justify-center">
               <RefreshCw size={18} color="#F59E0B" />
@@ -195,7 +210,7 @@ export function CashFlowWidget({
   if (!isSetup) {
     return (
       <>
-        <Card className="border border-emerald-500/20">
+        <Card className="border-emerald-500/20">
           <View className="flex-row items-center gap-3 mb-3">
             <View className="w-10 h-10 rounded-xl bg-emerald-500/15 items-center justify-center">
               <Wallet size={20} color="#10B981" />
@@ -247,7 +262,7 @@ export function CashFlowWidget({
   if (projection?.sufficiency === "insufficient") {
     return (
       <>
-        <Card className="border border-slate-700/50">
+        <Card>
           <View className="flex-row items-start justify-between gap-2 mb-2">
             <View className="flex-row items-start gap-2 flex-1 pr-2">
               <View className="w-9 h-9 rounded-lg bg-slate-700/50 items-center justify-center mt-0.5">
@@ -325,7 +340,7 @@ export function CashFlowWidget({
       projection != null && projection.dailyBurnRate === 0;
     return (
       <>
-        <Card className="border border-slate-700/50">
+        <Card>
           <View className="flex-row items-start justify-between gap-2 mb-2">
             <View className="flex-row items-start gap-2 flex-1 pr-2">
               <View className="w-9 h-9 rounded-lg bg-slate-700/50 items-center justify-center mt-0.5">

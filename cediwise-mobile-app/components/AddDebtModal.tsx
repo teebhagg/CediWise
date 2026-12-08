@@ -1,14 +1,17 @@
 import * as Haptics from "expo-haptics";
 import { CreditCard } from 'lucide-react-native';
 import { useEffect, useState } from "react";
-import {
-  Platform,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { AppDialog } from './AppDialog';
 import { AppTextField } from "./AppTextField";
+import type {
+  DebtInterestRatePeriod,
+  DebtLoanType,
+  DebtPrepaymentTreatment,
+  DebtRepaymentFrequency,
+  DebtTermUnit,
+} from "@/types/budget";
 
 export type AddDebtSubmitPayload = {
   name: string;
@@ -16,6 +19,15 @@ export type AddDebtSubmitPayload = {
   remainingAmount: number;
   monthlyPayment: number;
   interestRate?: number | null;
+  loanType: DebtLoanType;
+  interestRatePeriod: DebtInterestRatePeriod;
+  quotedTotalRepayable: number | null;
+  termCount: number | null;
+  termUnit: DebtTermUnit | null;
+  repaymentFrequency: DebtRepaymentFrequency;
+  scheduledPaymentAmount: number | null;
+  nextPaymentDate: string | null;
+  prepaymentTreatment: DebtPrepaymentTreatment;
   sourceCycleId?: string | null;
 };
 
@@ -24,14 +36,25 @@ export type AddDebtInitialValues = {
   totalAmount: number;
   remainingAmount: number;
   monthlyPayment: number;
+  loanType?: DebtLoanType;
+  interestRate?: number | null;
+  interestRatePeriod?: DebtInterestRatePeriod;
+  quotedTotalRepayable?: number | null;
+  termCount?: number | null;
+  termUnit?: DebtTermUnit | null;
+  repaymentFrequency?: DebtRepaymentFrequency;
+  scheduledPaymentAmount?: number | null;
+  nextPaymentDate?: string | null;
+  prepaymentTreatment?: DebtPrepaymentTreatment;
 };
 
 type Props = {
   visible: boolean;
   onClose: () => void;
-  onSubmit: (payload: AddDebtSubmitPayload) => void;
+  onSubmit: (payload: AddDebtSubmitPayload) => void | Promise<void>;
   /** Pre-fill form (e.g. from deficit "Financed" flow) */
   initialValues?: AddDebtInitialValues | null;
+  editing?: boolean;
   /** Cycle where overspend occurred (deficit flow) */
   sourceCycleId?: string | null;
 };
@@ -41,13 +64,25 @@ export function AddDebtModal({
   onClose,
   onSubmit,
   initialValues,
+  editing = false,
   sourceCycleId,
 }: Props) {
   const [name, setName] = useState("");
   const [totalAmount, setTotalAmount] = useState("");
   const [remainingAmount, setRemainingAmount] = useState("");
-  const [monthlyPayment, setMonthlyPayment] = useState("");
   const [interestRate, setInterestRate] = useState("");
+  const [loanType, setLoanType] = useState<DebtLoanType>("unspecified");
+  const [interestRatePeriod, setInterestRatePeriod] =
+    useState<DebtInterestRatePeriod>("unknown");
+  const [quotedTotalRepayable, setQuotedTotalRepayable] = useState("");
+  const [termCount, setTermCount] = useState("");
+  const [termUnit, setTermUnit] = useState<DebtTermUnit>("months");
+  const [repaymentFrequency, setRepaymentFrequency] =
+    useState<DebtRepaymentFrequency>("monthly");
+  const [scheduledPaymentAmount, setScheduledPaymentAmount] = useState("");
+  const [nextPaymentDate, setNextPaymentDate] = useState("");
+  const [prepaymentTreatment, setPrepaymentTreatment] =
+    useState<DebtPrepaymentTreatment>("unknown");
   const [error, setError] = useState<string | undefined>();
 
 
@@ -58,14 +93,37 @@ export function AddDebtModal({
         setName(initialValues.name);
         setTotalAmount(String(initialValues.totalAmount));
         setRemainingAmount(String(initialValues.remainingAmount));
-        setMonthlyPayment(String(initialValues.monthlyPayment));
+        setLoanType(initialValues.loanType ?? "unspecified");
+        setInterestRate(initialValues.interestRate == null ? "" : String(initialValues.interestRate));
+        setInterestRatePeriod(initialValues.interestRatePeriod ?? "unknown");
+        setQuotedTotalRepayable(
+          initialValues.quotedTotalRepayable == null
+            ? ""
+            : String(initialValues.quotedTotalRepayable),
+        );
+        setTermCount(initialValues.termCount == null ? "" : String(initialValues.termCount));
+        setTermUnit(initialValues.termUnit ?? "months");
+        setRepaymentFrequency(initialValues.repaymentFrequency ?? "monthly");
+        setScheduledPaymentAmount(
+          String(initialValues.scheduledPaymentAmount ?? initialValues.monthlyPayment),
+        );
+        setNextPaymentDate(initialValues.nextPaymentDate ?? "");
+        setPrepaymentTreatment(initialValues.prepaymentTreatment ?? "unknown");
       } else {
         setName("");
         setTotalAmount("");
         setRemainingAmount("");
-        setMonthlyPayment("");
+        setLoanType("unspecified");
+        setInterestRate("");
+        setInterestRatePeriod("unknown");
+        setQuotedTotalRepayable("");
+        setTermCount("");
+        setTermUnit("months");
+        setRepaymentFrequency("monthly");
+        setScheduledPaymentAmount("");
+        setNextPaymentDate("");
+        setPrepaymentTreatment("unknown");
       }
-      setInterestRate("");
     }
   }, [visible, initialValues]);
 
@@ -78,46 +136,100 @@ export function AddDebtModal({
     onClose();
   };
 
-  const parseNum = (v: string) => parseFloat(String(v).replace(/,/g, "")) || 0;
+  const parseNum = (v: string) => {
+    const trimmed = v.trim();
+    return trimmed ? Number(trimmed.replace(/,/g, "")) : null;
+  };
 
-  const handleSubmit = () => {
+  const handleSubmit = async () => {
     const trimmed = name.trim();
-    const total = parseNum(totalAmount);
-    const remaining = parseNum(remainingAmount);
-    const payment = parseNum(monthlyPayment);
-    const rate = interestRate.trim() ? parseNum(interestRate) : null;
+    const total = parseNum(totalAmount) ?? 0;
+    const remaining = parseNum(remainingAmount) ?? 0;
+    const payment = parseNum(scheduledPaymentAmount);
+    const rate = parseNum(interestRate);
+    const quotedTotal = parseNum(quotedTotalRepayable);
+    const term = termCount.trim() ? Number(termCount) : null;
+    const nextDate = nextPaymentDate.trim() || null;
 
     if (!trimmed) {
       setError("Enter a name");
       return;
     }
-    if (total <= 0) {
+    if (!Number.isFinite(total) || total <= 0) {
       setError("Enter total debt amount");
       return;
     }
-    if (remaining <= 0 || remaining > total) {
+    if (!editing && (!Number.isFinite(remaining) || remaining <= 0 || remaining > total)) {
       setError("Remaining amount must be between 0 and total");
       return;
     }
-    if (payment <= 0) {
-      setError("Enter monthly payment");
+    if (payment !== null && (!Number.isFinite(payment) || payment <= 0)) {
+      setError("Installment amount must be greater than 0");
       return;
     }
-    if (rate !== null && (rate < 0 || rate > 100)) {
+    if ((repaymentFrequency === "monthly" || repaymentFrequency !== "unknown") && payment === null) {
+      setError("Enter the amount due for each scheduled payment");
+      return;
+    }
+    if (rate !== null && (!Number.isFinite(rate) || rate < 0 || rate > 100)) {
       setError("Interest rate must be 0–100");
+      return;
+    }
+    if (quotedTotal !== null && (!Number.isFinite(quotedTotal) || quotedTotal <= 0)) {
+      setError("Quoted total repayable must be greater than 0");
+      return;
+    }
+    if (term !== null && (!Number.isInteger(term) || term <= 0)) {
+      setError("Term must be a positive whole number");
+      return;
+    }
+    if (nextDate && !/^\d{4}-\d{2}-\d{2}$/.test(nextDate)) {
+      setError("Use YYYY-MM-DD for the next payment date");
+      return;
+    }
+    if (nextDate) {
+      const parsedDate = new Date(`${nextDate}T00:00:00Z`);
+      if (
+        Number.isNaN(parsedDate.getTime()) ||
+        parsedDate.toISOString().slice(0, 10) !== nextDate
+      ) {
+        setError("Enter a real calendar date");
+        return;
+      }
+    }
+    if (term !== null && termUnit === "unknown") {
+      setError("Choose the term unit");
       return;
     }
 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => { });
-    onSubmit({
-      name: trimmed,
-      totalAmount: total,
-      remainingAmount: remaining,
-      monthlyPayment: payment,
-      interestRate: rate ?? undefined,
-      sourceCycleId: sourceCycleId ?? undefined,
-    });
-    onClose();
+    const installment = payment ?? 0;
+    try {
+      await onSubmit({
+        name: trimmed,
+        totalAmount: total,
+        remainingAmount: remaining,
+        monthlyPayment: repaymentFrequency === "monthly" ? installment : 0,
+        interestRate: rate,
+        loanType,
+        interestRatePeriod: rate === null ? "unknown" : interestRatePeriod,
+        quotedTotalRepayable: quotedTotal,
+        termCount: term,
+        termUnit: term === null ? null : termUnit,
+        repaymentFrequency,
+        scheduledPaymentAmount: payment,
+        nextPaymentDate: nextDate,
+        prepaymentTreatment,
+        sourceCycleId: sourceCycleId ?? undefined,
+      });
+      onClose();
+    } catch (submitError) {
+      setError(
+        submitError instanceof Error
+          ? submitError.message
+          : "Could not save debt. Try again.",
+      );
+    }
   };
 
 
@@ -126,9 +238,9 @@ export function AddDebtModal({
       visible={visible}
       onOpenChange={handleOpenChange}
       icon={<CreditCard size={22} color="#10B981" />}
-      title="Add Debt"
-      description="Loans, credit cards, or other debts"
-      primaryLabel="Add"
+      title={editing ? "Edit Debt" : "Add Debt"}
+      description="Record loan terms. Payoff estimates remain principal-only."
+      primaryLabel={editing ? "Save" : "Add"}
       onPrimary={handleSubmit}
       onClose={handleClose}
     >
@@ -152,29 +264,62 @@ export function AddDebtModal({
           />
         </View>
 
-        <View style={styles.field}>
-          <AppTextField
-            label="Remaining Balance (GHS)"
-            value={remainingAmount}
-            onChangeText={setRemainingAmount}
-            keyboardType="decimal-pad"
-            placeholder="0.00"
-          />
-        </View>
+        {editing ? (
+          <Text style={styles.balanceNote}>
+            Current balance changes only when you record or void a payment.
+          </Text>
+        ) : (
+          <View style={styles.field}>
+            <AppTextField
+              label="Remaining Balance (GHS)"
+              value={remainingAmount}
+              onChangeText={setRemainingAmount}
+              keyboardType="decimal-pad"
+              placeholder="0.00"
+            />
+          </View>
+        )}
 
         <View style={styles.field}>
           <AppTextField
-            label="Monthly Payment (GHS)"
-            value={monthlyPayment}
-            onChangeText={setMonthlyPayment}
+            label="Scheduled installment (GHS)"
+            value={scheduledPaymentAmount}
+            onChangeText={setScheduledPaymentAmount}
             keyboardType="decimal-pad"
-            placeholder="0.00"
+            placeholder="Amount due each payment"
           />
         </View>
 
+        <OptionField
+          label="Repayment frequency"
+          values={["monthly", "weekly", "biweekly", "twice_monthly", "daily", "quarterly", "other", "unknown"]}
+          selected={repaymentFrequency}
+          onSelect={(value) => {
+            const nextFrequency = value as DebtRepaymentFrequency;
+            if (nextFrequency !== repaymentFrequency) {
+              setScheduledPaymentAmount("");
+              setRepaymentFrequency(nextFrequency);
+            }
+          }}
+        />
+
+        <OptionField
+          label="Loan type"
+          values={["unspecified", "reducing_balance", "flat_rate", "fixed_total"]}
+          selected={loanType}
+          onSelect={(value) => {
+            const nextType = value as DebtLoanType;
+            setLoanType(nextType);
+            if (nextType !== "flat_rate" && nextType !== "fixed_total") {
+              setQuotedTotalRepayable("");
+              setTermCount("");
+            }
+          }}
+        />
+
         <View style={styles.field}>
           <AppTextField
-            label="Interest Rate % (optional)"
+            label="Interest rate % as quoted (optional)"
             value={interestRate}
             onChangeText={setInterestRate}
             keyboardType="decimal-pad"
@@ -182,9 +327,101 @@ export function AddDebtModal({
           />
         </View>
 
+        {interestRate.trim() ? (
+          <OptionField
+            label="Rate period"
+            values={["unknown", "monthly", "annual"]}
+            selected={interestRatePeriod}
+            onSelect={(value) => setInterestRatePeriod(value as DebtInterestRatePeriod)}
+          />
+        ) : null}
+
+        {loanType === "flat_rate" || loanType === "fixed_total" ? (
+          <>
+            <View style={styles.field}>
+              <AppTextField
+                label="Quoted total repayable over full term (optional)"
+                value={quotedTotalRepayable}
+                onChangeText={setQuotedTotalRepayable}
+                keyboardType="decimal-pad"
+                placeholder="Include required interest and charges"
+              />
+            </View>
+            <View style={styles.field}>
+              <AppTextField
+                label="Original term count (optional)"
+                value={termCount}
+                onChangeText={setTermCount}
+                keyboardType="number-pad"
+                placeholder="e.g. 12"
+              />
+            </View>
+            {termCount.trim() ? (
+              <OptionField
+                label="Term unit"
+                values={["days", "weeks", "months", "years"]}
+                selected={termUnit}
+                onSelect={(value) => setTermUnit(value as DebtTermUnit)}
+              />
+            ) : null}
+          </>
+        ) : null}
+
+        <View style={styles.field}>
+          <AppTextField
+            label="Next payment date (optional)"
+            value={nextPaymentDate}
+            onChangeText={setNextPaymentDate}
+            placeholder="YYYY-MM-DD"
+          />
+        </View>
+
+        <OptionField
+          label="Early payment treatment"
+          values={["unknown", "reduces_cost", "does_not_reduce_total", "not_allowed"]}
+          selected={prepaymentTreatment}
+          onSelect={(value) => setPrepaymentTreatment(value as DebtPrepaymentTreatment)}
+        />
+
         {error ? <Text style={styles.errorText}>{error}</Text> : null}
       </View>
     </AppDialog>
+  );
+}
+
+function OptionField({
+  label,
+  values,
+  selected,
+  onSelect,
+}: {
+  label: string;
+  values: string[];
+  selected: string;
+  onSelect: (value: string) => void;
+}) {
+  return (
+    <View style={styles.field}>
+      <Text style={styles.optionLabel}>{label}</Text>
+      <View style={styles.optionWrap}>
+        {values.map((value) => {
+          const active = value === selected;
+          return (
+            <Pressable
+              key={value}
+              accessibilityRole="button"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={`${label}: ${value.replaceAll("_", " ")}`}
+              onPress={() => onSelect(value)}
+              style={[styles.option, active && styles.optionSelected]}>
+              <Text style={[styles.optionText, active && styles.optionTextSelected]}>
+                {value.replaceAll("_", " ")}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+    </View>
   );
 }
 
@@ -206,6 +443,19 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   field: { gap: 6 },
+  balanceNote: { color: "#94a3b8", fontSize: 12, lineHeight: 18 },
+  optionLabel: { color: "#cbd5e1", fontSize: 13, fontWeight: "600" },
+  optionWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  option: {
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.14)",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  optionSelected: { borderColor: "#10b981", backgroundColor: "rgba(16,185,129,0.12)" },
+  optionText: { color: "#94a3b8", fontSize: 12, textTransform: "capitalize" },
+  optionTextSelected: { color: "#6ee7b7" },
   errorText: {
     color: "#FCA5A5",
     fontSize: 12,

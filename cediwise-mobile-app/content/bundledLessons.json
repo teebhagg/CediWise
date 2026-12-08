@@ -572,10 +572,10 @@
       {
         "type": "glossary_term",
         "term": "Ghana Deposit Protection Corporation (GDPC)",
-        "definition": "A government body that insures deposits held at licensed banks in Ghana. If a bank fails, GDPC protects each depositor's balance up to GHS 20,000. Established under the Ghana Deposit Protection Act, 2016 (Act 931).",
+        "definition": "As of November 28, 2026, GDPC compensation is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI). Under the 2026 amendment, GDPC announced new limits effective January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money. Limits apply to eligible deposits and are subject to exclusions.",
         "source": {
-          "label": "Ghana Deposit Protection Corporation",
-          "url": "https://gdpc.gov.gh"
+          "label": "GDPC — Deposit coverage",
+          "url": "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage"
         }
       }
     ]
@@ -623,7 +623,7 @@
             "Self-discipline",
             "Access anytime",
             "Earns interest",
-            "GDPC protected up to GHS 20,000"
+            "GDPC coverage subject to institution and per-depositor limits"
           ]
         }
       },
@@ -643,7 +643,7 @@
       },
       {
         "type": "table",
-        "caption": "Savings Methods Compared",
+        "caption": "Savings Methods Compared (rates and insurance limits vary; see current provider and GDPC terms)",
         "headers": [
           "Method",
           "Minimum",
@@ -670,8 +670,8 @@
             "Bank savings",
             "GHS 10-50",
             "3-10%",
-            "GDPC insured",
-            "Emergency fund"
+            "GDPC insured up to applicable bank limit",
+            "Emergency fund (subject to GDPC eligibility and coverage limits)"
           ],
           [
             "T-Bill",
@@ -850,7 +850,7 @@
       },
       {
         "type": "text",
-        "content": "The Ghana Revenue Authority (GRA) is the national tax collector. Every individual and business in Ghana must register and obtain a Tax Identification Number (TIN). Your TIN is your financial identity — you need it to open a bank account, register a business, apply for a passport, or clear goods at customs."
+        "content": "The Ghana Revenue Authority (GRA) administers national taxes. For individuals, the Ghana Card PIN is used as the TIN; companies and organizations use GRA-issued TINs. Register for the tax types that apply to your activities and check GRA's current guidance for your filing obligations."
       },
       {
         "type": "heading",
@@ -864,11 +864,11 @@
       {
         "type": "heading",
         "level": 2,
-        "content": "Getting Your TIN"
+        "content": "Using Your Taxpayer ID"
       },
       {
         "type": "text",
-        "content": "Your TIN is a unique 13-digit number. Apply online at gra.gov.gh or visit any GRA office. You will need a valid ID (passport, Ghana Card, or driver's licence). The process is free and typically takes 1–3 business days."
+        "content": "If you are an individual, use your Ghana Card PIN as your TIN for GRA tax transactions. Companies and organizations continue to use GRA-issued TINs. If you held an older individual TIN, follow GRA's instructions to link it to your Ghana Card PIN."
       },
       {
         "type": "table",
@@ -879,22 +879,22 @@
         ],
         "rows": [
           [
-            "Ghana Card",
-            "National ID — primary TIN application document",
-            "NIA offices nationwide"
+            "Ghana Card PIN",
+            "Taxpayer ID used by individuals",
+            "National Identification Authority / GRA portal"
           ],
           [
-            "Passport",
-            "Alternative ID for non-citizens",
-            "Passport Office"
+            "GRA-issued TIN",
+            "Taxpayer ID for companies and organizations",
+            "GRA taxpayer portal or GRA office"
           ],
           [
-            "Birth Certificate",
-            "For minors or dependents",
-            "Births and Deaths Registry"
+            "Existing individual TIN",
+            "Link the record to the Ghana Card PIN if applicable",
+            "GRA taxpayer portal or GRA office"
           ]
         ],
-        "caption": "Documents Accepted for TIN Registration"
+        "caption": "Taxpayer identification in Ghana"
       },
       {
         "type": "heading",
@@ -903,11 +903,11 @@
       },
       {
         "type": "text",
-        "content": "Once you have a TIN, you must file annual tax returns, even if your income is below the threshold. Employees have tax deducted at source (PAYE). Self-employed individuals must file and pay quarterly instalments."
+        "content": "Your filing and payment duties depend on your income sources and tax registrations. PAYE may be withheld from employment income; people with business or investment income may also need to pay quarterly instalments. GRA says a person with no tax payable may be exempt from an income return unless the Commissioner-General requires one. Check current GRA guidance for the rules that apply to you."
       },
       {
         "type": "callout_tip",
-        "content": "Keep your TIN handy. You will need it for almost every financial transaction — bank accounts, property purchases, investment accounts, and business registration."
+        "content": "Keep your taxpayer ID available for tax transactions. Individuals use their Ghana Card PIN as their TIN; companies and organizations use GRA-issued TINs."
       },
       {
         "type": "heading",
@@ -924,8 +924,8 @@
       },
       {
         "type": "example",
-        "title": "Ama's TIN Journey",
-        "content": "Ama runs a small catering business from home. When she tried to open a business bank account, the bank asked for her TIN. She applied at the GRA office in Accra with her Ghana Card and received her TIN in 2 days. She now files annual returns and can access business loans."
+        "title": "Ama's Taxpayer ID",
+        "content": "Ama runs a small catering business from home. She uses her Ghana Card PIN as her individual TIN for GRA tax transactions and checks which tax types and returns apply to her business."
       },
       {
         "type": "heading",
@@ -934,12 +934,12 @@
       },
       {
         "type": "text",
-        "content": "Your TIN is essential for financial participation in Ghana. Register early, keep your records up to date, and file returns on time."
+        "content": "Use the correct taxpayer ID, keep your records up to date, and meet the filing and payment duties that apply to your income and business activities."
       },
       {
         "type": "glossary_term",
         "term": "Tax Identification Number (TIN)",
-        "definition": "A unique 13-digit number issued by the GRA that identifies every taxpayer in Ghana.",
+        "definition": "A taxpayer identification number. Individuals use their Ghana Card PIN as their TIN; companies and organizations use GRA-issued TINs.",
         "source": {
           "label": "GRA Ghana",
           "url": "https://www.gra.gov.gh"
@@ -977,7 +977,7 @@
       },
       {
         "type": "text",
-        "content": "Your employer calculates your tax each month based on your gross salary, applies the relevant tax bands, deducts SSNIT contributions, and remits everything to GRA. You receive your net pay."
+        "content": "Your employer calculates monthly PAYE on your chargeable employment income after allowable deductions, including the worker’s SSNIT contribution. The employer deducts the PAYE and SSNIT amounts shown on your payslip and remits them to the relevant authorities."
       },
       {
         "type": "heading",
@@ -996,35 +996,35 @@
         ],
         "rows": [
           [
-            "First 5,880",
+            "First 7,056",
             "0% (tax-free)"
           ],
           [
-            "5,881 – 7,200",
+            "7,057 – 8,016",
             "5%"
           ],
           [
-            "7,201 – 8,760",
+            "8,017 – 9,216",
             "10%"
           ],
           [
-            "8,761 – 46,760",
+            "9,217 – 44,016",
             "17.5%"
           ],
           [
-            "46,761 – 238,760",
+            "44,017 – 236,016",
             "25%"
           ],
           [
-            "238,761 – 605,000",
+            "236,017 – 600,000",
             "30%"
           ],
           [
-            "605,001 and above",
+            "600,001 and above",
             "35%"
           ]
         ],
-        "caption": "2026 Ghana PAYE Tax Bands (per GRA)"
+        "caption": "Resident individual annual PAYE bands for 2026 (GRA rates effective September 1, 2026)"
       },
       {
         "type": "heading",
@@ -1033,12 +1033,12 @@
       },
       {
         "type": "text",
-        "content": "If your annual taxable income is GHS 50,000, you do NOT pay 25% on the entire amount. The first GHS 5,880 is tax-free, the next GHS 1,320 is taxed at 5%, and so on through each bracket up to 35% for income above GHS 605,000. This is marginal taxation."
+        "content": "PAYE is progressive: each part of your income is taxed at its band's rate. For GHS 50,000 of annual chargeable income, the 2026 resident schedule gives GHS 7,754 annual tax (about 15.5% effective); the marginal rate on the last cedi is 25%. The 35% band starts above GHS 600,000. GRA says these rates took effect September 1, 2026."
       },
       {
         "type": "example",
         "title": "Kofi's PAYE Calculation",
-        "content": "Kofi earns GHS 4,000/month (GHS 48,000/year). His tax: First GHS 5,880 × 0% = GHS 0; Next GHS 1,320 × 5% = GHS 66; Next GHS 1,560 × 10% = GHS 156; Next GHS 38,000 × 17.5% = GHS 6,650; Remaining GHS 1,240 × 25% = GHS 310. Total annual tax: GHS 7,182. Monthly PAYE: approximately GHS 599."
+        "content": "Assuming GHS 4,000/month is resident annual chargeable income of GHS 48,000 before tax and no other reliefs: first GHS 7,056 × 0% = GHS 0; next GHS 960 × 5% = GHS 48; next GHS 1,200 × 10% = GHS 120; next GHS 34,800 × 17.5% = GHS 6,090; remaining GHS 3,984 × 25% = GHS 996. Total annual PAYE is GHS 7,254, or GHS 604.50/month when annualized evenly. Actual payroll can differ with SSNIT deductions, reliefs, allowances, and other income."
       },
       {
         "type": "heading",
@@ -1047,7 +1047,7 @@
       },
       {
         "type": "text",
-        "content": "Your employer deducts 5.5% from your salary for SSNIT. This comes out of your gross pay before PAYE is calculated, reducing your taxable income."
+        "content": "The worker’s 5.5% SSNIT contribution is calculated on basic salary and is an allowable deduction when determining chargeable income for PAYE. The employer’s contribution is not deducted from your pay."
       },
       {
         "type": "callout_tip",
@@ -1060,7 +1060,7 @@
       },
       {
         "type": "text",
-        "content": "Your payslip should show: gross salary, SSNIT deduction (5.5%), taxable income after SSNIT, PAYE calculated, and net pay. Cross-check every month."
+        "content": "Your payslip should show gross pay, the worker’s SSNIT deduction (5.5% of basic salary), chargeable income, PAYE, and net pay. Check that the SSNIT deduction uses basic salary and review each month."
       },
       {
         "type": "callout_warning",
@@ -1071,17 +1071,17 @@
         "left": {
           "label": "Formal Employment",
           "points": [
-            "PAYE deducted at source",
-            "Employer files returns for you",
-            "No additional filing needed"
+            "Employer withholds PAYE from employment income",
+            "Other income or a GRA request may still require an income return",
+            "Review your filing duties for your circumstances"
           ]
         },
         "right": {
-          "label": "Self-Employed",
+          "label": "Self-Employment",
           "points": [
-            "Must file own quarterly returns",
-            "Pay estimated tax instalments",
-            "Keep records of all income"
+            "Register for the tax types that apply",
+            "File income returns as required",
+            "Pay quarterly estimated tax instalments when applicable"
           ]
         }
       },
@@ -1110,7 +1110,7 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "SSNIT covers approximately 2.1 million active contributors, yet only 8% of Ghana's workforce contributes.",
+        "content": "SSNIT old-age pension rights depend on qualifying contribution months, pensionable salary and age at retirement. Check your contribution record and SSNIT's current benefit guidance before estimating a pension.",
         "source": {
           "label": "SSNIT Annual Report 2025",
           "url": "https://www.ssnit.org.gh"
@@ -1141,7 +1141,7 @@
           [
             "Tier 1",
             "Basic National Social Security",
-            "13.5% of salary (employer)",
+            "13.5% of total contribution routed to SSNIT; funded by employee and employer shares",
             "SSNIT"
           ],
           [
@@ -1166,7 +1166,7 @@
       },
       {
         "type": "text",
-        "content": "You contribute 5.5% of gross salary to SSNIT (Tier 1). Your employer contributes 13.5%. Total: 19%."
+        "content": "The worker contributes 5.5% of basic salary and the employer contributes 13%, for a total pension contribution of 18.5%. Of that total, 13.5% is remitted to SSNIT for Tier 1 and 5% goes to the mandatory Tier 2 scheme."
       },
       {
         "type": "heading",
@@ -1175,7 +1175,7 @@
       },
       {
         "type": "text",
-        "content": "Access at age 60. Early withdrawal only for permanent emigration, total disability, or terminal illness. You cannot borrow against SSNIT."
+        "content": "Full old-age pension is generally available from age 60 with the qualifying contribution history. A reduced pension may be available from age 55 to below 60 if contribution conditions are met. Members aged 55 or older who do not meet the pension contribution minimum may qualify for an old-age lump sum. Check SSNIT for your circumstances; this is not an early withdrawal facility."
       },
       {
         "type": "callout_tip",
@@ -1194,20 +1194,20 @@
         ],
         "rows": [
           [
-            "10 years",
-            "12.5%"
+            "15 years (180 months)",
+            "37.5% minimum pension right"
           ],
           [
-            "20 years",
-            "30%"
+            "Each additional year after 15",
+            "Adds 1.125 percentage points"
           ],
           [
-            "30 years",
-            "52.5%"
+            "35 years (420 months)",
+            "60% maximum pension right"
           ],
           [
-            "40 years",
-            "80% (maximum)"
+            "Below 15 years",
+            "May qualify for an old-age lump sum; check SSNIT rules"
           ]
         ],
         "caption": "SSNIT Pension Accrual Rates"
@@ -1260,14 +1260,14 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "Less than 30% of eligible Ghanaian taxpayers claim any tax relief — leaving millions in unclaimed deductions each year.",
+        "content": "A resident individual may apply for personal tax reliefs that fit their circumstances. Eligibility, supporting evidence and annual amounts depend on the relief type.",
         "source": {
           "label": "GRA Tax Relief Awareness Report 2024"
         }
       },
       {
         "type": "text",
-        "content": "Tax reliefs reduce your taxable income, which means you pay less PAYE. Many employees never claim reliefs simply because they don't know about them."
+        "content": "Tax reliefs may reduce the income subject to tax when the individual and claim qualify. The resulting tax reduction depends on the tax bands affected."
       },
       {
         "type": "heading",
@@ -1276,7 +1276,7 @@
       },
       {
         "type": "text",
-        "content": "Relief is deducted from gross income BEFORE tax. If you earn GHS 60,000 and claim GHS 5,000 in reliefs, you're taxed on GHS 55,000. At 25%, that saves GHS 1,250."
+        "content": "Reliefs generally reduce the income subject to tax, subject to the conditions for each relief. Your actual tax reduction depends on eligibility and the tax bands affected; it is not always the deduction multiplied by one flat rate."
       },
       {
         "type": "heading",
@@ -1303,8 +1303,8 @@
           ],
           [
             "Disability Relief",
-            "25% of assessable income",
-            "Registered disabled persons"
+            "25% of qualifying income",
+            "Disabled claimant with qualifying business or employment income"
           ],
           [
             "Aged Relief (60+)",
@@ -1314,12 +1314,12 @@
           [
             "Dependent Relative Relief",
             "1,000 per dependent (max 2)",
-            "Supporting elderly/disabled relatives"
+            "Supporting a relative aged 60 or older; maximum two relatives"
           ],
           [
-            "Old Age Savings Relief",
-            "15% - 16.5% of contribution",
-            "Tier 3 pension contributors"
+            "Educational Relief",
+            "2,000 per year",
+            "Qualifying professional, technical or vocational training"
           ]
         ],
         "caption": "Main Tax Reliefs in Ghana (per GRA)"
@@ -1331,11 +1331,11 @@
       },
       {
         "type": "text",
-        "content": "Some reliefs are automatic. Others require application through your employer or GRA with supporting documents."
+        "content": "Personal reliefs require an application to GRA with supporting information. Check the current GRA process and eligibility before claiming."
       },
       {
         "type": "callout_tip",
-        "content": "Submit relief applications at the start of the tax year. Once approved, your employer adjusts your PAYE deductions."
+        "content": "Keep the GRA approval and supporting records. Ask GRA or your employer how an approved relief should be reflected in your tax return or PAYE."
       },
       {
         "type": "heading",
@@ -1344,12 +1344,12 @@
       },
       {
         "type": "text",
-        "content": "You can claim up to 16.5% of assessable income as relief for contributions to an NPRA-licensed pension fund — on top of other reliefs."
+        "content": "Qualifying contributions to an approved pension scheme may receive tax treatment under pension and tax rules. The amount depends on the scheme, contribution and applicable limits; confirm eligibility with GRA or a qualified adviser before claiming."
       },
       {
         "type": "example",
         "title": "Kwame's Relief Savings",
-        "content": "Kwame earns GHS 84,000/year. Claims: marriage (500), child education × 2 (1,200), Tier 3 pension (10,000). Total relief: 11,700. Tax saved: 11,700 × 25% = GHS 2,925/year."
+        "content": "Illustration only: if Kwame qualifies for marriage/responsibility relief (GHS 1,200), child education relief for two eligible children (GHS 1,200 total), and GHS 10,000 of qualifying pension contributions, the deductions total GHS 12,400. If the entire deduction reduces income taxed at a 25% marginal rate, the estimated tax reduction is GHS 3,100. Actual relief and tax savings depend on eligibility and the tax bands crossed."
       },
       {
         "type": "callout_warning",
@@ -1362,7 +1362,7 @@
       },
       {
         "type": "text",
-        "content": "Tax reliefs are free money. Learn which apply, submit paperwork, and reduce your tax bill."
+        "content": "Check which reliefs you qualify for, keep supporting records and confirm the amount and claim process with GRA."
       },
       {
         "type": "glossary_term",
@@ -1389,14 +1389,15 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "Ghana's VAT rate is 15%. Over 60% of registered businesses fail to file VAT returns on time.",
+        "content": "The standard VAT rate is 15%; NHIL (2.5%) and GETFund levy (2.5%) are charged on the same taxable value, for a combined 20%. The COVID-19 Health Recovery Levy was abolished under Act 1151, effective January 1, 2026.",
         "source": {
-          "label": "GRA Compliance Report 2024"
+          "label": "GRA — VAT Act 1151 reforms",
+          "url": "https://gra.gov.gh/news/portfolio/notice-to-all-vat-registered-taxpayers/"
         }
       },
       {
         "type": "text",
-        "content": "Value Added Tax (VAT) is a consumption tax. If your business turnover exceeds GHS 750,000/year, you must register for VAT (effective January 2026)."
+        "content": "Value Added Tax (VAT) is a consumption tax under the Value Added Tax Act, 2025 (Act 1151), effective January 1, 2026. The GHS 750,000 annual threshold applies to businesses supplying goods. Taxable service providers generally have no registration threshold and must register within 30 days of starting the activity, unless the Commissioner-General directs otherwise."
       },
       {
         "type": "heading",
@@ -1405,7 +1406,7 @@
       },
       {
         "type": "text",
-        "content": "You collect VAT from customers (output VAT) and reclaim VAT on purchases (input VAT). The difference is remitted to GRA."
+        "content": "A registered business accounts for output tax on taxable sales and may claim eligible input tax on business purchases. Under Act 1151, the NHIL and GETFund levies are recoupled and can be claimed as input tax where the rules allow. The net amount is reported and paid to GRA."
       },
       {
         "type": "heading",
@@ -1421,9 +1422,9 @@
         ],
         "rows": [
           [
-            "15%",
-            "Standard VAT",
-            "Most goods and services"
+            "15% VAT + 2.5% NHIL + 2.5% GETFund (20% combined)",
+            "Standard combined charge",
+            "Most taxable goods and services; exemptions and zero-rating apply"
           ],
           [
             "0%",
@@ -1436,7 +1437,7 @@
             "Financial services, education, health"
           ]
         ],
-        "caption": "VAT Rates in Ghana"
+        "caption": "Standard VAT and levies under Act 1151 (effective January 1, 2026)"
       },
       {
         "type": "heading",
@@ -1445,7 +1446,7 @@
       },
       {
         "type": "text",
-        "content": "Annual turnover exceeding GHS 750,000 requires mandatory VAT registration (effective January 2026). Below this, you may register voluntarily."
+        "content": "For taxable supplies of goods, registration is generally required when taxable turnover exceeds GHS 750,000 in a 12-month period. Taxable service providers generally register within 30 days of starting activity, unless directed otherwise by the Commissioner-General. Check GRA guidance for exemptions and special cases."
       },
       {
         "type": "callout_tip",
@@ -1458,12 +1459,12 @@
       },
       {
         "type": "text",
-        "content": "File monthly or quarterly returns showing output VAT, input VAT, and net payable."
+        "content": "VAT-registered businesses generally file monthly VAT and levies returns, reporting output tax, eligible input tax, and the net amount payable. Check GRA guidance for your filing dates and any special rules."
       },
       {
         "type": "example",
         "title": "Nana's VAT",
-        "content": "Monthly sales: GHS 50,000. Output VAT: 7,500. Purchases: GHS 30,000. Input VAT: 4,500. Net payable: GHS 3,000."
+        "content": "Assuming all sales and purchases are standard-rated and purchases qualify for input tax credit: sales of GHS 50,000 produce GHS 10,000 combined output tax (20%); eligible purchases of GHS 30,000 produce GHS 6,000 input tax. Estimated net tax payable: GHS 4,000."
       },
       {
         "type": "callout_warning",
@@ -1502,10 +1503,10 @@
       {
         "type": "glossary_term",
         "term": "VAT",
-        "definition": "A consumption tax on goods and services. The final consumer bears the cost.",
+        "definition": "Ghana's consumption tax under the Value Added Tax Act, 2025 (Act 1151). The standard VAT rate is 15%; NHIL (2.5%) and GETFund levy (2.5%) are charged on the same taxable value, for a 20% combined charge. The COVID-19 Health Recovery Levy was abolished. Registration thresholds differ for goods and services.",
         "source": {
-          "label": "GRA Ghana",
-          "url": "https://www.gra.gov.gh"
+          "label": "GRA — VAT Act 1151 guidance",
+          "url": "https://gra.gov.gh/domestic-tax/tax-types/vat-/"
         }
       },
       {
@@ -1513,8 +1514,8 @@
         "term": "Input VAT",
         "definition": "VAT paid on business purchases, deductible from output VAT.",
         "source": {
-          "label": "GRA Ghana",
-          "url": "https://www.gra.gov.gh"
+          "label": "GRA — VAT Act 1151 guidance",
+          "url": "https://gra.gov.gh/domestic-tax/tax-types/vat-/"
         }
       },
       {
@@ -2059,7 +2060,7 @@
       },
       {
         "type": "text",
-        "content": "You need a licensed stockbroker to buy and sell shares. Open a CDS (Central Securities Depository) account through your broker. You will need your Ghana Card or passport, TIN, and proof of address."
+        "content": "You need a licensed stockbroker to buy and sell shares. Open a CDS (Central Securities Depository) account through your broker. You will need valid identification, proof of address and the taxpayer ID required by the broker; individuals use their Ghana Card PIN as their TIN."
       },
       {
         "type": "table",
@@ -2353,7 +2354,7 @@
       {
         "type": "example",
         "title": "Registering for MoMo",
-        "content": "1. Visit any MTN MoMo agent with your Ghana Card (or Voter ID).\n2. The agent registers your number and creates your wallet.\n3. Set your personal PIN — do not share it with anyone, including the agent.\n4. Cash in by handing cash to the agent or transferring from your bank app.\n5. You are ready to send, pay, and save."
+        "content": "1. Check your provider's current onboarding instructions and account requirements.\n2. Complete identity checks using the Ghana Card as required for regulated financial transactions.\n3. Set your personal PIN — do not share it with anyone, including the agent.\n4. Cash in using a provider-supported method.\n5. Check the provider's current fees, transaction limits and terms before using the wallet."
       },
       {
         "type": "heading",
@@ -2565,21 +2566,21 @@
           ],
           [
             "Deposit Protection",
-            "Not covered by GDPC",
-            "GDPC up to GHS 20,000"
+            "Eligible e-money coverage up to GH¢2,000 from January 1, 2027",
+            "Currently GH¢6,250 per depositor per bank; new cap GH¢12,500 from January 1, 2027"
           ],
           [
             "Transaction Limit",
-            "GHS 5,000–50,000/day",
-            "Higher limits possible"
+            "Minimum: GH¢5,000 balance, GH¢3,000/day, GH¢10,000/month; Medium: GH¢40,000, GH¢15,000/day, GH¢150,000/month; Enhanced: GH¢75,000, GH¢25,000/day, GH¢300,000/month (monthly caps effective Nov 24, 2026)",
+            "Limits and terms set by the bank and account type"
           ],
           [
             "Opening",
             "Instant (any phone)",
-            "Requires ID, proof of address, TIN"
+            "Requires ID, proof of address and the provider-required taxpayer details"
           ]
         ],
-        "caption": "MoMo Wallet vs Bank Savings Account"
+        "caption": "Mobile Money and Bank Savings: Ghana limits in force November 28, 2026; GDPC increases effective January 1, 2027"
       },
       {
         "type": "heading",
@@ -2597,7 +2598,7 @@
       },
       {
         "type": "text",
-        "content": "Use bank savings for: your emergency fund (better interest + GDPC protection), larger amounts above your daily spending needs, money you don't need immediate access to, and building a banking relationship for future loans."
+        "content": "Use bank savings for your emergency fund, larger balances and money you do not need for immediate access. As of November 28, 2026, GDPC coverage is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per SDI, subject to eligibility and exclusions. New GDPC limits take effect January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money."
       },
       {
         "type": "callout_tip",
@@ -2610,19 +2611,19 @@
       },
       {
         "type": "callout_law",
-        "content": "Bank deposits are protected by the Ghana Deposit Protection Corporation (GDPC) up to GHS 20,000 per depositor per bank. MoMo savings are not covered by GDPC, though the Bank of Ghana regulates mobile money operators.",
+        "content": "As of November 28, 2026, eligible deposits are covered by GDPC up to GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI), subject to exclusions. Effective January 1, 2027, GDPC announced new limits of GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money.",
         "source": {
-          "label": "Bank of Ghana",
-          "url": "https://www.bog.gov.gh"
+          "label": "Ghana Deposit Protection Corporation — coverage limits",
+          "url": "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage"
         }
       },
       {
         "type": "glossary_term",
         "term": "GDPC (Ghana Deposit Protection Corporation)",
-        "definition": "A government body that insures deposits at licensed banks up to GHS 20,000 per depositor.",
+        "definition": "As of November 28, 2026, GDPC compensation is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI). Under the 2026 amendment, GDPC announced new limits effective January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money. The scheme is established under the Ghana Deposit Protection Act, 2016 (Act 931), as amended.",
         "source": {
-          "label": "GDPC Ghana",
-          "url": "https://gdpc.gov.gh"
+          "label": "Ghana Deposit Protection Corporation — coverage limits",
+          "url": "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage"
         }
       },
       {
@@ -2915,7 +2916,7 @@
       {
         "type": "cta_link",
         "label": "Try the Cash Flow Tool",
-        "destination": "/literacy/calculator/cash-flow-tool-v1",
+        "destination": "/literacy/calculator/cash-flow-v1",
         "description": "Project your weekly cash position."
       },
       {
@@ -3007,7 +3008,7 @@
         "type": "cta_link",
         "label": "Register your business with GRA",
         "destination": "https://gra.gov.gh/registration",
-        "description": "Use the GRA registration portal to get your Tax Identification Number (TIN) online."
+        "description": "Use GRA registration guidance; individuals use their Ghana Card PIN as their TIN, while companies and organizations use GRA-issued TINs."
       },
       {
         "type": "divider"
@@ -3130,7 +3131,7 @@
       },
       {
         "type": "text",
-        "content": "Tax compliance is not optional. Every business must register with GRA, obtain a TIN, and file returns. Compliance builds credibility with banks, partners, and customers."
+        "content": "Tax compliance is not optional. Businesses should register with GRA for the tax types that apply, use the appropriate taxpayer ID, keep records, and file and pay as required. Compliance helps maintain accurate accounts and meet legal duties."
       },
       {
         "type": "heading",
@@ -3146,14 +3147,14 @@
         ],
         "rows": [
           [
-            "TIN Registration",
-            "Once",
-            "Required before starting operations"
+            "Taxpayer ID / registration",
+            "As required",
+            "Individuals use Ghana Card PIN as TIN; entities use GRA-issued TINs. Check GRA guidance for tax registrations."
           ],
           [
             "Income Tax Filing",
             "Annual",
-            "File return by April 15 each year"
+            "Generally within 4 months after the year ends; follow current GRA deadline notices"
           ],
           [
             "Quarterly Instalments",
@@ -3161,8 +3162,8 @@
             "Pay estimated tax in March, June, Sept, Dec"
           ],
           [
-            "VAT (if turnover > GHS 200K)",
-            "Monthly/Quarterly",
+            "VAT registration under Act 1151 (goods threshold GHS 750,000; taxable services generally register within 30 days)",
+            "Monthly",
             "File and remit VAT collected"
           ],
           [
@@ -3188,7 +3189,7 @@
       },
       {
         "type": "callout_warning",
-        "content": "GRA penalties for non-compliance: late filing GHS 300/month, late payment 3% interest/month. Persistent non-compliance can lead to asset seizure, bank account freezing, or prosecution."
+        "content": "Late filing and payment can attract penalties and interest that depend on the tax type and current rules. Check GRA guidance or consult a tax professional before estimating an amount. Persistent non-compliance can lead to legal enforcement."
       },
       {
         "type": "example",
@@ -3419,7 +3420,7 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "SSNIT Tier 1 and Tier 2 combined replace approximately 30–50% of your final salary — enough for basics but not your full lifestyle.",
+        "content": "Your Tier 1 and Tier 2 benefits depend on your contribution and salary history, the Tier 2 scheme and investment outcomes. Do not assume a fixed replacement percentage without an individual benefit estimate.",
         "source": {
           "label": "NPRA Pension Statistics 2024"
         }
@@ -3435,7 +3436,7 @@
       },
       {
         "type": "text",
-        "content": "Both you (5.5%) and your employer (13.5%) contribute to Tier 1. Your pension is calculated based on your best 3 years' average salary in the last 5 years, multiplied by an accrual rate based on contribution years."
+        "content": "The worker contributes 5.5% of basic salary and the employer contributes 13%, for a total contribution of 18.5%. The combined remittance is split: 13.5% goes to SSNIT for Tier 1 and 5% to the mandatory Tier 2 scheme. SSNIT calculates Tier 1 pension using the average of the three best years' salaries, contribution history and applicable age rules. At age 60, 35 qualifying years give a 60% pension right; on an average of GHS 80,000, that is GHS 48,000 per year (GHS 4,000 per month), before any applicable adjustments."
       },
       {
         "type": "heading",
@@ -3457,7 +3458,7 @@
       {
         "type": "example",
         "title": "Esi's Maximised Pension",
-        "content": "Esi contributes to SSNIT for 35 years. Her best 3-year average salary is GHS 80,000. SSNIT pension = 35 years × ~1.5% per year = 52.5% × GHS 80,000 = GHS 42,000/year (GHS 3,500/month). Her employer's Tier 2 fund earns 12% annually, projected to give her a lump sum of ~GHS 150,000 at retirement."
+        "content": "At age 60, Esi has 35 qualifying years and a best-three-years average salary of GHS 80,000. SSNIT's 60% pension right gives an illustrative Tier 1 pension of GHS 48,000 per year (GHS 4,000 per month), before applicable adjustments. Her Tier 2 benefit cannot be estimated from salary and years alone; it depends on contributions, investment returns, fees and scheme rules."
       },
       {
         "type": "glossary_term",
@@ -4316,7 +4317,7 @@
       },
       {
         "type": "text",
-        "content": "Lenders typically require: deposit of 20–30% of property value (GHS 60,000–90,000 on a GHS 300,000 home), proof of stable income (3–6 months of payslips), TIN and tax returns, good credit history, and valuation of the property by a licensed valuer."
+        "content": "Lenders typically require: deposit of 20–30% of property value (GHS 60,000–90,000 on a GHS 300,000 home), proof of stable income (3–6 months of payslips), taxpayer ID and tax records, good credit history, and valuation of the property by a licensed valuer."
       },
       {
         "type": "callout_tip",
@@ -4658,7 +4659,7 @@
       },
       {
         "type": "text",
-        "content": "To invest from abroad: open a non-resident Ghana cedi account (Nostro account) through a Ghanaian bank, get a TIN if you don't have one, open a CDS account for stocks and bonds, and choose a licensed broker or fund manager."
+        "content": "To invest from abroad: open a non-resident Ghana cedi account (Nostro account) through a Ghanaian bank, use the correct taxpayer ID (Ghana Card PIN for individuals), open a CDS account for stocks and bonds, and choose a licensed broker or fund manager."
       },
       {
         "type": "callout_tip",

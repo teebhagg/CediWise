@@ -43,11 +43,9 @@ export default async function TaxConfigPage({
       </Card>
 
       <div className="p-4 border rounded-lg bg-amber-500/10 border-amber-500/20 text-balance">
-        <h3 className="text-sm font-semibold text-amber-600 mb-1">Architect's Warning</h3>
+        <h3 className="text-sm font-semibold text-amber-600 mb-1">Publishing tax rules</h3>
         <p className="text-xs text-amber-700 leading-relaxed">
-          The mobile app caches the <b>Active</b> config locally at startup. Changes made here will be visible to users 
-          the next time they restart the app or after their local cache expires. Ensure PAYE brackets (band widths) are ordered 
-          from lowest to highest threshold.
+          Activating a configuration publishes it to the mobile app. Only rules with a source, effective date, version, and validation timestamp no more than 30 days old can be used for current estimates. Offline estimates stop when that validation window expires. Verify each PAYE schedule against its official source before activation, and order bracket widths from lowest to highest.
         </p>
       </div>
     </div>

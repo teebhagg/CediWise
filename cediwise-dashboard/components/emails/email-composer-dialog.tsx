@@ -116,6 +116,7 @@ function dedupeRecipients(input: Array<EmailRecipientInput>) {
     if (!map.has(email)) {
       map.set(email, {
         userId: recipient.userId,
+        newsletterSubscriberId: recipient.newsletterSubscriberId,
         email,
         name: recipient.name?.trim() || undefined,
       });
@@ -181,7 +182,7 @@ export function EmailComposerDialog({
     setError(null);
     setSuccess(null);
 
-    if (combinedRecipients.length === 0) {
+    if (audienceType !== "newsletter" && combinedRecipients.length === 0) {
       setError("Add at least one valid recipient email.");
       return;
     }
@@ -353,7 +354,11 @@ export function EmailComposerDialog({
             </div>
 
             <Field>
-              <FieldLabel>Recipients ({combinedRecipients.length})</FieldLabel>
+              <FieldLabel>
+                {audienceType === "newsletter"
+                  ? "Recipients (active newsletter subscribers)"
+                  : `Recipients (${combinedRecipients.length})`}
+              </FieldLabel>
               {fixedRecipients.length > 0 ? (
                 <div className="flex flex-wrap gap-2 rounded-lg border bg-muted/20 p-2">
                   {fixedRecipients.map((recipient) => (
@@ -364,7 +369,7 @@ export function EmailComposerDialog({
                 </div>
               ) : null}
 
-              {!lockedRecipients ? (
+              {!lockedRecipients && audienceType !== "newsletter" ? (
                 <textarea
                   value={manualRecipients}
                   onChange={(event) => setManualRecipients(event.target.value)}

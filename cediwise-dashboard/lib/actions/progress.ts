@@ -1,6 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 
 export type ProgressRow = {
   id: string;
@@ -21,6 +22,7 @@ export async function listProgress(
   page = 1,
   perPage = 20
 ): Promise<ListProgressResult> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   let baseQuery = admin
     .from("user_lesson_progress")

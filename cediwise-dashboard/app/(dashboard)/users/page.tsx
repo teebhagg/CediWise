@@ -1,6 +1,8 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   listUsersWithProfiles,
+  type UsersListCursor,
+  type UsersListDirection,
   type UsersListFilters,
 } from "@/lib/actions/users";
 import { sanitizeInactiveDays } from "@/lib/utils/user-filters";
@@ -17,8 +19,11 @@ export default async function UsersPage({
 }) {
   const params = await searchParams;
   const { page: pageStr, perPage: perPageStr } = params;
-  const page = Math.max(1, parseInt(pageStr ?? "1", 10) || 1);
-  const perPage = Math.max(1, parseInt(perPageStr ?? "20", 10) || 20);
+  const cursor = parseCursor(params.cursorCreatedAt, params.cursorId);
+  const page = cursor ? Math.max(1, parseInt(pageStr ?? "2", 10) || 2) : 1;
+  const requestedPerPage = parseInt(perPageStr ?? "20", 10) || 20;
+  const perPage = [10, 20, 50, 100].includes(requestedPerPage) ? requestedPerPage : 20;
+  const direction: UsersListDirection = cursor && params.direction === "previous" ? "previous" : "next";
   const filters = parseUsersFilters(params);
 
   return (
@@ -40,7 +45,7 @@ export default async function UsersPage({
         </CardHeader>
         <CardContent>
           <Suspense fallback={<UsersTableSkeleton />}>
-            <UsersTableWrapper page={page} perPage={perPage} filters={filters} />
+            <UsersTableWrapper page={page} perPage={perPage} filters={filters} cursor={cursor} direction={direction} />
           </Suspense>
         </CardContent>
       </Card>
@@ -52,22 +57,39 @@ async function UsersTableWrapper({
   page,
   perPage,
   filters,
+  cursor,
+  direction,
 }: {
   page: number;
   perPage: number;
   filters: UsersListFilters;
+  cursor: UsersListCursor | null;
+  direction: UsersListDirection;
 }) {
-  const { users, total } = await listUsersWithProfiles(page, perPage, filters);
+  const result = await listUsersWithProfiles(perPage, filters, cursor, direction);
   return (
     <UsersTable
-      key={JSON.stringify({ page, perPage, ...filters })}
-      users={users}
-      total={total}
-      page={page}
+      key={JSON.stringify({ page, perPage, cursor, direction, ...filters })}
+      users={result.users}
+      total={result.total}
+      hasPrevious={result.hasPrevious}
+      hasNext={result.hasNext}
+      previousCursor={result.previousCursor}
+      nextCursor={result.nextCursor}
+      page={result.cursorRecovered ? 1 : page}
+      cursorRecovered={result.cursorRecovered ?? false}
       perPage={perPage}
       filters={filters}
     />
   );
+}
+
+function parseCursor(createdAt: string | undefined, id: string | undefined): UsersListCursor | null {
+  if (!createdAt || !id || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+    return null;
+  }
+  if (!Number.isFinite(Date.parse(createdAt))) return null;
+  return { createdAt, id };
 }
 
 function parseUsersFilters(

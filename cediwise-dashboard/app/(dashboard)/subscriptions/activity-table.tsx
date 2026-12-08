@@ -109,13 +109,14 @@ export function ActivityTable({
                 <th className="h-10 px-4 text-left font-medium">Event</th>
                 <th className="h-10 px-4 text-left font-medium">From</th>
                 <th className="h-10 px-4 text-left font-medium">To</th>
+                <th className="h-10 px-4 text-left font-medium">Reason</th>
               </tr>
             </thead>
             <tbody>
               {entries.length === 0 ? (
                 <tr>
                   <td
-                    colSpan={5}
+                    colSpan={6}
                     className="h-24 px-4 text-center text-muted-foreground"
                   >
                     No subscription activity found.
@@ -158,6 +159,11 @@ export function ActivityTable({
                     <td className="px-4 py-3">
                       {entry.toTier
                         ? `${entry.toTier} (${entry.toStatus ?? "—"})`
+                        : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-muted-foreground">
+                      {typeof entry.metadata?.reason === "string"
+                        ? entry.metadata.reason
                         : "—"}
                     </td>
                   </tr>

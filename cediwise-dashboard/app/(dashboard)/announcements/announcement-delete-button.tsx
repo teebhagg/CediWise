@@ -18,13 +18,28 @@ import { useState } from "react";
 type Props = {
   campaignId: string;
   title: string;
+  status: "draft" | "queued" | "sending" | "sent" | "partial" | "failed" | "unknown";
 };
 
-export function AnnouncementDeleteButton({ campaignId, title }: Props) {
+export function AnnouncementDeleteButton({ campaignId, title, status }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (status === "queued" || status === "sending") {
+    return (
+      <Button
+        variant="outline"
+        size="sm"
+        disabled
+        title="Campaigns cannot be deleted while queued or sending"
+        aria-label={`Delete unavailable while campaign is ${status}`}
+      >
+        Delete
+      </Button>
+    );
+  }
 
   async function handleDelete() {
     setLoading(true);

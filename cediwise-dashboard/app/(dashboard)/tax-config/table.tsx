@@ -14,8 +14,7 @@ import {
   CheckmarkCircle01Icon, 
   Delete02Icon, 
   ViewIcon, 
-  PencilEdit01Icon,
-  InformationCircleIcon 
+  PencilEdit01Icon
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 
@@ -38,17 +37,28 @@ export function TaxConfigsTable({ data, total }: { data: TaxConfigRow[]; total: 
   const [loading, setLoading] = useState<string | null>(null);
 
   async function handleActivate(id: string, country: string) {
+    const row = data.find((item) => item.id === id);
+    if (!row) return;
+    const bracketSummary = (Array.isArray(row.paye_brackets) ? row.paye_brackets : []).map((band, index) =>
+      band && typeof band === "object"
+        ? `Band ${index + 1}: ${band.band_width === null ? "remainder" : `${row.currency} ${band.band_width}`} at ${(band.rate * 100).toFixed(2)}%`
+        : `Band ${index + 1}: malformed value`
+    ).join("\n") || "No valid PAYE bands are recorded";
+    const approved = confirm(
+      `Publish ${row.rule_version ?? `the ${row.year} tax rule`} effective ${row.effective_from ?? "date not set"}?\n\nSource: ${row.source_url ?? "missing"}\nEmployee SSNIT: ${(row.employee_ssnit_rate * 100).toFixed(2)}%; NHIF transfer: ${((row.nhif_transfer_rate ?? 0) * 100).toFixed(2)}%; Employer SSNIT: ${(row.employer_ssnit_rate * 100).toFixed(2)}%; Tier 2 allocation (within total pension contribution): ${(row.employer_tier2_rate * 100).toFixed(2)}%; SSNIT cap: ${row.currency} ${row.ssnit_monthly_cap.toLocaleString()}\n\n${bracketSummary}\n\nConfirm that you checked this official source and verified the displayed values.`
+    );
+    if (!approved) return;
     setLoading(id);
-    const result = await activateTaxConfig(id, country);
+    const result = await activateTaxConfig(id, country, true, row.revision);
     setLoading(null);
     if (result.error) alert(result.error);
     else router.refresh();
   }
 
-  async function handleDelete(id: string) {
+  async function handleDelete(id: string, revision: number) {
     if (!confirm("Are you sure you want to delete this config?")) return;
     setLoading(id);
-    const result = await deleteTaxConfig(id);
+    const result = await deleteTaxConfig(id, revision);
     setLoading(null);
     if (result.error) alert(result.error);
     else router.refresh();
@@ -57,6 +67,7 @@ export function TaxConfigsTable({ data, total }: { data: TaxConfigRow[]; total: 
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
+        <caption className="sr-only">{total} tax configurations</caption>
         <thead className="border-b bg-muted/50">
           <tr>
             <th className="px-4 py-3 font-medium">Year</th>
@@ -87,7 +98,7 @@ export function TaxConfigsTable({ data, total }: { data: TaxConfigRow[]; total: 
                   </div>
                   <div className="flex flex-col">
                     <span className="text-muted-foreground">Tiers</span>
-                    <span className="font-semibold">{row.paye_brackets.length} bands</span>
+                    <span className="font-semibold">{Array.isArray(row.paye_brackets) ? row.paye_brackets.length : 0} bands</span>
                   </div>
                   <div className="flex flex-col">
                     <span className="text-muted-foreground">Max Cap</span>
@@ -116,7 +127,7 @@ export function TaxConfigsTable({ data, total }: { data: TaxConfigRow[]; total: 
                     Edit
                   </Button>
                   
-                  {row.status !== "active" && (
+                  {row.status === "draft" && (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -129,13 +140,13 @@ export function TaxConfigsTable({ data, total }: { data: TaxConfigRow[]; total: 
                     </Button>
                   )}
                   
-                  {row.status !== "active" && (
+                  {row.status === "draft" && (
                     <Button
                       variant="ghost"
                       size="icon"
                       disabled={!!loading}
                       className="h-8 w-8 text-destructive hover:bg-destructive/10"
-                      onClick={() => handleDelete(row.id)}
+                        onClick={() => handleDelete(row.id, row.revision)}
                     >
                       <HugeiconsIcon icon={Delete02Icon} className="size-4" />
                     </Button>

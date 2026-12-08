@@ -5,26 +5,33 @@ import Link from "next/link";
 export default async function LearningDataPage() {
   const admin = createAdminClient();
   let lessonsCount = 0,
+    quizCount = 0,
+    glossaryCount = 0,
     progressCount = 0,
     feedbackCount = 0,
     tbillCount = 0;
   try {
-    const [l, p, f, t] = await Promise.all([
+    const [l, p, f, t, q, g] = await Promise.all([
       admin.from("lessons").select("*", { count: "exact", head: true }),
       admin.from("user_lesson_progress").select("*", { count: "exact", head: true }),
       admin.from("lesson_feedback").select("*", { count: "exact", head: true }),
       admin.from("live_tbill_rates").select("*", { count: "exact", head: true }),
+      admin.from("literacy_quizzes").select("*", { count: "exact", head: true }).eq("is_published", true),
+      admin.from("literacy_glossary").select("*", { count: "exact", head: true }).eq("is_published", true),
     ]);
     lessonsCount = l.count ?? 0;
     progressCount = p.count ?? 0;
     feedbackCount = f.count ?? 0;
     tbillCount = t.count ?? 0;
+    quizCount = q.count ?? 0;
+    glossaryCount = g.count ?? 0;
   } catch {
     // Tables may not exist yet
   }
 
   const cards = [
     { href: "/learning-data/lessons", label: "Lessons", count: lessonsCount ?? 0, description: "Manage lesson catalog" },
+    { href: "/learning-data/literacy-content", label: "Quizzes & Glossary", count: quizCount + glossaryCount, description: `${quizCount} quiz sets · ${glossaryCount} terms` },
     { href: "/learning-data/progress", label: "Progress", count: progressCount ?? 0, description: "User lesson completion" },
     { href: "/learning-data/feedback", label: "Feedback", count: feedbackCount ?? 0, description: "User lesson feedback" },
     { href: "/learning-data/tbill-rates", label: "T-Bill Rates", count: tbillCount ?? 0, description: "Live T-Bill rates" },

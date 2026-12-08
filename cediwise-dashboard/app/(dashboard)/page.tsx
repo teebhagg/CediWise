@@ -396,13 +396,9 @@ async function SubscriptionKpisCards() {
         description="Trial users"
       />
       <StatCard
-        title="Early bird slots"
-        value={`${metrics.earlyBirdUsed} / ${metrics.earlyBirdTotal}`}
-        description={
-          metrics.earlyBirdUsed >= metrics.earlyBirdTotal
-            ? "All claimed"
-            : "Available"
-        }
+        title="Trials ending soon"
+        value={metrics.trialsExpiringSoonCount}
+        description="Next 5 days"
       />
     </div>
   );

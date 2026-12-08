@@ -1,6 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import { revalidatePath } from "next/cache";
 
 export type FeedbackRow = {
@@ -23,6 +24,7 @@ export async function listFeedback(
   page = 1,
   perPage = 20
 ): Promise<ListFeedbackResult> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   let baseQuery = admin.from("lesson_feedback").select("*", { count: "exact" });
   if (lessonId) baseQuery = baseQuery.eq("lesson_id", lessonId);
@@ -38,6 +40,7 @@ export async function listFeedback(
 }
 
 export async function resolveFeedback(id: string): Promise<{ error?: string }> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   const { error } = await admin
     .from("lesson_feedback")

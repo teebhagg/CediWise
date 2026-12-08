@@ -10,6 +10,12 @@ export default async function AnnouncementsPage({
   searchParams: Promise<{ page?: string; perPage?: string }>;
 }) {
   const enabled = process.env.ENABLE_ADMIN_ANNOUNCEMENTS !== "false";
+  const configuredMinimum = process.env.TARGETED_ADMIN_PUSH_MIN_APP_VERSION?.trim() ?? "";
+  const minimumAppVersion = /^\d+(?:\.\d+){1,3}$/.test(configuredMinimum)
+    ? configuredMinimum
+    : null;
+  const targetedAudienceEnabled =
+    process.env.ENABLE_TARGETED_ADMIN_PUSH === "true" && minimumAppVersion !== null;
 
   if (!enabled) {
     return (
@@ -32,18 +38,21 @@ export default async function AnnouncementsPage({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Announcements</h1>
-        <p className="text-muted-foreground">Send immediate push announcements to all active mobile devices.</p>
+        <p className="text-muted-foreground">Review the audience and message before queueing a push announcement. Provider acceptance is reported separately from device receipt.</p>
       </div>
 
       <Card>
         <CardHeader>
           <CardTitle>Send announcement</CardTitle>
           <CardDescription>
-            Title and body are required. Optional deep link must start with <code>/</code>.
+            Title and body are required. Optional deep link must be a local app path.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <AnnouncementComposer />
+          <AnnouncementComposer
+            targetedAudienceEnabled={targetedAudienceEnabled}
+            minimumAppVersion={targetedAudienceEnabled ? minimumAppVersion : null}
+          />
         </CardContent>
       </Card>
 

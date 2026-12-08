@@ -11,6 +11,8 @@ import {
   fetchSubscriptionMetrics,
   fetchSubscriptionActivityLog,
 } from "@/lib/actions/subscriptions";
+import { fetchSubscriptionJanitorStatus } from "@/lib/actions/subscription-janitor";
+import type { SubscriptionJanitorStatus } from "@/lib/subscription-janitor-status";
 import { ActivityTable } from "./activity-table";
 
 export default async function SubscriptionsPage({
@@ -43,6 +45,12 @@ export default async function SubscriptionsPage({
         </Suspense>
       </section>
 
+      <section>
+        <Suspense fallback={<JanitorStatusFallback />}>
+          <SubscriptionJanitorStatus />
+        </Suspense>
+      </section>
+
       {/* Activity Log */}
       <section>
         <Card className="overflow-hidden">
@@ -64,6 +72,95 @@ export default async function SubscriptionsPage({
         </Card>
       </section>
     </div>
+  );
+}
+
+async function SubscriptionJanitorStatus() {
+  const status = await fetchSubscriptionJanitorStatus();
+  const lastSuccessLabel = status.lastSuccessAt
+    ? new Date(status.lastSuccessAt).toLocaleString("en-GH", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Africa/Accra",
+      })
+    : "No successful runs recorded";
+
+  return (
+    <Card>
+      <CardHeader className="pb-2">
+        <CardTitle className="text-base">Janitor health</CardTitle>
+        <CardDescription>
+          Internal subscription maintenance run status.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {!status.available ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            Run monitoring is unavailable. Confirm the heartbeat migration and service-role access.
+          </p>
+        ) : (
+          <>
+            <p className="text-sm">
+              <span className="font-medium">Last successful run:</span> {lastSuccessLabel}
+            </p>
+            {status.latestRun ? (
+              <p className="text-sm text-muted-foreground">
+                Latest attempt: {status.latestRun.mode.replace("_", " ")} · {status.latestRun.status} ·{" "}
+                {new Date(status.latestRun.started_at).toLocaleString("en-GH", {
+                  dateStyle: "medium",
+                  timeStyle: "short",
+                  timeZone: "Africa/Accra",
+                })}
+              </p>
+            ) : null}
+            {status.stale ? (
+              <p
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                role="alert"
+              >
+                No successful janitor run has finished in the last 24 hours. Check the hosted schedule and function logs.
+              </p>
+            ) : null}
+            {status.latestRun && ["failed", "incomplete", "running"].includes(status.latestRun.status) ? (
+              <p
+                className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                role="alert"
+              >
+                The latest janitor attempt is {status.latestRun.status}. Failures: cadence {status.latestRun.cadence_failure_count}, cancellation {status.latestRun.cancellation_failure_count}, MoMo grace {status.latestRun.momo_grace_failure_count}, grace expiry {status.latestRun.grace_expiry_failure_count}, trial expiry {status.latestRun.trial_expiry_failure_count}. Trial payment reviews: {status.latestRun.trial_payment_review_count}. Review before enabling writes.
+              </p>
+            ) : null}
+            {status.trialPaymentReviews.length > 0 ? (
+              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-sm" role="alert">
+                <p className="font-medium">
+                  {status.trialPaymentReviews.length} trial payment{status.trialPaymentReviews.length === 1 ? "" : "s"} need reconciliation.
+                </p>
+                <ul className="mt-2 space-y-1">
+                  {status.trialPaymentReviews.map((review) => (
+                    <li key={review.user_id}>
+                      <a className="underline underline-offset-2" href={`/users/${encodeURIComponent(review.user_id)}`}>
+                        Review subscriber {review.user_id}
+                      </a>
+                      {" · "}{review.pending_tier.toUpperCase()} {review.billing_cycle ?? "cycle unknown"}
+                      {" · trial ended "}{new Date(review.trial_ends_at).toLocaleDateString("en-GH", { timeZone: "Africa/Accra" })}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : null}
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
+
+function JanitorStatusFallback() {
+  return (
+    <Card>
+      <CardContent className="py-6 text-sm text-muted-foreground">
+        Loading janitor health…
+      </CardContent>
+    </Card>
   );
 }
 
@@ -89,13 +186,9 @@ async function SubscriptionRevenueSummary() {
         description="Trial users"
       />
       <StatCard
-        title="Early bird"
-        value={`${metrics.earlyBirdUsed}/${metrics.earlyBirdTotal}`}
-        description={
-          metrics.earlyBirdUsed >= metrics.earlyBirdTotal
-            ? "All claimed"
-            : "Slots used"
-        }
+        title="Trials ending soon"
+        value={metrics.trialsExpiringSoonCount}
+        description="Next 5 days"
       />
     </div>
   );

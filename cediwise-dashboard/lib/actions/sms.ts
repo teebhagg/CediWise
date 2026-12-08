@@ -117,6 +117,7 @@ function validateInput(input: QueueSmsCampaignInput) {
 }
 
 export async function buildRecipientsFromUserIds(userIds: Array<string>) {
+  await requireAdminUser();
   const ids = Array.from(new Set(userIds.filter(Boolean)));
   if (ids.length === 0) {
     return {

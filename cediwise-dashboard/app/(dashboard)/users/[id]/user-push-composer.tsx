@@ -21,30 +21,82 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
 
+  async function requestFingerprint() {
+    const canonicalRequest = JSON.stringify([userId, title.trim(), body.trim(), deepLink.trim() || null]);
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(canonicalRequest));
+    return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+
+  function requestStorageKey(fingerprint: string) {
+    return `cediwise:admin-push:${userId}:${fingerprint}`;
+  }
+
+  async function getOrCreateIdempotencyKey(fingerprint: string) {
+    const storageKey = requestStorageKey(fingerprint);
+    const existingKey = window.sessionStorage.getItem(storageKey);
+    if (existingKey) return existingKey;
+    const idempotencyKey = crypto.randomUUID();
+    window.sessionStorage.setItem(storageKey, idempotencyKey);
+    return idempotencyKey;
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
     setSuccess(null);
     setLoading(true);
 
-    const result = await sendAnnouncementToUser({
-      targetUserId: userId,
-      title,
-      body,
-      deepLink: deepLink || null,
-    });
+    let fingerprint: string;
+    let idempotencyKey: string;
+    try {
+      fingerprint = await requestFingerprint();
+      idempotencyKey = await getOrCreateIdempotencyKey(fingerprint);
+    } catch {
+      setError("Could not prepare a retry-safe send. Allow browser session storage and try again.");
+      setLoading(false);
+      return;
+    }
+
+    let result;
+    try {
+      result = await sendAnnouncementToUser({
+        targetUserId: userId,
+        title,
+        body,
+        deepLink: deepLink || null,
+        idempotencyKey,
+      });
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The send outcome is unknown. Retry this same message.");
+      setLoading(false);
+      return;
+    }
 
     setLoading(false);
 
     if (result.error) {
-      setError(result.error);
+      if (result.error.includes("This campaign was deleted.")) {
+        try {
+          window.sessionStorage.removeItem(requestStorageKey(fingerprint));
+        } catch {
+          // The server tombstone still prevents replaying the deleted request key.
+        }
+        setError(`${result.error} Click Send push again to create a new campaign.`);
+      } else {
+        setError(result.error);
+      }
       return;
     }
 
-    setSuccess(`Push sent. Attempted ${result.queued} device(s).`);
+    setSuccess(`Campaign ${result.status}. Provider accepted ${result.accepted ?? 0} of ${result.queued} attempted device(s).`);
     setTitle("");
     setBody("");
     setDeepLink("");
+    try {
+      window.sessionStorage.removeItem(requestStorageKey(fingerprint));
+    } catch {
+      // A completed campaign remains safe to retry because the server key is durable.
+    }
     router.refresh();
   }
 

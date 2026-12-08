@@ -1,6 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 
 export type FeedbackCategory = "bug_report" | "feature_request" | "general_comment";
 
@@ -34,6 +35,7 @@ export async function listFeedback(
   page = 1,
   perPage = 20
 ): Promise<ListFeedbackResult> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
 
   let query = admin.from("feedback").select("*", { count: "exact" });

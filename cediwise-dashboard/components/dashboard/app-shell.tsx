@@ -40,6 +40,8 @@ import {
   Invoice01Icon,
   AlertCircleIcon,
   Flag01Icon,
+  Download01Icon,
+  ToggleOnIcon,
 } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
@@ -55,9 +57,12 @@ const navItems = [
   { href: "/learning-data", label: "Learning Data", icon: BookOpen01Icon },
   { href: "/feedback", label: "App Feedback", icon: MessageQuestionIcon },
   { href: "/reports", label: "Reports", icon: Flag01Icon },
+  { href: "/support-cases", label: "Support Cases", icon: MessageQuestionIcon },
   { href: "/emails", label: "Emails", icon: Mail01Icon },
   { href: "/notifications", label: "Notifications", icon: Notification01Icon },
   { href: "/tax-config", label: "Tax Configuration", icon: Invoice01Icon },
+  { href: "/app-updates", label: "App Updates", icon: Download01Icon },
+  { href: "/feature-flags", label: "Feature Flags", icon: ToggleOnIcon },
   { href: "/announcements", label: "Announcements", icon: Notification01Icon },
   { href: "/settings", label: "Settings", icon: Settings01Icon },
 ] as const;

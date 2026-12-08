@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { hasTrustedDispatchAuthorization } from "./dispatch-auth.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -21,6 +22,7 @@ type Campaign = {
 type Recipient = {
   id: string;
   user_id: string | null;
+  newsletter_subscriber_id: string | null;
   email: string;
   recipient_name: string | null;
 };
@@ -77,7 +79,30 @@ function getSenderConfig(): SenderConfig {
   };
 }
 
-function renderEmailTemplate(
+async function newsletterUnsubscribeUrl(subscriberId: string | null) {
+  if (!subscriberId) return null;
+  const secret = Deno.env.get("NEWSLETTER_UNSUBSCRIBE_SECRET");
+  if (!secret || secret.length < 32) {
+    throw new Error("NEWSLETTER_UNSUBSCRIBE_SECRET is not configured");
+  }
+  const baseUrl = (Deno.env.get("PUBLIC_SITE_URL") || "https://cediwise.app").replace(/\/$/, "");
+  const data = new TextEncoder().encode(`newsletter-unsubscribe:${subscriberId}`);
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signatureBytes = new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+  const signature = btoa(String.fromCharCode(...signatureBytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+  return `${baseUrl}/api/newsletter/unsubscribe?token=${encodeURIComponent(`${subscriberId}.${signature}`)}`;
+}
+
+async function renderEmailTemplate(
   campaign: Campaign,
   recipient: Recipient,
   sender: SenderConfig,
@@ -116,6 +141,7 @@ function renderEmailTemplate(
       .replace(/<blockquote>/g, '<blockquote style="margin:0 0 14px;padding-left:16px;border-left:2px solid #34D399;font-style:italic;color:#A1A1AA;">');
   }
 
+  const unsubscribeUrl = await newsletterUnsubscribeUrl(recipient.newsletter_subscriber_id);
   const rawBodyHtml = campaign.message_body_html?.trim() || paragraphize(campaign.message_body || "");
   const bodyHtml = inlineBodyStyles(rawBodyHtml);
   const bodyText = campaign.message_body_text?.trim() || campaign.message_body || "";
@@ -160,7 +186,7 @@ function renderEmailTemplate(
             <tr>
               <td style="padding:18px 24px 24px;border-top:1px solid #1F2937;">
                 <p style="margin:0;color:#A1A1AA;font-size:12px;line-height:1.7;">
-                  You are receiving this email because you interacted with CediWise.
+                  ${unsubscribeUrl ? `You are receiving the CediWise Money Brief because you subscribed. <a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe</a>.` : "You are receiving this email because you interacted with CediWise."}
                 </p>
                 <p style="margin:10px 0 0;color:#71717A;font-size:11px;line-height:1.7;">
                   Disclaimer: If this message is not intended for you, please ignore this email.
@@ -190,7 +216,7 @@ function renderEmailTemplate(
     `Best regards,`,
     sender.senderName,
     "",
-    "You are receiving this email because you interacted with CediWise.",
+    unsubscribeUrl ? `You are receiving the CediWise Money Brief because you subscribed. Unsubscribe: ${unsubscribeUrl}` : "You are receiving this email because you interacted with CediWise.",
     "Disclaimer: If this message is not intended for you, please ignore this email.",
   ]
     .filter(Boolean)
@@ -212,6 +238,14 @@ Deno.serve(async (req) => {
     return jsonResponse({ error: "Method not allowed" }, 405);
   }
 
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!serviceRoleKey) {
+    return jsonResponse({ error: "Server misconfigured" }, 503);
+  }
+  if (!hasTrustedDispatchAuthorization(req.headers.get("authorization"), serviceRoleKey)) {
+    return jsonResponse({ error: "Unauthorized" }, 401);
+  }
+
   try {
     const body = await req.json().catch(() => ({}));
     const campaignId = body?.campaign_id;
@@ -221,7 +255,6 @@ Deno.serve(async (req) => {
     }
 
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
-    const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     const emailFromAddress = Deno.env.get("EMAIL_FROM_ADDRESS");
     const emailReplyTo = Deno.env.get("EMAIL_REPLY_TO") || "joshua.ansah@cediwise.app";
@@ -262,7 +295,7 @@ Deno.serve(async (req) => {
 
     const { data: recipients, error: recipientsError } = await admin
       .from("email_recipients")
-      .select("id,user_id,email,recipient_name")
+      .select("id,user_id,newsletter_subscriber_id,email,recipient_name")
       .eq("campaign_id", campaignId)
       .eq("delivery_status", "queued");
 
@@ -279,11 +312,33 @@ Deno.serve(async (req) => {
     let attempted = 0;
     let success = 0;
     let failed = 0;
+    let suppressed = 0;
 
     for (let index = 0; index < rows.length; index++) {
       const recipient = rows[index];
+      if (recipient.newsletter_subscriber_id) {
+        const { data: activeSubscriber, error: subscriberError } = await admin
+          .from("newsletter_subscribers")
+          .select("id")
+          .eq("id", recipient.newsletter_subscriber_id)
+          .eq("status", "active")
+          .maybeSingle();
+        if (subscriberError) throw subscriberError;
+        if (!activeSubscriber) {
+          suppressed += 1;
+          await admin
+            .from("email_recipients")
+            .update({
+              delivery_status: "suppressed",
+              error_code: "newsletter_unsubscribed",
+              error_message: "Subscriber unsubscribed before delivery.",
+            })
+            .eq("id", recipient.id);
+          continue;
+        }
+      }
       attempted += 1;
-      const rendered = renderEmailTemplate(campaign, recipient, sender);
+      const rendered = await renderEmailTemplate(campaign, recipient, sender);
 
       const resendRes = await fetch("https://api.resend.com/emails", {
         method: "POST",
@@ -348,6 +403,7 @@ Deno.serve(async (req) => {
       attempted,
       success,
       failed,
+      suppressed,
       status,
     });
   } catch (error) {

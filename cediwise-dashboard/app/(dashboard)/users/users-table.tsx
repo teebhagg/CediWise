@@ -4,7 +4,6 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmailComposerDialog } from "@/components/emails/email-composer-dialog";
 import { Input } from "@/components/ui/input";
-import { Pagination } from "@/components/ui/pagination";
 import {
   Select,
   SelectContent,
@@ -13,10 +12,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { UserWithProfile, UsersListFilters } from "@/lib/actions/users";
+import type { UserWithProfile, UsersListCursor, UsersListFilters } from "@/lib/actions/users";
 import { getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
 import { SmsComposerDialog } from "@/components/sms/sms-composer-dialog";
-import { ArrowRight01Icon, UserSearch01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, UserSearch01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -25,7 +24,12 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 interface UsersTableProps {
   users: UserWithProfile[];
   total: number;
+  hasPrevious: boolean;
+  hasNext: boolean;
+  previousCursor: UsersListCursor | null;
+  nextCursor: UsersListCursor | null;
   page: number;
+  cursorRecovered?: boolean;
   perPage: number;
   filters: UsersListFilters;
 }
@@ -33,7 +37,12 @@ interface UsersTableProps {
 export function UsersTable({
   users,
   total,
+  hasPrevious,
+  hasNext,
+  previousCursor,
+  nextCursor,
   page,
+  cursorRecovered = false,
   perPage,
   filters,
 }: UsersTableProps) {
@@ -56,12 +65,29 @@ export function UsersTable({
     });
     if (options.resetPage ?? true) {
       params.set("page", "1");
+      params.delete("cursorCreatedAt");
+      params.delete("cursorId");
+      params.delete("direction");
     }
     router.push(`/users?${params.toString()}`);
   }, [router, searchParams]);
 
   function onPageChange(newPage: number) {
-    updateParams({ page: String(newPage) }, { resetPage: false });
+    if (newPage > page && hasNext && nextCursor) {
+      updateParams({
+        page: String(newPage),
+        cursorCreatedAt: nextCursor.createdAt,
+        cursorId: nextCursor.id,
+        direction: "next",
+      }, { resetPage: false });
+    } else if (newPage < page && hasPrevious && previousCursor) {
+      updateParams({
+        page: String(newPage),
+        cursorCreatedAt: previousCursor.createdAt,
+        cursorId: previousCursor.id,
+        direction: "previous",
+      }, { resetPage: false });
+    }
   }
 
   function onPerPageChange(newPerPage: number) {
@@ -163,6 +189,7 @@ export function UsersTable({
 
   return (
     <div className="space-y-4">
+      {cursorRecovered ? <p role="status" className="text-sm text-muted-foreground">The user list changed while you were paging. Showing the first page again.</p> : null}
       {selectedIds.length > 0 ? (
         <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 p-3">
           <p className="text-sm text-muted-foreground">
@@ -208,6 +235,7 @@ export function UsersTable({
           />
           <Input
             placeholder="Search by name, email, phone, or ID..."
+            maxLength={160}
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             onKeyDown={(e) => {
@@ -562,13 +590,33 @@ export function UsersTable({
             </tbody>
           </table>
         </div>
-        <Pagination
-          page={page}
-          perPage={perPage}
-          total={total}
-          onPageChange={onPageChange}
-          onPerPageChange={onPerPageChange}
-        />
+        <div className="flex items-center justify-between gap-4 border-t px-4 py-3">
+          <div className="flex items-center gap-4">
+            <p className="whitespace-nowrap text-sm text-muted-foreground">
+              Showing {total === 0 ? 0 : (page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total}
+            </p>
+            <div className="flex items-center gap-2">
+              <span className="whitespace-nowrap text-sm text-muted-foreground">Lines:</span>
+              <Select value={String(perPage)} onValueChange={(value) => onPerPageChange(Number(value))}>
+                <SelectTrigger size="sm" className="w-[70px]"><SelectValue /></SelectTrigger>
+                <SelectContent align="start">
+                  <SelectGroup>
+                    {[10, 20, 50, 100].map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}
+                  </SelectGroup>
+                </SelectContent>
+              </Select>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button variant="outline" size="sm" disabled={!hasPrevious || page <= 1} onClick={() => onPageChange(page - 1)}>
+              <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} className="size-4" /> Previous
+            </Button>
+            <span className="whitespace-nowrap text-sm text-muted-foreground">Page {page} of {Math.max(1, Math.ceil(total / perPage))}</span>
+            <Button variant="outline" size="sm" disabled={!hasNext} onClick={() => onPageChange(page + 1)}>
+              Next <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-4" />
+            </Button>
+          </div>
+        </div>
       </div>
     </div>
   );

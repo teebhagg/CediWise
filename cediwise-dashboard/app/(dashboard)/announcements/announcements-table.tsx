@@ -46,9 +46,12 @@ export function AnnouncementsTable({
                 <th className="h-10 px-4 text-left font-medium">Title</th>
                 <th className="h-10 px-4 text-left font-medium">Audience</th>
                 <th className="h-10 px-4 text-left font-medium">Status</th>
+                <th className="h-10 px-4 text-left font-medium">Eligible users</th>
+                <th className="h-10 px-4 text-left font-medium">Devices</th>
                 <th className="h-10 px-4 text-left font-medium">Attempted</th>
-                <th className="h-10 px-4 text-left font-medium">Success</th>
-                <th className="h-10 px-4 text-left font-medium">Failed</th>
+                <th className="h-10 px-4 text-left font-medium">Provider accepted</th>
+                <th className="h-10 px-4 text-left font-medium">Failed / rejected</th>
+                <th className="h-10 px-4 text-left font-medium">Unknown</th>
                 <th className="h-10 px-4 text-left font-medium">Sent</th>
                 <th className="h-10 px-4 text-right font-medium w-28">Actions</th>
               </tr>
@@ -68,19 +71,23 @@ export function AnnouncementsTable({
                       >
                         Single user
                       </Link>
-                    ) : (
-                      <span className="text-muted-foreground">All devices</span>
-                    )}
+                    ) : <span className="text-muted-foreground">{campaign.audience_type === "selected_group" ? "Selected group" : "All users"}</span>}
                   </td>
                   <td className="px-4 py-3 uppercase text-xs tracking-wide">{campaign.status}</td>
+                  <td className="px-4 py-3">{campaign.recipient_user_count || "—"}</td>
+                  <td className="px-4 py-3">{campaign.eligible_device_count || "—"}</td>
                   <td className="px-4 py-3">{campaign.attempted_count}</td>
                   <td className="px-4 py-3">{campaign.success_count}</td>
                   <td className="px-4 py-3">{campaign.failure_count}</td>
+                  <td className="px-4 py-3">{campaign.unknown_count}</td>
                   <td className="px-4 py-3 text-muted-foreground">
                     {campaign.sent_at ? new Date(campaign.sent_at).toLocaleString() : "—"}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <AnnouncementDeleteButton campaignId={campaign.id} title={campaign.title} />
+                    <div className="flex items-center justify-end gap-3">
+                      <Link href={`/announcements/${campaign.id}`} className="text-primary underline-offset-2 hover:underline">Report</Link>
+                      <AnnouncementDeleteButton campaignId={campaign.id} title={campaign.title} status={campaign.status} />
+                    </div>
                   </td>
                 </tr>
               ))}

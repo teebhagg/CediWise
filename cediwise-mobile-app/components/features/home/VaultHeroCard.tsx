@@ -1,10 +1,9 @@
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { Landmark } from "lucide-react-native";
-import { Text, TextInput, View, type StyleProp, type ViewStyle } from "react-native";
+import { Text, View, type StyleProp, type ViewStyle } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
-import { useEffect } from "react";
-import Animated, { Easing, FadeInDown, useReducedMotion, useSharedValue, useAnimatedProps, withTiming } from "react-native-reanimated";
+import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 
 import { Card } from "@/components/Card";
 import { VaultSparkline } from "@/components/features/vault/VaultSparkline";
@@ -20,55 +19,9 @@ const SPARK_W = 280;
 const SPARK_H = 44;
 const HERO_CARD_ENTER = FadeInDown.duration(240).delay(50);
 
-const AnimatedTextInput = Animated.createAnimatedComponent(TextInput);
-
-/** Thousands separators only; digits + optional leading minus. Runs on UI thread — no regex lookaheads. */
-function addThousandsSeparatorsWorklet(integerDigits: string): string {
-  "worklet";
-  const neg = integerDigits.startsWith("-");
-  const d = neg ? integerDigits.slice(1) : integerDigits;
-  let out = "";
-  let n = 0;
-  for (let i = d.length - 1; i >= 0; i--) {
-    if (n > 0 && n % 3 === 0) out = "," + out;
-    out = d[i] + out;
-    n++;
-  }
-  return neg ? "-" + out : out;
-}
-
+/** Static total: the animated TextInput never repainted from its first value (showed ₵0.00). */
 function AnimatedMoney({ value }: { value: number }) {
-  const animatedValue = useSharedValue(value);
-  const reducedMotion = useReducedMotion();
-
-  // Update animated value whenever the prop changes
-  useEffect(() => {
-    animatedValue.value = reducedMotion
-      ? value
-      : withTiming(value, {
-          duration: 560,
-          easing: Easing.out(Easing.cubic),
-        });
-  }, [value, animatedValue, reducedMotion]);
-
-  const animatedProps = useAnimatedProps(() => {
-    const [intRaw, frac] = animatedValue.value.toFixed(2).split(".");
-    const formatted = `${addThousandsSeparatorsWorklet(intRaw)}.${frac}`;
-    return {
-      text: `₵${formatted}`,
-      defaultValue: `₵${formatted}`,
-    };
-  });
-
-  return (
-    <AnimatedTextInput
-      underlineColorAndroid="transparent"
-      editable={false}
-      animatedProps={animatedProps}
-      className="w-full text-white text-3xl font-bold tracking-tight py-0 m-0"
-      style={{ width: "100%" }}
-    />
-  );
+  return <Text className="w-full text-white text-3xl font-bold tracking-tight">₵{formatCurrency(value)}</Text>;
 }
 
 export function VaultHeroCard({ animatedStyle }: VaultHeroCardProps) {

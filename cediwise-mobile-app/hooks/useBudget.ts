@@ -60,7 +60,7 @@ import {
   DEFAULT_BUDGET_ENFORCEMENT,
   normalizeBudgetEnforcement,
 } from "../utils/budgetPlanConstants";
-import { hydrateBudgetStateFromRemote } from "../utils/budgetHydrate";
+import { hydrateBudgetStateWithRetry, hydrateBudgetStateFromRemote, type HydrateResult } from "../utils/budgetHydrate";
 import { selectMutationBase } from "../utils/budgetMutationBase";
 import { resolveBudgetTransactionForMutation } from "../utils/budgetMutationRecovery";
 import { getCategoriesToSync, recalculateBudgetFromAllocations } from "../utils/budgetRecalc";
@@ -173,7 +173,7 @@ function categoryToPayload(cat: BudgetCategory): Record<string, unknown> {
 export type UseBudgetReturn = {
   state: BudgetState | null;
   queue: BudgetQueue | null;
-  historyHydration: { status: "idle" | "loading" | "partial" | "complete" | "error"; error: string | null };
+  historyHydration: { status: "idle" | "loading" | "partial" | "complete" | "error" | "unavailable"; error: string | null };
   historyCoverage: BudgetHistoryCoverage | null;
   cycleAggregates: Record<string, BudgetAggregateState<BudgetCycleAggregate>>;
   isLoading: boolean;
@@ -324,7 +324,7 @@ export type UseBudgetReturn = {
   /** Delete all budget data on server then clear local; optionally clear profile (payday, interests). */
   deleteAllBudgetData: (removeProfile: boolean) => Promise<void>;
   syncNow: () => Promise<void>;
-  hydrateFromRemote: (options?: { force?: boolean }) => Promise<void>;
+  hydrateFromRemote: (options?: { force?: boolean }) => Promise<HydrateResult | undefined>;
   recalculateBudget: (overrideState?: BudgetState) => Promise<string[]>;
   retryMutation: (id: string) => Promise<void>;
   clearLocal: () => Promise<void>;
@@ -374,16 +374,17 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
 
   const hydrateFromRemote = useCallback(
     async (options?: { force?: boolean }) => {
-      if (!userId || useBudgetStore.getState().userId !== userId) return;
-      const res = await hydrateBudgetStateFromRemote(userId, {
+      if (!userId || useBudgetStore.getState().userId !== userId) return undefined;
+      const res = await hydrateBudgetStateWithRetry(() => hydrateBudgetStateFromRemote(userId, {
         onStatus: (status, error) => {
           useBudgetStore.getState().setHydrationStatus(userId, status, error);
         },
-      });
+      }));
       if (res.ok && res.hydrated) {
         // Ensure we re-read (and update derived totals/cycle) after hydration.
         await reload();
       }
+      return res;
     },
     [reload, userId],
   );

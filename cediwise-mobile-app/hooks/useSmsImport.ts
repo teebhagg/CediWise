@@ -68,6 +68,7 @@ import {
   retryNativeMoMoQueue,
 } from "@/services/androidMoMoQueue";
 import { IOS_MOMO_HISTORY_MAX_DAYS } from "@/services/iosMomoHistoryHandoff";
+import { readProfileFields } from "../utils/profileRead";
 
 export type SmsSyncSummary = {
   found: number;
@@ -120,11 +121,7 @@ async function hydrateBudgetAfterImport(userId: string): Promise<void> {
 async function fetchProfileCreatedAtMs(userId: string): Promise<number | null> {
   if (!supabase) return null;
   try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("created_at")
-      .eq("id", userId)
-      .maybeSingle();
+    const { data, error } = await readProfileFields(userId, ["created_at"]);
     if (error) {
       log.warn("useSmsImport: profile created_at fetch failed", error);
       return null;

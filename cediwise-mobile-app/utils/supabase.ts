@@ -6,6 +6,7 @@ import {
 } from "@supabase/supabase-js";
 import { Platform } from "react-native";
 import "react-native-url-polyfill/auto";
+import { coalesceIdenticalGets, createLimitedFetch } from "./limitedFetch";
 
 const url = process.env.EXPO_PUBLIC_SUPABASE_URL;
 const configuredSupabaseKey = process.env.EXPO_PUBLIC_SUPABASE_KEY?.trim() ?? "";
@@ -76,7 +77,8 @@ export const supabase: SupabaseClient | null =
           lock: authLock,
         },
         global: {
-          fetch: fetch.bind(globalThis),
+          // Cap concurrent requests so a startup burst cannot exhaust the database pool.
+          fetch: createLimitedFetch(coalesceIdenticalGets(fetch.bind(globalThis)), 4),
           headers: {},
         },
       })

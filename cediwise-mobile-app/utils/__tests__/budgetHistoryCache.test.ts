@@ -1041,6 +1041,48 @@ describe("revision-bound budget history cache", () => {
     }, null, null)).rejects.toThrow("active revision, window or cursor");
   });
 
+  it("keeps the server's committed cycle when the history fill is suspended after the first page", async () => {
+    // Regression: a cleared device committed the server cycle, then a failed page
+    // fill rolled the staged setup back to the empty pre-hydrate state, losing it.
+    const remote = createEmptyBudgetState(USER);
+    remote.cycles = [{
+      id: CYCLE, userId: USER, startDate: "2026-03-01", endDate: "2026-03-31", paydayDay: 25,
+      needsPct: 0.4, wantsPct: 0.36, savingsPct: 0.24, createdAt: "2026-03-01T00:00:00.000Z",
+    } as never];
+    const local = createEmptyBudgetState(USER);
+    await saveBudgetState(local, { skipEmit: true });
+    const snapshot = await loadBudgetHydrationSnapshot(USER);
+    activateBudgetHistoryGeneration(USER, 60);
+    await initializeBudgetHistoryFirstPage(
+      USER, 60, snapshot.state, snapshot.queue, remote,
+      "7", WINDOW,
+      { revision: "7", rows: [], nextCursor: { value: "c", id: "t" }, hasMore: true, request: request() },
+      "replace",
+    );
+    expect((await loadBudgetState(USER)).cycles.map((c) => c.id)).toEqual([CYCLE]);
+
+    await suspendHistoryStage(USER, 60, "7");
+    expect((await loadBudgetState(USER)).cycles.map((c) => c.id)).toEqual([CYCLE]);
+  });
+
+  it("keeps the server's committed cycle when a new hydrate suspends the previous stage", async () => {
+    const remote = createEmptyBudgetState(USER);
+    remote.cycles = [{
+      id: CYCLE, userId: USER, startDate: "2026-03-01", endDate: "2026-03-31", paydayDay: 25,
+      needsPct: 0.4, wantsPct: 0.36, savingsPct: 0.24, createdAt: "2026-03-01T00:00:00.000Z",
+    } as never];
+    await saveBudgetState(createEmptyBudgetState(USER), { skipEmit: true });
+    const snapshot = await loadBudgetHydrationSnapshot(USER);
+    activateBudgetHistoryGeneration(USER, 61);
+    await initializeBudgetHistoryFirstPage(
+      USER, 61, snapshot.state, snapshot.queue, remote, "7", WINDOW,
+      { revision: "7", rows: [], nextCursor: { value: "c", id: "t" }, hasMore: true, request: request() },
+      "replace",
+    );
+    await suspendStagedBudgetProjection(USER);
+    expect((await loadBudgetState(USER)).cycles.map((c) => c.id)).toEqual([CYCLE]);
+  });
+
   it("discards the staged snapshot when a page reports a different server revision", async () => {
     await saveBudgetState(createEmptyBudgetState(USER), { skipEmit: true });
     await beginHistoryStage(USER, 19, "7", WINDOW);

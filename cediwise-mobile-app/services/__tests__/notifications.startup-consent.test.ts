@@ -112,7 +112,7 @@ describe("notification startup consent", () => {
     ]);
 
     await initNotificationSystem("test-user");
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await new Promise((resolve) => setTimeout(resolve, 30)); // lets the 10 ms profile batch settle
 
     expect(Notifications.cancelScheduledNotificationAsync).toHaveBeenCalledWith(
       "existing-expense-reminder",

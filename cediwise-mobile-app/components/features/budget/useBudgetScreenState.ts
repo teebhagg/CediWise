@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { buildInsightInputKey } from "../../../utils/insightInputKey";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LayoutAnimation, Platform, UIManager } from "react-native";
@@ -542,6 +543,27 @@ export function useBudgetScreenState() {
     return state.transactions.filter((t) => t.cycleId === activeCycleId);
   }, [activeCycleId, state]);
 
+  // Re-run the insight only when a value that changes it changes, not on every object identity change.
+  const insightKey = useMemo(() => buildInsightInputKey({
+    userId: user?.id ?? "",
+    activeCycleId: activeCycleId ?? "",
+    cycleEndDate: activeCycle?.endDate ?? null,
+    categories: cycleCategories.map((c) => ({ id: c.id, name: c.name, limitAmount: c.limitAmount, bucket: c.bucket })),
+    aggregateRevision: activeCycleId ? String(cycleAggregates[activeCycleId]?.revision ?? "") : null,
+    aggregateStatus: activeCycleId ? (cycleAggregates[activeCycleId]?.status ?? null) : null,
+    aggregateCategories: activeCycleId
+      ? (cycleAggregates[activeCycleId]?.value?.categories ?? []).map((c) => ({ categoryId: c.categoryId, bucket: c.bucket, amount: c.amount }))
+      : [],
+    spentTotal: totals?.spentTotal ?? null,
+    spentByBucket: {
+      needs: totals?.spentByBucket.needs ?? null,
+      wants: totals?.spentByBucket.wants ?? null,
+      savings: totals?.spentByBucket.savings ?? null,
+    },
+    pendingCount,
+    historyRevision: state?.historyCoverage?.revision ?? null,
+  }), [user?.id, activeCycleId, activeCycle, cycleCategories, cycleAggregates, totals, pendingCount, state?.historyCoverage?.revision]);
+
   useEffect(() => {
     if (
       !user?.id ||
@@ -702,17 +724,9 @@ export function useBudgetScreenState() {
     return () => {
       cancelled = true;
     };
-  }, [
-    user?.id,
-    activeCycleId,
-    activeCycle,
-    cycleCategories,
-    state?.transactions,
-    state?.historyCoverage?.revision,
-    cycleAggregates,
-    pendingCount,
-    totals,
-  ]);
+    // The effect reads the latest values of this render; it re-runs only when insightKey changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insightKey]);
 
   const needsOverLimitFor = useMemo(() => {
     if (!state || !activeCycleId) return () => false;

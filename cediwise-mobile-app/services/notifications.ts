@@ -28,6 +28,7 @@ import {
   createNotificationResponseDeduper,
   getNotificationResponseKey,
 } from "@/utils/notificationResponseDeduper";
+import { readProfileFields } from "../utils/profileRead";
 
 const REMINDER_ID_KEY = "@cediwise_notification_weekly_reminder_id";
 const REMINDER_VERSION_KEY = "@cediwise_notification_daily_reminder_version";
@@ -319,11 +320,7 @@ type AIReminderRow = {
 async function isRemindersOptedIn(userId: string): Promise<boolean> {
   if (!supabase) return false;
   try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("notification_preferences")
-      .eq("id", userId)
-      .maybeSingle();
+    const { data, error } = await readProfileFields(userId, ["notification_preferences"]);
 
     return hasReminderOptInAfterProfileRead(data, error);
   } catch (error) {
@@ -335,11 +332,7 @@ async function isRemindersOptedIn(userId: string): Promise<boolean> {
 async function setReminderOptIn(userId: string, optedIn: boolean): Promise<boolean> {
   if (!supabase) return false;
   try {
-    const { data: profile, error: readError } = await supabase
-      .from("profiles")
-      .select("notification_preferences")
-      .eq("id", userId)
-      .maybeSingle();
+    const { data: profile, error: readError } = await readProfileFields(userId, ["notification_preferences"]);
     if (readError || !profile) return false;
 
     const current = profile.notification_preferences;

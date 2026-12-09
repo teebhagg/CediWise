@@ -15,6 +15,7 @@ import {
   setAccountVitalsSkipped,
   writeAccountOnboardingRecordLocal,
 } from "@/utils/onboardingState";
+import { readProfileFields } from "./profileRead";
 
 export type PersonalizationStrategy = "survival" | "balanced" | "aggressive";
 export type UtilitiesMode = "general" | "precise";
@@ -366,11 +367,7 @@ export async function fetchPersonalizationStatusRemote(
   setupCompleted: boolean;
 }> {
   if (!supabase) throw new Error("Supabase not configured");
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("setup_completed")
-    .eq("id", userId)
-    .maybeSingle();
+  const { data, error } = await readProfileFields(userId, ["setup_completed"]);
 
   if (error) throw error;
   if (!data) return { exists: false, setupCompleted: false };
@@ -381,38 +378,7 @@ export async function fetchProfileVitalsRemote(
   userId: string
 ): Promise<ProfileVitals | null> {
   if (!supabase) throw new Error("Supabase not configured");
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(
-      [
-        "setup_completed",
-        "payday_day",
-        "interests",
-        "stable_salary",
-        "auto_tax",
-        "side_income",
-        "rent",
-        "tithe_remittance",
-        "debt_obligations",
-        "utilities_mode",
-        "utilities_total",
-        "utilities_ecg",
-        "utilities_water",
-        "primary_goal",
-        "strategy",
-        "needs_pct",
-        "wants_pct",
-        "savings_pct",
-        "life_stage",
-        "spending_style",
-        "financial_priority",
-        "income_frequency",
-        "dependents_count",
-        "profile_version",
-      ].join(",")
-    )
-    .eq("id", userId)
-    .maybeSingle();
+  const { data, error } = await readProfileFields(userId, ["setup_completed", "payday_day", "interests", "stable_salary", "auto_tax", "side_income", "rent", "tithe_remittance", "debt_obligations", "utilities_mode", "utilities_total", "utilities_ecg", "utilities_water", "primary_goal", "strategy", "needs_pct", "wants_pct", "savings_pct", "life_stage", "spending_style", "financial_priority", "income_frequency", "dependents_count", "profile_version"]);
 
   if (error) throw error;
   if (!data) return null;

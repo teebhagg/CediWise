@@ -35,11 +35,34 @@ import {
   isBudgetHydrationSessionActive,
   type BudgetHydrationStatus,
 } from "./budgetHydrateSession";
+import { readProfileFields } from "./profileRead";
 
 export type HydrateResult =
   | { ok: true; hydrated: true }
   | { ok: true; hydrated: false; reason: "offline" | "no_remote_data" }
   | { ok: false; error: string };
+
+/**
+ * Re-run a hydrate that failed with an error (for example a local write landed
+ * mid-hydrate). Offline and "no remote data" results are final and never retried.
+ * Returns the last result; it does not throw.
+ */
+export async function hydrateBudgetStateWithRetry(
+  run: () => Promise<HydrateResult>,
+  options: { attempts?: number; delayMs?: number; wait?: (ms: number) => Promise<unknown> } = {},
+): Promise<HydrateResult> {
+  // Startup bursts can exhaust the database connection pool for a few seconds.
+  const attempts = Math.max(1, options.attempts ?? 4);
+  const delayMs = options.delayMs ?? 2000;
+  const wait = options.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  let last: HydrateResult = { ok: false, error: "Budget hydrate did not run" };
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    last = await run();
+    if (last.ok) return last;
+    if (attempt < attempts) await wait(delayMs * attempt);
+  }
+  return last;
+}
 
 export type HydrateMode = "replace" | "merge";
 
@@ -72,11 +95,7 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
   }
 
   // Fetch profile prefs we mirror into local budget state.
-  const profileRes = await supabase
-    .from("profiles")
-    .select("id, payday_day, interests")
-    .eq("id", userId)
-    .maybeSingle();
+  const profileRes = await readProfileFields(userId, ["id", "payday_day", "interests"]);
   if (profileRes.error) throw profileRes.error;
   if (profileRes.data && String((profileRes.data as any).id ?? "") !== userId) {
     throw new Error("Budget profile belongs to another account");
@@ -322,7 +341,7 @@ async function hydrateBudgetStateFromRemoteOnce(
       return { ok: true, hydrated: false, reason: "no_remote_data" };
     }
     if (!online) {
-      options?.onStatus?.("idle", null);
+      options?.onStatus?.("unavailable", null);
       return { ok: true, hydrated: false, reason: "offline" };
     }
     // Suspension can persist a rollback and advance the local revision. Capture
@@ -340,7 +359,7 @@ async function hydrateBudgetStateFromRemoteOnce(
       return { ok: true, hydrated: false, reason: "no_remote_data" };
     }
     if (!firstPage) {
-      options?.onStatus?.("idle", null);
+      options?.onStatus?.("unavailable", null);
       return { ok: true, hydrated: false, reason: "no_remote_data" };
     }
     // Preserve the local-only engine preference independently of queue state.

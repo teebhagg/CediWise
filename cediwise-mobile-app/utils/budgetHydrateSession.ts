@@ -2,7 +2,8 @@ import { beginBudgetHistoryGeneration, isBudgetHistoryGenerationActive } from ".
 
 let hydratedThisSession = false;
 
-export type BudgetHydrationStatus = "idle" | "loading" | "partial" | "complete" | "error";
+/** "unavailable": the remote could not be read (offline / no client), so local setup may proceed. */
+export type BudgetHydrationStatus = "idle" | "loading" | "partial" | "complete" | "error" | "unavailable";
 
 export function beginBudgetHydrationSession(userId: string): number {
   return beginBudgetHistoryGeneration(userId);

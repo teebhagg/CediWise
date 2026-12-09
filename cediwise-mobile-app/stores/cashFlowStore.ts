@@ -6,6 +6,7 @@ import { flushBudgetQueue } from "@/utils/budgetSync";
 import { log } from "@/utils/logger";
 import { supabase } from "@/utils/supabase";
 import { uuidv4 } from "@/utils/uuid";
+import { readProfileFields } from "../utils/profileRead";
 
 const CACHE_PREFIX = "@cediwise_cash_flow:";
 
@@ -105,13 +106,7 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
     }
 
     try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select(
-          "cash_flow_balance,cash_flow_monthly_income,cash_flow_last_reset,stable_salary"
-        )
-        .eq("id", startUserId)
-        .maybeSingle();
+      const { data, error } = await readProfileFields(startUserId, ["cash_flow_balance", "cash_flow_monthly_income", "cash_flow_last_reset", "stable_salary"]);
 
         // If user logged out during the fetch, skip applying updates
         if (get().logoutEpoch !== currentEpoch) return;

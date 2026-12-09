@@ -3,6 +3,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { readTourSeen } from "@/utils/tourStorage";
 import { log } from "./logger";
 import { supabase } from "./supabase";
+import { readProfileFields } from "./profileRead";
 
 /** When true, skip remote upserts (logout/delete in progress). */
 let remotePersistSuspended = false;
@@ -306,11 +307,7 @@ export async function fetchAccountOnboardingRecordRemote(
 
 async function fetchProfileCreatedAt(userId: string): Promise<string | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("created_at")
-    .eq("id", userId)
-    .maybeSingle();
+  const { data, error } = await readProfileFields(userId, ["created_at"]);
 
   if (error) throw error;
   return typeof (data as { created_at?: unknown } | null)?.created_at === "string"

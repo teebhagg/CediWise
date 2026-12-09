@@ -253,8 +253,11 @@ function AppShell() {
           reportError(error, { feature: "budget", operation: "startup_cycle_rollover" });
         }
         if (!isCurrent()) return;
-        await hydrateFromRemote();
+        const budgetHydrate = await hydrateFromRemote();
         if (!isCurrent()) return;
+        // A failed hydrate must not mark the session hydrated; the next start retries it.
+        // Only a real success counts; undefined means the hydrate never ran for this user.
+        const budgetHydrated = budgetHydrate?.ok === true;
         vaultInitAttempted = true;
         await useVaultStore.getState().initForUser(userId);
         if (!isCurrent()) return;
@@ -266,8 +269,8 @@ function AppShell() {
         if (!isCurrent()) return;
         await smeSync.flushSMEQueue(userId);
         if (!isCurrent()) return;
-        setHydratedThisSession();
-        sessionHydratedOwner = { userId, vaultEpoch };
+        if (budgetHydrated) setHydratedThisSession();
+        sessionHydratedOwner = budgetHydrated ? { userId, vaultEpoch } : null;
       } catch {
         if (isCurrent()) {
           if (!vaultInitAttempted) {

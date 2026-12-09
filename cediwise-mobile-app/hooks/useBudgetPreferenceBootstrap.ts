@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { useBudgetStore } from "@/stores/budgetStore";
 import { useBudget } from "@/hooks/useBudget";
 import { useProfileVitals } from "@/hooks/useProfileVitals";
 import { useTaxConfig } from "@/hooks/useTaxConfig";
@@ -23,6 +24,14 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
     reload,
   } = useBudget(userId ?? null);
 
+  const hydrationStatus = useBudgetStore((s) => s.hydrationStatus);
+  // Only a read of the server (or knowing it is unreachable) settles the check;
+  // "error" stays unsettled so a failed read never leads to a duplicate cycle.
+  const remoteHydrationSettled =
+    !!userId &&
+    hydrationStatus.userId === userId &&
+    ["partial", "complete", "unavailable"].includes(hydrationStatus.status);
+
   const inFlightRef = useRef(false);
 
   useEffect(() => {
@@ -37,6 +46,7 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
       pendingCount,
       state,
       taxConfig,
+      remoteHydrationSettled,
       setupBudget: async (params) => { await setupBudget(params); },
       addIncomeSource,
       updateIncomeSource,
@@ -54,6 +64,7 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
     pendingCount,
     state,
     taxConfig,
+    remoteHydrationSettled,
     setupBudget,
     addIncomeSource,
     updateIncomeSource,

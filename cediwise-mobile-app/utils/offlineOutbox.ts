@@ -149,10 +149,19 @@ export async function enqueueOutboxMutations<T extends OutboxMutation>(
   if (mutations.length === 0) return [];
   return withQueueLock(userId, async () => {
     const queue = await loadOutboxQueue(userId);
-    const appended = mutations.map((mutation) => ({ ...mutation }));
-    queue.items = [...queue.items, ...appended];
+    const appended: T[] = [];
+    for (const mutation of mutations) {
+      const copy = { ...mutation } as T;
+      // Last write wins for the same coalesceKey: replace the queued entry in place.
+      const index = copy.coalesceKey
+        ? queue.items.findIndex((item) => item.domain === copy.domain && item.coalesceKey === copy.coalesceKey)
+        : -1;
+      if (index >= 0) queue.items[index] = copy;
+      else queue.items.push(copy);
+      appended.push(copy);
+    }
     await saveOutboxQueue(queue);
-    return appended as T[];
+    return appended;
   });
 }
 
@@ -317,7 +326,27 @@ async function flushOutboxInner<T extends OutboxMutation>(
     return { okCount: 0, failCount: 0, cancelled: true };
   }
 
-  const { items } = await policy.loadQueue(userId);
+  const loaded = await policy.loadQueue(userId);
+  // Upserts are full-row writes: a later upsert of the same row supersedes earlier queued ones,
+  // including queues persisted before enqueue-time coalescing existed.
+  const rowKey = (item: T): string | null => {
+    if (!item.kind.startsWith("upsert_")) return null;
+    const payload = item.payload && typeof item.payload === "object" ? item.payload as Record<string, unknown> : {};
+    return typeof payload.id === "string" ? `${item.domain ?? ""}|${item.kind}|${payload.id}` : null;
+  };
+  const latestByRow = new Map<string, string>();
+  for (const item of loaded.items) {
+    const key = rowKey(item);
+    if (key) latestByRow.set(key, item.id);
+  }
+  const superseded = new Set(
+    loaded.items.filter((item) => {
+      const key = rowKey(item);
+      return key !== null && latestByRow.get(key) !== item.id;
+    }).map((item) => item.id),
+  );
+  for (const id of superseded) await policy.removeQueuedMutation(userId, id);
+  const items = loaded.items.filter((item) => !superseded.has(item.id));
   const dependencyOrder = policy.dependencyOrder ?? {};
   const ordered = policy.preserveQueueOrder
     ? [...items]

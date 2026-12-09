@@ -26,6 +26,18 @@ function assertGeneration(userId: string, generation: number, state: BudgetState
 
 type BudgetSetup = Pick<BudgetState, "prefs" | "incomeSources" | "cycles" | "categories">;
 
+/** Setup rows the server committed for a stage: rolling back a stage must not discard them. */
+function committedSetupDependencies(
+  queue: BudgetQueue,
+  stage: { remoteSetup?: { cycles: { id: string }[]; categories: { id: string }[] } } | null | undefined,
+): { cycleIds: Set<string>; categoryIds: Set<string> } {
+  const queued = queuedSetupDependencies(queue);
+  return {
+    cycleIds: new Set<string>([...queued.cycleIds, ...(stage?.remoteSetup?.cycles ?? []).map((row) => row.id)]),
+    categoryIds: new Set<string>([...queued.categoryIds, ...(stage?.remoteSetup?.categories ?? []).map((row) => row.id)]),
+  };
+}
+
 function queuedSetupDependencies(queue: BudgetQueue): { cycleIds: Set<string>; categoryIds: Set<string> } {
   const cycleIds = new Set<string>();
   const categoryIds = new Set<string>();
@@ -550,14 +562,14 @@ export async function suspendHistoryStage(userId: string, generation: number, re
       return String(payload.id ?? payload.record_id ?? "");
     };
     const pendingIds = new Set(queue.items.map(payloadId).filter(Boolean));
-    const dependencies = queuedSetupDependencies(queue);
     await updateBudgetState(userId, (current) => {
       const stage = current.historyStage;
       if (!isBudgetHistoryGenerationActive(userId, generation) || !stage || stage.generation !== generation || stage.revision !== revision) {
         return current;
       }
+      // The server's committed setup is not a local change: keep it when the fill is suspended.
       const restored = replayBudgetMutationIntents(
-        restoreStagedBudgetHistoryProjection(current, pendingIds, dependencies),
+        restoreStagedBudgetHistoryProjection(current, pendingIds, committedSetupDependencies(queue, stage)),
         queue,
       );
       return {
@@ -577,9 +589,9 @@ export async function suspendStagedBudgetProjection(userId: string): Promise<voi
       return String(payload.id ?? payload.record_id ?? "");
     };
     const pendingIds = new Set(queue.items.map(payloadId).filter(Boolean));
-    const dependencies = queuedSetupDependencies(queue);
     await updateBudgetState(userId, (current) => {
       if (!current.historyStage) return current;
+      const dependencies = committedSetupDependencies(queue, current.historyStage);
       const restored = replayBudgetMutationIntents(
         restoreStagedBudgetHistoryProjection(current, pendingIds, dependencies),
         queue,
@@ -603,11 +615,11 @@ async function markHistoryStageStale(userId: string, generation: number, revisio
       return String(payload.id ?? payload.record_id ?? "");
     };
     const pendingIds = new Set(queue.items.map(payloadId).filter(Boolean));
-    const dependencies = queuedSetupDependencies(queue);
     await updateBudgetState(userId, (current) => {
       const stage = current.historyStage;
       if (!isBudgetHistoryGenerationActive(userId, generation) || !stage || stage.generation !== generation ||
           (revision !== undefined && stage.revision !== revision)) return current;
+      const dependencies = committedSetupDependencies(queue, stage);
       const restored = replayBudgetMutationIntents(
         restoreStagedBudgetHistoryProjection(current, pendingIds, dependencies),
         queue,

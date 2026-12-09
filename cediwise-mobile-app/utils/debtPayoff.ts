@@ -21,10 +21,8 @@ export function calculatePrincipalOnlyPayoffDate(
     return null;
   }
 
-  const monthsRemaining = Math.ceil(remainingAmount / monthlyPayment);
-  if (!Number.isSafeInteger(monthsRemaining) || monthsRemaining <= 0) {
-    return null;
-  }
+  const monthsRemaining = principalOnlyMonths(remainingAmount, monthlyPayment);
+  if (monthsRemaining == null) return null;
 
   const sourceYear = asOf.getFullYear();
   const sourceMonth = asOf.getMonth();
@@ -52,6 +50,18 @@ export function fromPesewas(pesewas: number): number {
   return pesewas / 100;
 }
 
+/**
+ * Months to clear the principal at a fixed monthly payment, counted in exact
+ * pesewas so float division can never add a month (0.07 / 0.01 must be 7).
+ */
+export function principalOnlyMonths(remainingAmount: number, monthlyPayment: number): number | null {
+  const remaining = toPesewas(remainingAmount);
+  const installment = toPesewas(monthlyPayment);
+  if (remaining == null || installment == null || remaining <= 0 || installment <= 0) return null;
+  const months = Math.ceil(remaining / installment);
+  return Number.isSafeInteger(months) && months > 0 ? months : null;
+}
+
 /** Longest independent principal-only horizon; freed payments are not redirected. */
 export function calculateLongestPrincipalOnlyPayoffMonths(
   debts: Array<{
@@ -62,13 +72,8 @@ export function calculateLongestPrincipalOnlyPayoffMonths(
 ): number | null {
   if (debts.length === 0) return null;
   const horizons = debts.map((debt) => {
-    const remaining = toPesewas(debt.remainingAmount);
-    const installment = toPesewas(debt.monthlyPayment);
-    if (
-      debt.repaymentFrequency && debt.repaymentFrequency !== "monthly" ||
-      remaining == null || installment == null || remaining <= 0 || installment <= 0
-    ) return null;
-    return Math.ceil(remaining / installment);
+    if (debt.repaymentFrequency && debt.repaymentFrequency !== "monthly") return null;
+    return principalOnlyMonths(debt.remainingAmount, debt.monthlyPayment);
   });
   if (horizons.some((months) => months == null || !Number.isSafeInteger(months) || months <= 0)) {
     return null;

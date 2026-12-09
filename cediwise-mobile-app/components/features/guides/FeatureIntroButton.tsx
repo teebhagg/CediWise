@@ -1,5 +1,5 @@
 import { CircleHelp } from "lucide-react-native";
-import { Pressable } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type FeatureIntroButtonProps = {
   title: string;

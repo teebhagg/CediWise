@@ -376,6 +376,8 @@ export async function getAccountOnboardingRecord(
 export async function upsertAccountOnboardingRecord(
   record: AccountOnboardingRecord
 ): Promise<AccountOnboardingRecord> {
+  // Local first: a remote call that never returns (app killed, offline) must not lose the save.
+  await writeLocalCache(record.userId, record);
   if (supabase && !remotePersistSuspended) {
     try {
       const {
@@ -412,7 +414,6 @@ export async function upsertAccountOnboardingRecord(
     }
   }
 
-  await writeLocalCache(record.userId, record);
   return record;
 }
 

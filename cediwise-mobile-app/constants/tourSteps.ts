@@ -57,3 +57,8 @@ export const ONBOARDING_STEP_GROUPS: Record<string, OnboardingStepGroup> = {
 export const ONBOARDING_END_STEP_KEYS = new Set(
   Object.values(ONBOARDING_STEP_GROUPS).flatMap((group) => group.endsAt)
 );
+
+/** Each segment starts at its own first step; Back must not be offered there. */
+export const ONBOARDING_SEGMENT_FIRST_STEP_KEYS: ReadonlySet<string> = new Set(
+  Object.values(ONBOARDING_STEP_GROUPS).map((group) => group.firstStep),
+);

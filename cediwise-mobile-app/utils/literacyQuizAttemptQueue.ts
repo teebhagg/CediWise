@@ -1,7 +1,7 @@
 import { supabase } from "@/utils/supabase";
 import {
   createOutboxMutation, enqueueOutboxMutation, flushOutbox, loadOutboxQueue,
-  removeOutboxMutation, updateOutboxMutation, type OutboxMutation, type OutboxPolicy,
+  isTerminalWriteError, removeOutboxMutation, updateOutboxMutation, type OutboxMutation, type OutboxPolicy,
 } from "@/utils/offlineOutbox";
 
 export type LiteracyQuizAttempt = OutboxMutation & {
@@ -34,8 +34,10 @@ const policy: OutboxPolicy<LiteracyQuizAttempt> = {
       id: item.id, user_id: userId, lesson_id: item.payload.lessonId, quiz_version: item.payload.quizVersion,
       score: item.payload.score, attempted_at: item.payload.attemptedAt,
     }, { onConflict: "id", ignoreDuplicates: true });
-    return error ? { ok: false, error: error.message } : { ok: true };
+    return error ? { ok: false, error: error.message, terminal: isTerminalWriteError(error) } : { ok: true };
   },
+  // A rejected attempt (e.g. lesson missing on the server) is dropped so it cannot block the queue forever.
+  onTerminalFailure: async (userId, item) => { await removeOutboxMutation(userId, item.id); },
 };
 
 export function flushLiteracyQuizAttempts(userId: string) { return flushOutbox(userId, policy); }

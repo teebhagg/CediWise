@@ -10,9 +10,10 @@ import {
   type LiteracyProgressMutation,
   type LiteracyProgressPayload,
 } from "@/utils/literacyProgressQueue";
-import { flushOutbox, type OutboxPolicy } from "@/utils/offlineOutbox";
+import { flushOutbox, isTerminalWriteError, loadOutboxQueue, type OutboxPolicy } from "@/utils/offlineOutbox";
 import { clearLiteracyQuizAttemptQueueForDeletedAccount, flushLiteracyQuizAttempts } from "@/utils/literacyQuizAttemptQueue";
 import { supabase } from "@/utils/supabase";
+import { withReadTimeout } from "@/utils/withReadTimeout";
 import { create } from "zustand";
 
 export type ProgressStoreState = {
@@ -22,6 +23,8 @@ export type ProgressStoreState = {
   loadStatus: "idle" | "loading" | "loaded" | "error";
   loadError: string | null;
   lastLoadedAt: number | null;
+  /** Lessons with a progress or quiz-attempt write still waiting in the offline queue. */
+  pendingLessonIds: string[];
 };
 export type ProgressStoreActions = {
   initForUser: (userId: string | null) => Promise<void>;
@@ -64,6 +67,13 @@ function mergePendingProgress(base: Record<string, UserLessonProgress>, items: L
   for (const item of items) merged[item.payload.lessonId] = toPendingProgress(item);
   return merged;
 }
+async function queuedLessonIds(userId: string): Promise<string[]> {
+  const progress = (await loadLiteracyProgressQueue(userId)).items.map((item) => item.payload.lessonId);
+  const attempts = (await loadOutboxQueue(userId)).items
+    .filter((item) => item.domain === "literacy_quiz_attempt")
+    .map((item) => (item.payload as { lessonId: string }).lessonId);
+  return [...new Set([...progress, ...attempts])];
+}
 
 const progressOutboxPolicy: OutboxPolicy<LiteracyProgressMutation> = {
   loadQueue: loadLiteracyProgressQueue,
@@ -85,29 +95,21 @@ const progressOutboxPolicy: OutboxPolicy<LiteracyProgressMutation> = {
       quiz_score_version: item.payload.quizScoreVersion, updated_at: new Date().toISOString(),
     };
     const { error } = await supabase.from("user_lesson_progress").upsert(row, { onConflict: "user_id,lesson_id" });
-    return error ? { ok: false, error: error.message } : { ok: true };
+    return error ? { ok: false, error: error.message, terminal: isTerminalWriteError(error) } : { ok: true };
   },
+  // Drop a rejected progress write so it cannot block the queue; the server row never existed.
+  onTerminalFailure: async (userId, item) => { await removeLiteracyProgressMutation(userId, item.id); },
 };
 
-/** A read that never answers (gateway paused, dropped connection) must become an error, not an endless loading state. */
 const PROGRESS_READ_TIMEOUT_MS = 10_000;
 
-export function withReadTimeout<T>(request: PromiseLike<T>, timeoutMs: number): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timeout = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Learning progress read timed out")), timeoutMs);
-  });
-  return Promise.race([Promise.resolve(request), timeout]).finally(() => {
-    if (timer) clearTimeout(timer);
-  });
-}
-
 export const useProgressStore = create<ProgressStore>((set, get) => ({
-  userId: null, progress: {}, loading: false, loadStatus: "idle", loadError: null, lastLoadedAt: null,
+  userId: null, progress: {}, loading: false, loadStatus: "idle", loadError: null, lastLoadedAt: null, pendingLessonIds: [],
   initForUser: async (userId) => {
     const current = get();
     const sameUser = current.userId === userId;
     set({ userId, progress: sameUser ? current.progress : {}, lastLoadedAt: sameUser ? current.lastLoadedAt : null,
+      pendingLessonIds: sameUser ? current.pendingLessonIds : [],
       loading: Boolean(userId), loadStatus: userId ? "loading" : "idle", loadError: null });
     if (userId) await get().loadProgress();
   },
@@ -120,10 +122,14 @@ export const useProgressStore = create<ProgressStore>((set, get) => ({
     const startUserId = userId;
     set({ loading: true, loadStatus: "loading", loadError: null });
     let pendingItems: LiteracyProgressMutation[] = [];
-    try { pendingItems = (await loadLiteracyProgressQueue(startUserId)).items; } catch { /* retain memory state */ }
+    let pendingLessonIds: string[] = [];
+    try {
+      pendingItems = (await loadLiteracyProgressQueue(startUserId)).items;
+      pendingLessonIds = await queuedLessonIds(startUserId);
+    } catch { /* retain memory state */ }
     if (get().userId !== startUserId) return;
     if (!supabase) {
-      set((state) => ({ progress: mergePendingProgress(state.progress, pendingItems), loading: false,
+      set((state) => ({ progress: mergePendingProgress(state.progress, pendingItems), loading: false, pendingLessonIds,
         loadStatus: "error", loadError: "Couldn't load your learning progress. Check your connection and retry." }));
       return;
     }
@@ -139,10 +145,10 @@ export const useProgressStore = create<ProgressStore>((set, get) => ({
         const mapped = toUserLessonProgress(row as Record<string, unknown>);
         byLesson[mapped.lessonId] = mapped;
       }
-      set({ progress: mergePendingProgress(byLesson, pendingItems), lastLoadedAt: Date.now(), loadStatus: "loaded", loadError: null });
+      set({ progress: mergePendingProgress(byLesson, pendingItems), pendingLessonIds, lastLoadedAt: Date.now(), loadStatus: "loaded", loadError: null });
     } catch {
       if (get().userId !== startUserId) return;
-      set((state) => ({ progress: mergePendingProgress(state.progress, pendingItems), loadStatus: "error",
+      set((state) => ({ progress: mergePendingProgress(state.progress, pendingItems), pendingLessonIds, loadStatus: "error",
         loadError: "Couldn't load your learning progress. Check your connection and retry." }));
     } finally {
       if (get().userId === startUserId) set({ loading: false });
@@ -151,9 +157,16 @@ export const useProgressStore = create<ProgressStore>((set, get) => ({
   flushPendingProgress: async () => {
     const { userId } = get();
     if (!userId) return { okCount: 0, failCount: 0, cancelled: true };
+    const queuedBefore = (await loadLiteracyProgressQueue(userId)).items.length;
     const result = await flushOutbox(userId, progressOutboxPolicy);
     const attempts = await flushLiteracyQuizAttempts(userId);
-    if (get().userId === userId && result.okCount > 0) await get().loadProgress();
+    const queuedAfter = (await loadLiteracyProgressQueue(userId)).items.length;
+    if (get().userId === userId) {
+      const pendingLessonIds = await queuedLessonIds(userId).catch(() => get().pendingLessonIds);
+      set({ pendingLessonIds });
+      // Reload when writes left the queue so server rows replace the optimistic entries.
+      if (result.okCount > 0 || queuedAfter < queuedBefore) await get().loadProgress();
+    }
     return { okCount: result.okCount + attempts.okCount, failCount: result.failCount + attempts.failCount, cancelled: result.cancelled || attempts.cancelled };
   },
   saveProgress: async (lessonId, completed, quizScore, quizVersion) => {
@@ -173,7 +186,10 @@ export const useProgressStore = create<ProgressStore>((set, get) => ({
     try {
       const item = await enqueueLiteracyProgress(userId, payload);
       if (get().userId === userId) {
-        set((state) => ({ progress: { ...state.progress, [lessonId]: toPendingProgress(item) } }));
+        set((state) => ({
+          progress: { ...state.progress, [lessonId]: toPendingProgress(item) },
+          pendingLessonIds: state.pendingLessonIds.includes(lessonId) ? state.pendingLessonIds : [...state.pendingLessonIds, lessonId],
+        }));
         void get().flushPendingProgress().catch(() => undefined);
       }
       return true;

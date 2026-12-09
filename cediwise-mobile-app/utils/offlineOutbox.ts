@@ -273,6 +273,11 @@ export function createOutboxMutation<K extends string, P>(input: {
   };
 }
 
+/** A foreign-key violation (e.g. lesson missing on the server) will never succeed on retry. */
+export function isTerminalWriteError(error: { code?: string } | null | undefined): boolean {
+  return error?.code === "23503";
+}
+
 /** Persist a client-created row idempotently using its stable UUID primary key. */
 export async function upsertOutboxRecord(
   client: unknown,

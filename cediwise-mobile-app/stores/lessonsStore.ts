@@ -2,9 +2,12 @@ import { LESSON_MAP } from "@/constants/lessons";
 import { MODULES } from "@/constants/literacy";
 import type { Lesson } from "@/types/literacy";
 import { supabase } from "@/utils/supabase";
+import { withReadTimeout } from "@/utils/withReadTimeout";
 import { create } from "zustand";
 
 const MODULE_IDS = MODULES.map((m) => m.id);
+/** Offline, the request can wait on a stalled auth refresh; fall back to bundled lessons instead of "Loading...". */
+const LESSONS_READ_TIMEOUT_MS = 10_000;
 
 function getBundledFallbackLessons(): Lesson[] {
   return MODULES.flatMap((mod) =>
@@ -66,12 +69,15 @@ export const useLessonsStore = create<LessonsStore>((set) => ({
     set({ loading: true, error: null });
     try {
       if (supabase) {
-        const { data, error: sbError } = await supabase
-          .from("lessons")
-          .select("*")
-          .in("module", MODULE_IDS)
-          .order("module")
-          .order("id");
+        const { data, error: sbError } = await withReadTimeout(
+          supabase
+            .from("lessons")
+            .select("*")
+            .in("module", MODULE_IDS)
+            .order("module")
+            .order("id"),
+          LESSONS_READ_TIMEOUT_MS,
+        );
 
         if (sbError) throw sbError;
 

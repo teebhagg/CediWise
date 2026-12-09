@@ -1,4 +1,5 @@
 import { BackButton } from "@/components/BackButton";
+import { Card } from "@/components/Card";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import {
@@ -41,7 +42,13 @@ import {
 import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
-export default function LessonScreen() {
+/** Keyed by lesson so per-screen state (quiz results, completion, last attempt) cannot leak into the next lesson. */
+export default function LessonRoute() {
+  const { lessonId } = useLocalSearchParams<{ lessonId: string }>();
+  return <LessonScreen key={lessonId} />;
+}
+
+function LessonScreen() {
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { lessonId } = useLocalSearchParams<{ lessonId: string }>();
   const { lessons } = useLessons();
@@ -66,6 +73,8 @@ export default function LessonScreen() {
   const [showFeedbackModal, setShowFeedbackModal] = useState(false);
   const [lessonMarkedComplete, setLessonMarkedComplete] = useState(false);
   const [latestQuizAttempt, setLatestQuizAttempt] = useState<{ score: number; attemptedAt: string } | null>(null);
+  const pendingSync = useProgressStore((state) => state.pendingLessonIds.includes(lessonId ?? ""));
+  const pendingScore = useProgressStore((state) => state.progress[lessonId ?? ""]?.quizScore ?? null);
   const insets = useSafeAreaInsets();
   const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
   const scrollRef = useRef<any>(null);
@@ -305,6 +314,16 @@ export default function LessonScreen() {
           lastLoadedAt={lastLoadedAt}
           onRetry={() => void refetch()}
         />
+
+        {pendingSync ? (
+          <Card padding="sm" className="w-full" accessibilityRole="text">
+            <Text className="text-slate-300 text-sm">
+              {pendingScore != null
+                ? `Your quiz result (${Math.round(pendingScore * 100)}%) is saved on this device and will sync when you're back online.`
+                : "Your progress is saved on this device and will sync when you're back online."}
+            </Text>
+          </Card>
+        ) : null}
 
         {/* Lesson header */}
         <View style={styles.lessonHeader}>

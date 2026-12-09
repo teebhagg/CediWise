@@ -330,7 +330,8 @@ async function flushOutboxInner<T extends OutboxMutation>(
   // Upserts are full-row writes: a later upsert of the same row supersedes earlier queued ones,
   // including queues persisted before enqueue-time coalescing existed.
   const rowKey = (item: T): string | null => {
-    if (!item.kind.startsWith("upsert_")) return null;
+    // Profile upserts are partial payloads (vault, cash-flow and setup writes share one row), so they never supersede each other.
+    if (!item.kind.startsWith("upsert_") || item.kind === "upsert_profile") return null;
     const payload = item.payload && typeof item.payload === "object" ? item.payload as Record<string, unknown> : {};
     return typeof payload.id === "string" ? `${item.domain ?? ""}|${item.kind}|${payload.id}` : null;
   };
@@ -345,7 +346,11 @@ async function flushOutboxInner<T extends OutboxMutation>(
       return key !== null && latestByRow.get(key) !== item.id;
     }).map((item) => item.id),
   );
-  for (const id of superseded) await policy.removeQueuedMutation(userId, id);
+  for (const item of loaded.items) {
+    if (!superseded.has(item.id)) continue;
+    await policy.beforeRemoveMutation?.(userId, item);
+    await policy.removeQueuedMutation(userId, item.id);
+  }
   const items = loaded.items.filter((item) => !superseded.has(item.id));
   const dependencyOrder = policy.dependencyOrder ?? {};
   const ordered = policy.preserveQueueOrder

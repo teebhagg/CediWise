@@ -865,7 +865,8 @@ export async function commitBudgetMutations(
           // Upserts of the same row are full-row writes: the latest one supersedes queued ones.
           const payload = item.payload && typeof item.payload === "object" ? item.payload as Record<string, unknown> : {};
           const rowId = payload.id;
-          const coalesceKey = item.kind.startsWith("upsert_") && typeof rowId === "string" ? `${item.kind}:${rowId}` : undefined;
+          // Profile upserts are partial payloads on one shared row; they must not supersede each other.
+          const coalesceKey = item.kind.startsWith("upsert_") && item.kind !== "upsert_profile" && typeof rowId === "string" ? `${item.kind}:${rowId}` : undefined;
           return { ...item, domain: BUDGET_OUTBOX_DOMAIN, coalesceKey };
         }),
       );

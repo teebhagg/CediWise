@@ -48,4 +48,25 @@ describe("flushOutbox coalescing", () => {
     await flushOutbox("u1", policy);
     expect(attempted).toEqual([2]);
   });
+
+  it("never supersedes partial profile writes that share the profile row", async () => {
+    const profile = (id: string, patch: Record<string, unknown>): M => ({
+      id, userId: "u1", domain: "budget", kind: "upsert_profile", createdAt: "2026-12-09T00:00:00.000Z",
+      retryCount: 0, payload: { id: "u1", ...patch },
+    } as M);
+    const { policy, attempted } = policyFor([
+      profile("savings", { initial_savings_balance: 500 }),
+      profile("cash", { cash_flow_balance: 900 }),
+    ]);
+    await flushOutbox("u1", policy);
+    expect(attempted).toHaveLength(2);
+  });
+
+  it("runs beforeRemoveMutation for each superseded item before dropping it", async () => {
+    const { policy } = policyFor([up("a", 1000), up("b", 2000)]);
+    const before = jest.fn(async (_userId: string, _item: M) => undefined);
+    (policy as unknown as { beforeRemoveMutation: unknown }).beforeRemoveMutation = before;
+    await flushOutbox("u1", policy);
+    expect(before.mock.calls.map((c) => (c as unknown as [string, M])[1].id)).toContain("a");
+  });
 });

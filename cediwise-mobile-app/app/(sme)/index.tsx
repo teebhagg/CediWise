@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
 /**
  * SME Ledger Dashboard
@@ -50,6 +54,7 @@ import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollInd
 import { VAT_EFFECTIVE_DATE_LABEL } from "@/utils/vatEngine";
 
 export default function SMEDashboardScreen() {
+  const smeLedger = useFeatureIntro("sme-ledger", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   useAuth();
   const router = useRouter();
@@ -223,13 +228,14 @@ export default function SMEDashboardScreen() {
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.container}>
+      <FeatureIntroSheet intro={FEATURE_INTROS["sme-ledger"]} isOpen={smeLedger.isOpen} onOpenChange={smeLedger.onOpenChange} />
       <ExpandedHeader
         scrollY={scrollY}
         title="Business"
         collapsedTitle="Business"
         subtitle={businessHeaderSubtitle}
         expandedCentered={false}
-        actions={[connectivityIndicator, listAction]}
+        actions={[<FeatureIntroButton key="intro" title="Business Ledger" onPress={smeLedger.open} />, connectivityIndicator, listAction]}
       />
 
       <Animated.ScrollView

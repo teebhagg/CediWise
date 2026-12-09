@@ -62,3 +62,6 @@ export const ONBOARDING_END_STEP_KEYS = new Set(
 export const ONBOARDING_SEGMENT_FIRST_STEP_KEYS: ReadonlySet<string> = new Set(
   Object.values(ONBOARDING_STEP_GROUPS).map((group) => group.firstStep),
 );
+
+/** Segment ends that hand off to the next tour segment, so their button says Next, not Finish. */
+export const ONBOARDING_CONTINUING_END_KEYS: ReadonlySet<string> = new Set(["state2-home-activities"]);

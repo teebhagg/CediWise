@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { Button } from '@/components/PlatformButton';
@@ -103,6 +107,7 @@ function RecurringListSeparator({
 }
 
 export default function RecurringExpensesScreen() {
+  const recurring = useFeatureIntro("recurring", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const router = useRouter();
@@ -608,7 +613,8 @@ export default function RecurringExpensesScreen() {
 
   return (
     <View style={styles.container}>
-      <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered />
+      <FeatureIntroSheet intro={FEATURE_INTROS["recurring"]} isOpen={recurring.isOpen} onOpenChange={recurring.onOpenChange} />
+      <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />]} />
 
       <FlashList
         data={listData}

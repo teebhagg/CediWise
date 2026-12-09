@@ -1,0 +1,32 @@
+import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
+import type { FeatureIntro } from "@/constants/featureIntros";
+import { Text, View } from "react-native";
+
+type FeatureIntroSheetProps = {
+  intro: FeatureIntro;
+  isOpen: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+/** Bottom sheet that explains what a screen is for and how to use it. */
+export function FeatureIntroSheet({ intro, isOpen, onOpenChange }: FeatureIntroSheetProps) {
+  return (
+    <CustomBottomSheet
+      title={intro.title}
+      description="How this works"
+      isOpen={isOpen}
+      onOpenChange={onOpenChange}
+    >
+      <View style={{ gap: 14, paddingBottom: 8 }} accessibilityLabel={`${intro.title} guide`}>
+        <Text style={{ color: "#E2E8F0", fontSize: 16, lineHeight: 23 }}>{intro.what}</Text>
+        {intro.steps.map((step, index) => (
+          <View key={step} style={{ flexDirection: "row", gap: 12 }}>
+            <Text style={{ color: "#34D399", fontWeight: "700", fontSize: 15 }}>{index + 1}.</Text>
+            <Text style={{ flex: 1, color: "#CBD5E1", fontSize: 15, lineHeight: 21 }}>{step}</Text>
+          </View>
+        ))}
+        <Text style={{ color: "#94A3B8", fontSize: 13, lineHeight: 19 }}>{intro.note}</Text>
+      </View>
+    </CustomBottomSheet>
+  );
+}

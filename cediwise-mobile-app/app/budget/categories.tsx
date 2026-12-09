@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { ANDROID_HEADER_CIRCLE } from '@/components/header/androidHeaderStyle';
 import { Button } from '@/components/PlatformButton';
 import { BackButton } from '@/components/BackButton';
@@ -47,6 +51,7 @@ type CategoryListRow =
   | { kind: 'category'; id: string; category: BudgetCategory };
 
 export default function BudgetCategoriesScreen() {
+  const budgetCategories = useFeatureIntro("budget-categories", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator(CATEGORY_FILTER_BAR_HEIGHT);
   const router = useRouter();
   const { user } = useAuth();
@@ -270,7 +275,7 @@ export default function BudgetCategoriesScreen() {
   if (!user?.id) {
     return (
       <View style={{ flex: 1, backgroundColor: 'black' }}>
-        <StandardHeader title="Categories" leading={<BackButton />} centered />
+        <StandardHeader title="Categories" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Budget Categories" onPress={budgetCategories.open} />]} />
         <View className="px-5 py-4" style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>
           <Text className="text-slate-400 mt-8 text-center">Sign in to manage categories.</Text>
         </View>
@@ -281,7 +286,7 @@ export default function BudgetCategoriesScreen() {
   if (!derived.activeCycleId) {
     return (
       <View style={{ flex: 1, backgroundColor: 'black' }}>
-        <StandardHeader title="Categories" leading={<BackButton />} centered />
+        <StandardHeader title="Categories" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Budget Categories" onPress={budgetCategories.open} />]} />
         <View className="px-5 py-4" style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>
           <Text className="text-slate-400 mt-8 text-center">
             Set up your budget cycle first.
@@ -293,6 +298,7 @@ export default function BudgetCategoriesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }}>
+      <FeatureIntroSheet intro={FEATURE_INTROS["budget-categories"]} isOpen={budgetCategories.isOpen} onOpenChange={budgetCategories.onOpenChange} />
       <StandardHeader
         title={isManaging ? 'Manage Categories' : 'Categories'}
         leading={
@@ -337,7 +343,7 @@ export default function BudgetCategoriesScreen() {
                 },
               ]
         }
-        actions={
+        actions={[<FeatureIntroButton key="intro" title="Budget Categories" onPress={budgetCategories.open} />, ...((
           isManaging
             ? [
                 <Pressable
@@ -453,7 +459,7 @@ export default function BudgetCategoriesScreen() {
                     </Menu.Portal>
                   </Menu>
               ]
-        }
+        ) ?? [])]}
       />
       <FlashList
         ref={listRef}

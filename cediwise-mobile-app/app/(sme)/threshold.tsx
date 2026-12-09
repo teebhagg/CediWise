@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
 /**
  * SME Ledger - VAT Threshold Monitor
@@ -43,6 +47,7 @@ import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollInd
 import { isFeatureEnabled } from "@/utils/featureFlags";
 
 export default function ThresholdScreen() {
+  const smeThreshold = useFeatureIntro("sme-threshold", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   // Subscribes to auth/session (see `(sme)/index.tsx`); keeps tier and user context warm for ledger screens.
   useAuth();
@@ -138,11 +143,13 @@ export default function ThresholdScreen() {
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.container}>
+      <FeatureIntroSheet intro={FEATURE_INTROS["sme-threshold"]} isOpen={smeThreshold.isOpen} onOpenChange={smeThreshold.onOpenChange} />
       <ExpandedHeader
         scrollY={scrollY}
         title="VAT Threshold"
         subtitle="Ghana Revenue Authority Monitor"
         leading={<BackButton />}
+        actions={[<FeatureIntroButton key="intro" title="Turnover Threshold" onPress={smeThreshold.open} />]}
       />
 
       <Animated.ScrollView

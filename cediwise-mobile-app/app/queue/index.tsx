@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { FlashList } from '@shopify/flash-list';
 import * as Haptics from 'expo-haptics';
 import { RefreshCcw, Trash2 } from 'lucide-react-native';
@@ -137,6 +141,7 @@ function DangerPillButton({
 }
 
 export default function BudgetQueueScreen() {
+  const syncQueue = useFeatureIntro("sync-queue", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
   const { showSuccess, showError } = useAppToast();
@@ -333,7 +338,8 @@ export default function BudgetQueueScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-background">
-      <StandardHeader title="Sync Queue" leading={<BackButton />} centered />
+      <FeatureIntroSheet intro={FEATURE_INTROS["sync-queue"]} isOpen={syncQueue.isOpen} onOpenChange={syncQueue.onOpenChange} />
+      <StandardHeader title="Sync Queue" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Sync Queue" onPress={syncQueue.open} />]} />
       <View className="px-5 py-3" style={{ paddingTop: headerPadding }}>
         <Text className="text-muted-foreground text-sm" style={queueStyles.textMuted}>
           Leave pending items here and we’ll retry when you’re back online, or retry them now.

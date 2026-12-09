@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { DEFAULT_BOTTOM_HEIGHT } from "@/components/CediWiseHeader";
 import { HeaderFilterChip } from "@/components/header/HeaderFilterChip";
@@ -38,6 +42,7 @@ const LIFE_STAGE_FILTERS: { value: LifeStage | "all"; label: string }[] = [
 ];
 
 export default function BudgetTemplatesScreen() {
+  const budgetTemplates = useFeatureIntro("budget-templates", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator(DEFAULT_BOTTOM_HEIGHT);
   const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const insets = useSafeAreaInsets();
@@ -226,11 +231,13 @@ export default function BudgetTemplatesScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-[#0A0A0A]">
+      <FeatureIntroSheet intro={FEATURE_INTROS["budget-templates"]} isOpen={budgetTemplates.isOpen} onOpenChange={budgetTemplates.onOpenChange} />
       <StandardHeader
         title="Budget Templates"
         leading={<BackButton />}
         centered
         bottom={lifeStageBottom}
+        actions={[<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />]}
       />
 
       <FlashList

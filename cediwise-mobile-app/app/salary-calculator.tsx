@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
@@ -31,6 +35,7 @@ const toNumber = (s: string) => {
 };
 
 export default function SalaryCalculatorScreen() {
+  const salaryCalculator = useFeatureIntro("salary-calculator", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const router = useRouter();
   const { user } = useAuth();
@@ -98,10 +103,12 @@ export default function SalaryCalculatorScreen() {
     <View
       style={{ flex: 1, backgroundColor: "black" }}
       className="flex-1 bg-background">
+      <FeatureIntroSheet intro={FEATURE_INTROS["salary-calculator"]} isOpen={salaryCalculator.isOpen} onOpenChange={salaryCalculator.onOpenChange} />
       <StandardHeader
         title="Tax & salary calculator"
         centered
         leading={<BackButton />}
+        actions={[<FeatureIntroButton key="intro" title="Tax and salary calculator" onPress={salaryCalculator.open} />]}
       />
 
       <KeyboardAvoidingView

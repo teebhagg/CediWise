@@ -1,3 +1,4 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
@@ -28,6 +29,9 @@ import { StandardHeader } from "@/components/CediWiseHeader";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { useBudget } from "@/hooks/useBudget";
 import { useTierContext } from "@/contexts/TierContext";
 import { useDebts } from "@/hooks/useDebts";
@@ -45,6 +49,7 @@ export default function DebtDashboardScreen() {
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const { user, isLoading: authLoading } = useAuth();
+  const debtIntro = useFeatureIntro("debt", user?.id);
   const { canAccessBudget, isLoading: tierLoading } = useTierContext();
   const tierGateLoading = authLoading || tierLoading;
   const router = useRouter();
@@ -430,7 +435,7 @@ export default function DebtDashboardScreen() {
   if (tierGateLoading) {
     return (
       <View style={styles.container}>
-        <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered />
+        <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />]} />
         <View style={styles.gateLoadingContent}>
           <ActivityIndicator
             size="large"
@@ -516,7 +521,8 @@ export default function DebtDashboardScreen() {
 
   return (
     <View style={styles.container}>
-      <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered />
+      <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />]} />
+      <FeatureIntroSheet intro={FEATURE_INTROS.debt} isOpen={debtIntro.isOpen} onOpenChange={debtIntro.onOpenChange} />
 
       <FlashList
         data={activeDebts}

@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import { BackButton } from '@/components/BackButton';
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from '@/components/CediWiseHeader';
@@ -12,6 +16,7 @@ import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function BudgetIncomeScreen() {
+  const budgetIncome = useFeatureIntro("budget-income", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -24,7 +29,7 @@ export default function BudgetIncomeScreen() {
   if (!user?.id) {
     return (
       <View style={{ flex: 1, backgroundColor: 'black' }}>
-        <StandardHeader title="Income Sources" leading={<BackButton />} centered />
+        <StandardHeader title="Income Sources" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Income Sources" onPress={budgetIncome.open} />]} />
         <View className="px-5 py-4" style={{ paddingTop: headerPadding }}>
           <Text className="text-slate-400 mt-8 text-center">Sign in to manage income sources.</Text>
         </View>
@@ -35,7 +40,7 @@ export default function BudgetIncomeScreen() {
   if (!derived.cycleIsSet) {
     return (
       <View style={{ flex: 1, backgroundColor: 'black' }}>
-        <StandardHeader title="Income Sources" leading={<BackButton />} centered />
+        <StandardHeader title="Income Sources" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Income Sources" onPress={budgetIncome.open} />]} />
         <View className="px-5 py-4" style={{ paddingTop: headerPadding }}>
           <Text className="text-slate-400 mt-8 text-center">
             Set up your budget cycle first.
@@ -47,7 +52,8 @@ export default function BudgetIncomeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }}>
-      <StandardHeader title="Income Sources" leading={<BackButton />} centered />
+      <FeatureIntroSheet intro={FEATURE_INTROS["budget-income"]} isOpen={budgetIncome.isOpen} onOpenChange={budgetIncome.onOpenChange} />
+      <StandardHeader title="Income Sources" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Income Sources" onPress={budgetIncome.open} />]} />
       <ScrollView
         className="px-5"
         contentContainerStyle={{ paddingTop: headerPadding + 12, paddingBottom: 100 }}

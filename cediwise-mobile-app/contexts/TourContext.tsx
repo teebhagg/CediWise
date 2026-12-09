@@ -1,6 +1,7 @@
 import { CediTourCard } from "@/components/tour/CediTourCard";
 import {
   ONBOARDING_END_STEP_KEYS,
+  ONBOARDING_CONTINUING_END_KEYS,
   ONBOARDING_SEGMENT_FIRST_STEP_KEYS,
   ONBOARDING_STEP_GROUPS,
   STEPS_ORDER,
@@ -145,7 +146,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       <CediTourCard
         {...props}
         isFirst={ONBOARDING_SEGMENT_FIRST_STEP_KEYS.has(props.step.key)}
-        isLast={props.isLast || ONBOARDING_END_STEP_KEYS.has(props.step.key)}
+        isLast={props.isLast || (ONBOARDING_END_STEP_KEYS.has(props.step.key) && !ONBOARDING_CONTINUING_END_KEYS.has(props.step.key))}
         nextLabel={props.step.key === "state1-home-budget-tab" ? "Go" : undefined}
         next={handleNext}
         prev={props.prev}

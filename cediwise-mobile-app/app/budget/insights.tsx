@@ -1,3 +1,7 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { IOSHeaderButton } from "@/components/header/IOSHeaderButton";
 import { BackButton } from '@/components/BackButton';
 import {
@@ -48,6 +52,7 @@ import { Card } from "@/components/Card";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 export default function BudgetInsightsScreen() {
+  const budgetInsights = useFeatureIntro("budget-insights", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
@@ -222,7 +227,7 @@ export default function BudgetInsightsScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={{ flex: 1, backgroundColor: 'black' }}>
-        <ExpandedHeader scrollY={scrollY} title="Spending Insights" leading={<BackButton />} />
+        <ExpandedHeader scrollY={scrollY} title="Spending Insights" leading={<BackButton />} actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]} />
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
@@ -250,7 +255,7 @@ export default function BudgetInsightsScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={{ flex: 1, backgroundColor: 'black' }}>
-        <ExpandedHeader scrollY={scrollY} title="Spending Insights" leading={<BackButton />} />
+        <ExpandedHeader scrollY={scrollY} title="Spending Insights" leading={<BackButton />} actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]} />
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
@@ -279,6 +284,7 @@ export default function BudgetInsightsScreen() {
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={{ flex: 1, backgroundColor: 'black' }}>
+      <FeatureIntroSheet intro={FEATURE_INTROS["budget-insights"]} isOpen={budgetInsights.isOpen} onOpenChange={budgetInsights.onOpenChange} />
       <ExpandedHeader
         scrollY={scrollY}
         title="Spending Insights"
@@ -306,6 +312,7 @@ export default function BudgetInsightsScreen() {
             onPress: () => setChartType('donut'),
           },
         ]}
+        actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]}
       />
 
       <AnimatedFlashList

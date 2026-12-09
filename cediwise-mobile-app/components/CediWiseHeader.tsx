@@ -136,6 +136,7 @@ const HEADER_SYSTEM_IMAGES = {
   filters: "line.3.horizontal.decrease",
   "month-select": "calendar",
   "how-to-import": "book.closed",
+  intro: "questionmark.circle",
   "capture-settings": "gearshape",
   delete: "trash",
   save: "checkmark",

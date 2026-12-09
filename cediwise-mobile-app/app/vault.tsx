@@ -1,3 +1,4 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { FlashList } from "@shopify/flash-list";
@@ -5,6 +6,9 @@ import { Stack } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Landmark, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -53,6 +57,7 @@ function VaultScreenInner() {
   const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const vaultIntro = useFeatureIntro("savings-vault", user?.id);
   const deposits = useVaultStore((s) => s.deposits);
   const summary = useVaultStore((s) => s.summary);
   const isLoading = useVaultStore((s) => s.isLoading);
@@ -203,11 +208,13 @@ function VaultScreenInner() {
   return (
     <View className="flex-1 bg-black">
       <Stack.Screen options={{ headerShown: false }} />
+      <FeatureIntroSheet intro={FEATURE_INTROS["savings-vault"]} isOpen={vaultIntro.isOpen} onOpenChange={vaultIntro.onOpenChange} />
       <StandardHeader
         title="Savings Vault"
         leading={<BackButton />}
         centered
         actions={[
+        <FeatureIntroButton key="intro" title="Savings Vault" onPress={vaultIntro.open} />,
           <Pressable
             key="vault-starting-balance"
             onPress={openStartingBalanceDialog}

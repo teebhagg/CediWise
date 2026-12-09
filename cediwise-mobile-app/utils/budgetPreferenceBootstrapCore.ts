@@ -6,6 +6,7 @@ import {
   hasMeaningfulPreferenceSignals,
 } from "@/utils/budgetFromPreferences";
 import { findPrimaryIncomeSource } from "@/utils/incomeSourceHelpers";
+import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
 
 export type BudgetPreferenceBootstrapFns = {
   setupBudget: (params: {
@@ -101,23 +102,25 @@ export async function runBudgetPreferenceBootstrapCore(
   try {
     const allocation = computeIntelligentAllocationFromProfile(vitals, taxConfig);
     const existingPrimary = findPrimaryIncomeSource(state?.incomeSources);
+    // Same stale-revision retry the vitals wizard uses: the wizard and this bootstrap can write concurrently.
+    const retryWrite = <T,>(run: () => Promise<T>) => retryOnStateRevisionChange(run, 3, reload);
     if (existingPrimary) {
-      await updateIncomeSource(existingPrimary.id, {
+      await retryWrite(() => updateIncomeSource(existingPrimary.id, {
         name: existingPrimary.name || "Primary income",
         type: "primary",
         amount: vitals.stable_salary,
         applyDeductions: vitals.auto_tax,
-      });
+      }));
     } else {
-      await addIncomeSource({
+      await retryWrite(() => addIncomeSource({
         name: "Primary income",
         type: "primary",
         amount: vitals.stable_salary,
         applyDeductions: vitals.auto_tax,
-      });
+      }));
     }
     if (isCancelled()) return "skipped";
-    await setupBudget({
+    await retryWrite(() => setupBudget({
       paydayDay: payday,
       needsPct: allocation.needsPct,
       wantsPct: allocation.wantsPct,
@@ -125,7 +128,7 @@ export async function runBudgetPreferenceBootstrapCore(
       interests: vitals.interests,
       seedCategories: true,
       lifeStage: vitals.life_stage ?? null,
-    });
+    }));
     if (isCancelled()) return "skipped";
     await recalculateBudget();
     await reload();

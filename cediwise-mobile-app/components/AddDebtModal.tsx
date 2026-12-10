@@ -5,6 +5,16 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { AppDialog } from './AppDialog';
 import { AppTextField } from "./AppTextField";
+import { NativeDateSelection } from "./common/NativeDateSelection";
+
+const toYmd = (date: Date) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+
+/** Local calendar date; `new Date("YYYY-MM-DD")` would be read as UTC. */
+const fromYmd = (ymd: string) => {
+  const [year, month, day] = ymd.split("-").map(Number);
+  return new Date(year, month - 1, day);
+};
 import type {
   DebtInterestRatePeriod,
   DebtLoanType,
@@ -294,6 +304,7 @@ export function AddDebtModal({
           label="Repayment frequency"
           values={["monthly", "weekly", "biweekly", "twice_monthly", "daily", "quarterly", "other", "unknown"]}
           selected={repaymentFrequency}
+          hints={REPAYMENT_FREQUENCY_HINTS}
           onSelect={(value) => {
             const nextFrequency = value as DebtRepaymentFrequency;
             if (nextFrequency !== repaymentFrequency) {
@@ -307,6 +318,7 @@ export function AddDebtModal({
           label="Loan type"
           values={["unspecified", "reducing_balance", "flat_rate", "fixed_total"]}
           selected={loanType}
+          hints={LOAN_TYPE_HINTS}
           onSelect={(value) => {
             const nextType = value as DebtLoanType;
             setLoanType(nextType);
@@ -368,18 +380,29 @@ export function AddDebtModal({
         ) : null}
 
         <View style={styles.field}>
-          <AppTextField
-            label="Next payment date (optional)"
-            value={nextPaymentDate}
-            onChangeText={setNextPaymentDate}
-            placeholder="YYYY-MM-DD"
-          />
+          <Text style={styles.optionLabel}>Next payment date (optional)</Text>
+          <View style={styles.dateSlot}>
+            <NativeDateSelection
+              value={nextPaymentDate ? fromYmd(nextPaymentDate) : new Date()}
+              onChange={(date) => setNextPaymentDate(toYmd(date))}
+            />
+          </View>
+          {nextPaymentDate ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear next payment date"
+              onPress={() => setNextPaymentDate("")}
+              style={styles.clearDate}>
+              <Text style={styles.clearDateText}>Clear date</Text>
+            </Pressable>
+          ) : null}
         </View>
 
         <OptionField
           label="Early payment treatment"
           values={["unknown", "reduces_cost", "does_not_reduce_total", "not_allowed"]}
           selected={prepaymentTreatment}
+          hints={EARLY_PAYMENT_HINTS}
           onSelect={(value) => setPrepaymentTreatment(value as DebtPrepaymentTreatment)}
         />
 
@@ -389,16 +412,43 @@ export function AddDebtModal({
   );
 }
 
+const REPAYMENT_FREQUENCY_HINTS: Record<string, string> = {
+  monthly: "Paid once a month.",
+  weekly: "Paid once a week.",
+  biweekly: "Paid every two weeks.",
+  twice_monthly: "Paid twice a month.",
+  daily: "Paid every day.",
+  quarterly: "Paid every three months.",
+  other: "A schedule not listed here.",
+  unknown: "Not sure yet. You can change this later.",
+};
+
+const LOAN_TYPE_HINTS: Record<string, string> = {
+  unspecified: "Not sure yet, or the loan doesn't fit the other types.",
+  reducing_balance: "Interest is charged on the amount still owed.",
+  flat_rate: "Interest is calculated on the original amount borrowed.",
+  fixed_total: "A fixed total is repaid over the term.",
+};
+
+const EARLY_PAYMENT_HINTS: Record<string, string> = {
+  unknown: "Not sure how early payments are handled.",
+  reduces_cost: "Paying early lowers the total interest.",
+  does_not_reduce_total: "Paying early doesn't lower the total you owe.",
+  not_allowed: "Early payments aren't permitted.",
+};
+
 function OptionField({
   label,
   values,
   selected,
   onSelect,
+  hints,
 }: {
   label: string;
   values: string[];
   selected: string;
   onSelect: (value: string) => void;
+  hints?: Record<string, string>;
 }) {
   return (
     <View style={styles.field}>
@@ -421,6 +471,7 @@ function OptionField({
           );
         })}
       </View>
+      {hints?.[selected] ? <Text style={styles.optionHint}>{hints[selected]}</Text> : null}
     </View>
   );
 }
@@ -444,6 +495,10 @@ const styles = StyleSheet.create({
   },
   field: { gap: 6 },
   balanceNote: { color: "#94a3b8", fontSize: 12, lineHeight: 18 },
+  dateSlot: { width: "100%", alignSelf: "stretch", marginTop: 14 },
+  optionHint: { color: "#94a3b8", fontSize: 12, lineHeight: 17, marginTop: 4 },
+  clearDate: { alignSelf: "flex-start", paddingVertical: 4 },
+  clearDateText: { color: "#6ee7b7", fontSize: 13, fontWeight: "600" },
   optionLabel: { color: "#cbd5e1", fontSize: 13, fontWeight: "600" },
   optionWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
   option: {

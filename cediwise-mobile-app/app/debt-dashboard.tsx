@@ -962,6 +962,7 @@ const styles = StyleSheet.create({
   },
   insightCardContainer: {
     flex: 1,
+    alignSelf: "stretch",
   },
   assistantButton: {
     width: "100%",
@@ -974,6 +975,7 @@ const styles = StyleSheet.create({
     fontSize: 15,
   },
   insightCard: {
+    flex: 1,
     padding: 16,
     gap: 8,
   },

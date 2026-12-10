@@ -968,6 +968,35 @@ describe("atomic debt-payment outbox sync", () => {
     });
   });
 
+  it("retries a payment after a lost response with the same client id and clears it once", async () => {
+    const queued = mutation("record_debt_payment", {
+      client_id: clientId,
+      debt_id: debtId,
+      amount: 20,
+      budget_transaction_id: transactionId,
+      cycle_id: cycleId,
+      category_id: null,
+      occurred_at: "2026-12-07T12:00:00.000Z",
+      interest_rate_at_payment: null,
+    });
+    items = [queued];
+    // First response is lost after the server may already have committed the payment.
+    (supabase!.rpc as jest.Mock)
+      .mockResolvedValueOnce({ data: null, error: { message: "fetch failed", code: "" } })
+      .mockResolvedValueOnce({ data: null, error: null });
+
+    await expect(trySyncMutation(userId, queued)).resolves.toMatchObject({ ok: false });
+    expect(items).toHaveLength(1);
+
+    await flushBudgetQueue(userId);
+
+    const calls = (supabase!.rpc as jest.Mock).mock.calls.filter(([name]) => name === "record_debt_payment");
+    expect(calls).toHaveLength(2);
+    expect(calls[1]).toEqual(calls[0]);
+    expect(calls[0][1]).toMatchObject({ p_client_id: clientId });
+    expect(items).toHaveLength(0);
+  });
+
   it("does not send a payment while its queued debt create is still offline", async () => {
     const debtCreate: BudgetMutation = {
       id: "55555555-5555-4555-8555-555555555556",

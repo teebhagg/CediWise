@@ -2278,8 +2278,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     mutationIds: string[];
   }> => {
     if (!userId) return { success: false, count: 0, mutationIds: [] };
-    const drafts = useBudgetStore.getState().getDraftBatchTransactions();
-    if (drafts.length === 0)
+    if (useBudgetStore.getState().getDraftBatchTransactions().length === 0)
       return { success: true, count: 0, mutationIds: [] };
 
     let successCount = 0;
@@ -2291,6 +2290,14 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       release = await beginBatchHandoff(userId);
     } catch {
       return { success: false, count: 0, mutationIds };
+    }
+
+    // Read the drafts only after the handoff: an in-progress edit or removal must
+    // finish first, so a stale or removed draft cannot be posted.
+    const drafts = useBudgetStore.getState().getDraftBatchTransactions();
+    if (drafts.length === 0) {
+      release();
+      return { success: true, count: 0, mutationIds: [] };
     }
 
     try {

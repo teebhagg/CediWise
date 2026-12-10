@@ -23,6 +23,7 @@ export type UseRecurringExpensesReturn = {
   updateRecurringExpense: (
     id: string,
     params: UpdateRecurringExpenseParams,
+    options?: Parameters<ReturnType<typeof useRecurringExpensesStore.getState>["updateRecurringExpense"]>[2],
   ) => Promise<string>;
   deleteRecurringExpense: (id: string) => Promise<void>;
   getMonthlyTotal: (bucket?: BudgetBucket) => number;

@@ -997,6 +997,38 @@ describe("atomic debt-payment outbox sync", () => {
     expect(items).toHaveLength(0);
   });
 
+  describe("debt payment persistence boundary", () => {
+    const paymentPayload = () => ({
+      client_id: clientId,
+      debt_id: debtId,
+      amount: 20,
+      budget_transaction_id: transactionId,
+      cycle_id: cycleId,
+      category_id: null,
+      occurred_at: "2026-12-07T12:00:00.000Z",
+      interest_rate_at_payment: null,
+    });
+
+    it("keeps a payment queued when the server cannot be reached", async () => {
+      const queued = mutation("record_debt_payment", paymentPayload());
+      items = [queued];
+      (supabase!.rpc as jest.Mock).mockResolvedValueOnce({ data: null, error: { code: "", message: "fetch failed" } });
+
+      const result = await trySyncMutation(userId, queued);
+      expect(result).toMatchObject({ ok: false });
+      expect(result).not.toMatchObject({ terminal: true });
+      expect(items).toHaveLength(1);
+    });
+
+    it("acknowledges a payment only after the RPC succeeds", async () => {
+      const queued = mutation("record_debt_payment", paymentPayload());
+      items = [queued];
+      (supabase!.rpc as jest.Mock).mockResolvedValueOnce({ data: null, error: null });
+
+      await expect(trySyncMutation(userId, queued)).resolves.toEqual({ ok: true });
+    });
+  });
+
   it("does not send a payment while its queued debt create is still offline", async () => {
     const debtCreate: BudgetMutation = {
       id: "55555555-5555-4555-8555-555555555556",

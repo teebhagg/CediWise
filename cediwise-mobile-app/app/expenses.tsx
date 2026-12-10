@@ -44,6 +44,7 @@ import { formatCurrency } from "@/utils/formatCurrency";
 import { createReconnectRetryGate } from "@/utils/reconnectRetry";
 import { unsyncedExpenseStatus } from "@/utils/unsyncedExpenses";
 import { confirmExportAllowed, shouldInvalidatePreparedExpenseExport } from "@/utils/expenseExportEntitlement";
+import { loadBudgetQueue } from "@/utils/budgetStorage";
 import { getStandardHeaderBodyOffsetTop, getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 
 type ExpenseSection = {
@@ -58,6 +59,7 @@ type ExpenseSection = {
  * (offline icon, calendar, add) must fit inside it; otherwise they overflow
  * into the title, which is what made the Offline pill overlap "Expenses".
  */
+const PENDING_HISTORY_WRITE_KINDS: string[] = ["insert_transaction", "update_transaction", "delete_transaction", "upsert_category", "archive_category", "update_category_limit", "delete_category"];
 const EXPENSES_HEADER_SIDE_WIDTH = 128;
 
 function monthYearKey(iso: string | Date, timeZone: string): string {
@@ -152,7 +154,7 @@ export default function ExpensesScreen() {
   const visibleTxToDelete = isActionOwnerCurrent && txToDelete?.userId === user?.id ? txToDelete : null;
   const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const hasPendingHistoryWrite = (queue?.items ?? []).some((item) =>
-    ["insert_transaction", "update_transaction", "delete_transaction", "upsert_category", "archive_category", "update_category_limit", "delete_category"].includes(item.kind),
+    PENDING_HISTORY_WRITE_KINDS.includes(item.kind),
   );
   const expenseHistory = useExpenseHistory(user?.id ? {
     userId: user.id,
@@ -359,6 +361,13 @@ export default function ExpensesScreen() {
       const assertCanExport = async () => {
         if (preparedExport.generation !== exportGenerationRef.current) throw new Error("The export changed. Prepare it again before saving or sharing.");
         await assertExportOwner();
+        // iOS: a change made or queued after preparation would be missing from the file. Android is handled separately.
+        if (Platform.OS === "ios") {
+          const queued = (await loadBudgetQueue(preparedExport.ownerId)).items;
+          if (queued.some((item) => PENDING_HISTORY_WRITE_KINDS.includes(item.kind))) {
+            throw new Error("Sync pending changes before sharing a complete history. Prepare the export again.");
+          }
+        }
         if (preparedExport.generation !== exportGenerationRef.current) throw new Error("The export changed. Prepare it again before saving or sharing.");
       };
       if (Platform.OS === "android") {

@@ -122,6 +122,7 @@ export default function RecurringExpensesScreen() {
   const {
     recurringExpenses,
     isLoading,
+    error: loadError,
     budgetQueueFlushError,
     clearBudgetQueueFlushError,
     addRecurringExpense,
@@ -329,7 +330,7 @@ export default function RecurringExpensesScreen() {
                 autoAllocate: payload.autoAllocate,
                 categoryId: payload.categoryId,
                 endDate: payload.endDate,
-              });
+              }, { expectedVersion: editing.version });
               return;
             }
             await addRecurringExpense({
@@ -590,7 +591,19 @@ export default function RecurringExpensesScreen() {
           </Card>
         </Animated.View>
 
-        {recurringExpenses.length === 0 && !isLoading && (
+        {recurringExpenses.length === 0 && !isLoading && loadError ? (
+          <Animated.View entering={FadeInDown.duration(300).delay(100)}>
+            <Card style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>Could not load recurring expenses</Text>
+              <Text style={styles.emptyText}>{loadError}</Text>
+              <Pressable accessibilityRole="button" onPress={() => void refresh()}>
+                <Text style={styles.summarySubtext}>Try again</Text>
+              </Pressable>
+            </Card>
+          </Animated.View>
+        ) : null}
+
+        {recurringExpenses.length === 0 && !isLoading && !loadError && (
           <Animated.View entering={FadeInDown.duration(300).delay(100)}>
             <Card style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>No Recurring Expenses</Text>

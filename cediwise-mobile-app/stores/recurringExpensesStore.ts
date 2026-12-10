@@ -278,7 +278,7 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
           recurringFromRow,
         );
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = toLocalDateYmd(new Date());
         const pendingRecurringUpdates = new Set(
           [...queuedBefore, ...queuedAfter]
             .filter((m) => m.kind === "update_recurring_expense")
@@ -318,6 +318,8 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
           );
         }
 
+        // The expiry write above is awaited; an account switch during it must not publish these plans.
+        if (get().userId !== startUserId) return;
         set({
           recurringExpenses: keepIfSame(get().recurringExpenses, expenses),
         });

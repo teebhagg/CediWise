@@ -61,3 +61,10 @@ it("folds pending uploads into the same notice", () => {
   });
   expect(syncNoticeCopy(["budget", "setup"]).title).toBe("Some data may be out of date");
 });
+
+it("retries a source by itself once per cooldown", () => {
+  const { areasDueForRetry } = require("@/utils/homeSyncNotice");
+  expect(areasDueForRetry(["profile", "choice"], {}, 1_000)).toEqual(["profile", "choice"]);
+  expect(areasDueForRetry(["profile", "choice"], { profile: 1_000 }, 30_000)).toEqual(["choice"]);
+  expect(areasDueForRetry(["profile"], { profile: 1_000 }, 61_000)).toEqual(["profile"]);
+});

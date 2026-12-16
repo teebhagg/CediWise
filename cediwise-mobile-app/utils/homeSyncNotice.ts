@@ -41,3 +41,16 @@ export async function refreshStaleSyncAreas(
 ): Promise<void> {
   await Promise.allSettled(areas.map((area) => refreshers[area]()));
 }
+
+/**
+ * Sources to retry without being asked. The cooldown stops a refresh that clears
+ * its own error before failing again from retrying in a loop.
+ */
+export function areasDueForRetry(
+  areas: SyncArea[],
+  lastTried: Partial<Record<SyncArea, number>>,
+  now: number,
+  cooldownMs = 60_000,
+): SyncArea[] {
+  return areas.filter((area) => now - (lastTried[area] ?? -cooldownMs) >= cooldownMs);
+}

@@ -6,7 +6,7 @@ import { useProfileVitalsStore } from "@/stores/profileVitalsStore";
 import { useVaultStore } from "@/stores/vaultStore";
 import { Bell, MessageSquareText, Plus, RefreshCw, Smartphone, WifiOff } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import Animated from "react-native-reanimated";
@@ -34,7 +34,7 @@ import { VitalHeroSkeleton } from "@/components/features/home/VitalHeroSkeleton"
 import { WhatsNewGuideCard } from "@/components/features/home/WhatsNewGuideCard";
 import { useHomeScreenState } from "@/components/features/home/useHomeScreenState";
 import { MoMoImportStatusCard } from "@/components/features/momo/MoMoImportStatusCard";
-import { refreshStaleSyncAreas, staleSyncAreas, syncNoticeCopy } from "@/utils/homeSyncNotice";
+import { areasDueForRetry, refreshStaleSyncAreas, staleSyncAreas, syncNoticeCopy, type SyncArea } from "@/utils/homeSyncNotice";
 import { NotificationOptInCard } from "@/components/features/home/NotificationOptInCard";
 import { AuthRecoveryReminder } from "@/components/features/auth/AuthRecoveryReminder";
 import { Card } from "@/components/Card";
@@ -423,6 +423,39 @@ export default function DashboardScreen() {
     choice: () => retryVitalsSkipSync(),
   });
 
+  // Retry by itself first; the card is only for what still fails while online.
+  const lastAutoRetry = useRef<Partial<Record<SyncArea, number>>>({});
+  const [autoRetrying, setAutoRetrying] = useState(false);
+  const staleKey = staleAreas.join();
+  useEffect(() => {
+    if (isConnected === false) {
+      lastAutoRetry.current = {}; // reconnecting retries at once
+      return;
+    }
+    const now = Date.now();
+    const due = areasDueForRetry(staleAreas, lastAutoRetry.current, now);
+    if (!userId || due.length === 0) return;
+    for (const area of due) lastAutoRetry.current[area] = now;
+    setAutoRetrying(true);
+    // Same refreshers as "Try again", without its success and failure toasts.
+    void refreshStaleSyncAreas(due, {
+      budget: () => handleRefresh(),
+      profile: () => useProfileVitalsStore.getState().refresh(),
+      vault: () => useVaultStore.getState().refreshFromRemote(),
+      updates: () => useAnnouncementInboxStore.getState().refresh(userId),
+      setup: async () => {
+        const result = await retryPendingPersonalizationSetup(userId);
+        setPersonalizationSyncPending(!result.ok);
+        if (result.ok) await useProfileVitalsStore.getState().refresh({ force: true });
+      },
+      choice: async () => {
+        if (await retryPendingVitalsSkipSync(userId)) setVitalsSkipSyncPending(false);
+      },
+    }).finally(() => setAutoRetrying(false));
+    // staleKey stands in for staleAreas, which is a new array on every render.
+  }, [staleKey, isConnected, userId]);
+  const showSyncNotice = staleAreas.length > 0 && !autoRetrying && isConnected !== false;
+
   const enableNotifications = useCallback(async () => {
     if (!userId || enablingNotifications) return;
     setEnablingNotifications(true);
@@ -652,7 +685,7 @@ export default function DashboardScreen() {
               </Pressable>
             </Card>
           )}
-          {staleAreas.length > 0 ? (
+          {showSyncNotice ? (
             <StatusCard
               title={staleCopy.title}
               detail={staleCopy.detail}

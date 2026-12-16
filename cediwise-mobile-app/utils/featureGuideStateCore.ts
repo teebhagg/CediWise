@@ -86,10 +86,6 @@ export function snoozeCard(meta: WhatsNewCardMeta, now: number): WhatsNewCardMet
   };
 }
 
-/**
- * The one entry to announce: the newest the account has not opened or dismissed.
- * While that entry is snoozed nothing else takes its place.
- */
 /** Entries the account has not seen at their current revision, newest first. */
 export function pendingWhatsNewEntries<T extends { key: string; revision: number }>({
   entries,
@@ -104,6 +100,10 @@ export function pendingWhatsNewEntries<T extends { key: string; revision: number
   });
 }
 
+/**
+ * The one entry to announce: the newest the account has not opened or dismissed.
+ * While that entry is snoozed nothing else takes its place.
+ */
 export function pickWhatsNewEntry<T extends { key: string; revision: number }>({
   entries,
   states,
@@ -120,4 +120,15 @@ export function pickWhatsNewEntry<T extends { key: string; revision: number }>({
   if (!unseen) return null;
   const until = currentCardMeta(meta[unseen.key], unseen.revision).snoozedUntil;
   return until && Date.parse(until) > now ? null : unseen;
+}
+
+/**
+ * The entry behind the Home card. Several pending entries share one card that
+ * cannot be snoozed, so an earlier snooze on the newest one does not apply.
+ */
+export function pickWhatsNewCardEntry<T extends { key: string; revision: number }>(
+  input: Parameters<typeof pickWhatsNewEntry<T>>[0],
+): T | null {
+  const pending = pendingWhatsNewEntries(input);
+  return pending.length > 1 ? pending[0] : pickWhatsNewEntry(input);
 }

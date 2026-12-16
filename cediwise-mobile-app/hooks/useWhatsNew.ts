@@ -15,7 +15,7 @@ import {
   canShowWhatsNew,
   currentCardMeta,
   pendingWhatsNewEntries,
-  pickWhatsNewEntry,
+  pickWhatsNewCardEntry,
   snoozeCard,
   WHATS_NEW_MAX_SNOOZES,
   type FirstRunGuideStatus,
@@ -99,7 +99,7 @@ export function useWhatsNew({
   // Several unseen features collapse into one card that opens the full list.
   const batch = pending.length > 1;
   const entry = cardAllowed
-    ? pickWhatsNewEntry({ entries: WHATS_NEW_ENTRIES, ...loaded! })
+    ? pickWhatsNewCardEntry({ entries: WHATS_NEW_ENTRIES, ...loaded! })
     : null;
   const display = batch
     ? {

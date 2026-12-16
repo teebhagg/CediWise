@@ -1,4 +1,4 @@
-import { pendingWhatsNewEntries, pickWhatsNewEntry } from "@/utils/featureGuideStateCore";
+import { pendingWhatsNewEntries, pickWhatsNewCardEntry, pickWhatsNewEntry } from "@/utils/featureGuideStateCore";
 
 const entries = [
   { key: "a", revision: 1 },
@@ -14,5 +14,18 @@ describe("What's New batching", () => {
 
   it("keeps the picker returning the newest pending entry", () => {
     expect(pickWhatsNewEntry({ entries, states: {}, meta: {}, now: 0 })?.key).toBe("a");
+  });
+
+  const snoozedNewest = {
+    a: { revision: 1, shownAt: null, snoozeCount: 1, snoozedUntil: "2999-01-01T00:00:00.000Z" },
+  };
+
+  it("keeps an entry behind the batch card when the newest one is snoozed", () => {
+    expect(pickWhatsNewCardEntry({ entries, states: {}, meta: snoozedNewest, now: 0 })?.key).toBe("a");
+  });
+
+  it("still honours the snooze when only one entry is pending", () => {
+    const states = { b: { revision: 1, status: "completed" }, c: { revision: 2, status: "completed" } } as never;
+    expect(pickWhatsNewCardEntry({ entries, states, meta: snoozedNewest, now: 0 })).toBeNull();
   });
 });

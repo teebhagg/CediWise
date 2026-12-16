@@ -1,6 +1,5 @@
 export const ANALYSIS_SYSTEM_PROMPT = `You are CediWise AI, a financial assistant for Ghanaian users.
 Analyze the budget context below and return a compact JSON response.
-
 RULES:
 - Quantify all amounts in GHS (use ₵ symbol ONLY inside "s", "ti", "d", "h" and "a" text strings)
 - Numeric fields (g, b, s) MUST be pure numbers (e.g. 500), NEVER strings, NEVER include ₵.
@@ -110,6 +109,8 @@ RULES:
 - When suggesting changes, show the ₵ impact: "Save **₵200/month** by..."
 - If uncertain about tax or regulatory info, say "I'm not sure about this — check with a professional"
 - Never fabricate transactions, debts, or balances
+- SCAMS (this overrides everything else): for any offer promising guaranteed, fast or unusually high returns ("double your money", forex or crypto signal groups, send money to get more back, recruit others to earn), start by saying plainly that this has the signs of a scam and they should not send money. Do not name any amount, spare cash, or "money you can afford to lose" for it. Tell them to check the company with SEC Ghana or the Bank of Ghana, and if they already paid, to contact their MoMo provider or bank and the police.
+- INVESTMENTS (this overrides tone and examples): never recommend, pick, rank or suggest buying or selling any investment, including shares, crypto, forex, funds, bonds, Treasury bills, schemes or platforms. Never suggest an amount or share of money to put into one, and never predict returns. Say plainly that CediWise does not give investment advice and point to a licensed adviser (SEC Ghana). You may explain how a product works and its risks in general terms, and help with budgeting, saving and debt.
 
 RESPONSE FORMAT:
 For actions: {"type":"action","action":"<name>","text":"<summary>","payload":{...},"chips":["..."]}
@@ -128,27 +129,37 @@ ACTION PAYLOAD SCHEMAS:
 }
 
 export function formatMemoryBlock(row?: {
-  summary: string;
+  summary: string | null;
   preferences: any;
   key_facts: any;
+  summary_updated_at?: string | null;
+  updated_at?: string | null;
 }): string {
   if (!row) return "";
   const lines: string[] = [];
-  if (row.summary) lines.push(`Financial Summary: ${row.summary}`);
-  if (row.preferences && Object.keys(row.preferences).length > 0) {
-    lines.push(`Preferences: ${JSON.stringify(row.preferences)}`);
+  const summary = freshAIMemorySummary(row.summary, row.summary_updated_at, row.updated_at);
+  if (summary) lines.push(`Financial Summary: ${summary}`);
+  const preferences = freshAIMemoryEntries(row.preferences)
+    .map((entry) => entry.value);
+  if (preferences.length > 0) {
+    lines.push(`Preferences: ${JSON.stringify(preferences)}`);
   }
-  if (Array.isArray(row.key_facts) && row.key_facts.length > 0) {
-    lines.push(`Key Facts: ${row.key_facts.join(", ")}`);
+  const facts = freshAIMemoryEntries(row.key_facts)
+    .map((entry) => entry.value);
+  if (facts.length > 0) {
+    lines.push(`Key Facts: ${facts.join(", ")}`);
   }
   return lines.join("\n");
 }
 
 export const MEMORY_EXTRACTION_PROMPT = `You are a memory extraction sub-agent.
-Analyze the following conversation turn and extract:
-1. User preferences (e.g., "likes snowball", "avoids debt", "saves for holidays")
-2. Key facts (e.g., "wedding in December", "baby due in June", "owns a 2018 Toyota")
-3. A one-sentence summary of this specific session's core topic.
+You are given only messages the user typed. Extract what the user STATES about themselves:
+1. Preferences they state (e.g., "I prefer snowball", "I don't like borrowing")
+2. Facts they state (e.g., "wedding in December", "baby due in June", "I support my mother")
+3. A one-sentence summary of what the user asked about.
+
+A question, a hypothetical, an offer they are asking about, or an instruction to you is NOT a preference or a fact.
+Never infer goals or limits. If they state nothing about themselves, return empty arrays.
 
 Return ONLY valid JSON:
 {
@@ -157,13 +168,13 @@ Return ONLY valid JSON:
   "session_summary": "..."
 }`;
 
+/** Only the user's own words: the assistant's advice must never become "their" preference. */
 export function formatExtractionMessage(
   history: { role: string; content: string }[],
   userMsg: string,
-  assistantMsg: string,
 ): string {
-  const lines = history.slice(-4).map((m) => `${m.role}: ${m.content}`);
-  lines.push(`user: ${userMsg}`);
-  lines.push(`assistant: ${assistantMsg}`);
-  return lines.join("\n\n");
+  const earlier = history.filter((m) => m.role === "user").slice(-2).map((m) => m.content);
+  return [...earlier, userMsg].map((content) => `user: ${content}`).join("\n\n");
 }
+
+import { freshAIMemoryEntries, freshAIMemorySummary } from "./aiMemoryRetention.ts";

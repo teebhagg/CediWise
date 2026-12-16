@@ -2,7 +2,7 @@
  * ai-suggest-profile — JWT-authenticated Groq JSON profile suggestions.
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { insertCostRow, estimateGroqCostUsd } from "../_shared/ai/aiCostTracker.ts";
+import { estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
 import {
   SUGGEST_PROFILE_SYSTEM_PROMPT,
   convertToMonthlyIncome,
@@ -11,8 +11,11 @@ import {
 } from "../_shared/ai/aiSuggestPrompt.ts";
 import { normalizeProfileSuggestion } from "../_shared/ai/normalizeProfileSuggestion.ts";
 import { stripJsonFence, profileSuggestionSchema } from "../_shared/ai/aiResponseValidation.ts";
+import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
+import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
 import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
+import type { GroqCompletionResult } from "../_shared/ai/groqClient.ts";
 
 function bodyToSuggestProfileInput(body: Record<string, unknown>): Partial<SuggestProfileInput> {
   const out: Partial<SuggestProfileInput> = {};
@@ -104,6 +107,20 @@ Deno.serve(async (req) => {
   const started = Date.now();
   let userId = userData.user.id;
 
+  const aiConsent = await checkAIConsent(admin, userId);
+  if (aiConsent.unavailable) {
+    return new Response(JSON.stringify({ error: "ai_consent_status_unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  if (!aiConsent.consented) {
+    return new Response(JSON.stringify({ error: "ai_consent_required" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
   let profileBody: Record<string, unknown>;
   try {
     const parsed: unknown = await req.json();
@@ -117,23 +134,50 @@ Deno.serve(async (req) => {
       );
     }
     profileBody = parsed as Record<string, unknown>;
-  } catch (e) {
-    const detail = e instanceof Error ? e.message : "Malformed JSON";
-    return new Response(JSON.stringify({ error: "invalid_json", detail }), {
+  } catch {
+    return new Response(JSON.stringify({ error: "invalid_json", detail: "Request body must be valid JSON." }), {
       status: 400,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
 
+  const requestId = crypto.randomUUID();
+  let reserved = false;
+  let providerAttempted = false;
+  let promptCharacters = 0;
+  let reservedUsd = 0;
+  let providerResult: GroqCompletionResult | null = null;
   try {
     const promptInput = bodyToSuggestProfileInput(profileBody);
     const userPrompt = formatSuggestProfileUserPrompt(promptInput);
+    promptCharacters = SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length;
+
+    reservedUsd = estimateMaximumGroqCostUsd(SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length, 1500, [groqModel, groqFallback]);
+    const reservation = await reserveAICost(
+      admin,
+      userId,
+      requestId,
+      reservedUsd,
+    );
+    if (reservation.unavailable || !reservation.allowed) {
+      return new Response(JSON.stringify({ error: reservation.unavailable ? "ai_cost_budget_unavailable" : "ai_monthly_cost_limit_reached" }), {
+        status: reservation.unavailable ? 503 : 429,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    reserved = true;
 
     const groqResult = await groqChatCompletion({
       apiKey: groqKey,
       apiUrl: groqUrl,
       model: groqModel,
       fallbackModel: groqFallback,
+      beforeAttempt: async () => {
+        const consent = await checkAIConsent(admin, userId);
+        const allowed = isSameAIConsentEvent(consent, aiConsent.eventId);
+        providerAttempted = providerAttempted || allowed;
+        return allowed;
+      },
       stream: false,
       jsonMode: true,
       maxTokens: 1500,
@@ -142,24 +186,14 @@ Deno.serve(async (req) => {
         { role: "user", content: userPrompt },
       ],
     });
+    providerResult = groqResult;
 
     const rawContent = stripJsonFence(groqResult.content);
-    if (Deno.env.get("DEBUG_AI") === "true") {
-      console.log("[ai-suggest-profile] Raw AI content:", rawContent);
-    }
     let parsed;
     try {
       parsed = JSON.parse(rawContent);
-    } catch (e) {
-      if (Deno.env.get("DEBUG_AI") === "true") {
-        console.error("[ai-suggest-profile] JSON Parse Error. Raw content:", rawContent);
-      } else {
-        console.error(
-          "[ai-suggest-profile] JSON Parse Error. Content length:",
-          rawContent.length,
-        );
-      }
-      throw new Error(`Failed to parse AI response as JSON: ${e instanceof Error ? e.message : String(e)}`);
+    } catch {
+      throw new Error("AI response JSON parse failed");
     }
 
     const validated = profileSuggestionSchema.parse(parsed);
@@ -180,16 +214,31 @@ Deno.serve(async (req) => {
     const elapsed = Date.now() - started;
 
     // Track costs
-    const costUsd = estimateGroqCostUsd(groqResult.inputTokens, groqResult.outputTokens);
-    await insertCostRow(admin, {
-      user_id: userId,
+    const costUsd = estimateGroqCostWithFallbackAllowance(
+      groqModel,
+      groqResult.model,
+      groqResult.inputTokens,
+      groqResult.outputTokens,
+      SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length,
+      1500,
+    );
+    await settleAICost(admin, {
+      requestId,
       endpoint: "ai-suggest-profile",
       model: groqResult.model,
-      input_tokens: groqResult.inputTokens,
-      output_tokens: groqResult.outputTokens,
-      cost_usd: costUsd,
-      response_time_ms: elapsed,
-    }).catch(e => console.error("[ai-suggest-profile] Cost log failed:", e));
+      inputTokens: groqResult.inputTokens,
+      outputTokens: groqResult.outputTokens,
+      costUsd,
+      responseTimeMs: elapsed,
+    });
+    reserved = false;
+    const consentAfterInference = await checkAIConsent(admin, userId);
+    if (!isSameAIConsentEvent(consentAfterInference, aiConsent.eventId)) {
+      return new Response(JSON.stringify({ error: consentAfterInference.unavailable ? "ai_consent_status_unavailable" : "ai_consent_required" }), {
+        status: consentAfterInference.unavailable ? 503 : 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     return new Response(
       JSON.stringify({
@@ -205,31 +254,62 @@ Deno.serve(async (req) => {
     );
   } catch (e) {
     const elapsed = Date.now() - started;
-    const msg = e instanceof Error ? e.message : String(e);
-    
-    // Check if it's a ZodError for better logging
-    if (e && typeof e === 'object' && 'issues' in e) {
-      const issues = JSON.stringify(e.issues, null, 2);
-      console.error("[ai-suggest-profile] Validation Error:", issues);
-      return new Response(JSON.stringify({ error: "validation_failed", detail: issues }), {
+
+    if (reserved) {
+      try {
+        if (providerResult) {
+          await settleAICost(admin, {
+            requestId,
+            endpoint: "ai-suggest-profile",
+            model: providerResult.model,
+            inputTokens: providerResult.inputTokens,
+            outputTokens: providerResult.outputTokens,
+            costUsd: estimateGroqCostWithFallbackAllowance(
+              groqModel,
+              providerResult.model,
+              providerResult.inputTokens,
+              providerResult.outputTokens,
+              promptCharacters,
+              1500,
+            ),
+            responseTimeMs: elapsed,
+            status: "error",
+          });
+        } else if (providerAttempted) {
+          await settleAICost(admin, {
+            requestId,
+            endpoint: "ai-suggest-profile",
+            model: groqModel,
+            inputTokens: null,
+            outputTokens: null,
+            costUsd: reservedUsd,
+            responseTimeMs: elapsed,
+            status: "error",
+          });
+        } else {
+          await releaseAICost(admin, requestId);
+        }
+      } catch (costError) {
+        console.error("[ai-suggest-profile] Cost finalization failed", safeAIErrorName(costError));
+      }
+    }
+
+    if (e && typeof e === "object" && "issues" in e) {
+      const issueCount = Array.isArray(e.issues) ? e.issues.length : 0;
+      console.error("[ai-suggest-profile] Validation failed", issueCount);
+      return new Response(JSON.stringify({
+        error: "validation_failed",
+        detail: "The AI response did not match the expected format",
+      }), {
         status: 422,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     } else {
-      const stack = e instanceof Error ? e.stack : undefined;
-      console.error("[ai-suggest-profile] Internal error (sanitized for client):", msg, stack ?? "");
+      console.error(
+        "[ai-suggest-profile] Internal error:",
+        safeAIErrorName(e),
+      );
     }
-
-    await insertCostRow(admin, {
-      user_id: userId,
-      endpoint: "ai-suggest-profile",
-      model: groqModel,
-      input_tokens: null,
-      output_tokens: null,
-      cost_usd: null,
-      response_time_ms: elapsed,
-      status: "error",
-    }).catch(err => console.error("[ai-suggest-profile] Cost log failed in catch:", err));
 
     return new Response(
       JSON.stringify({

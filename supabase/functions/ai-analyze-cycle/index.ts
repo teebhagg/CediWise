@@ -4,7 +4,11 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/ai/cors.ts";
-import { estimateGroqCostUsd, insertCostRow } from "../_shared/ai/aiCostTracker.ts";
+import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
+import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
+import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
+import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
+import { freshAIMemoryEntries, freshAIMemorySummary, memoryEntryText, mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -27,14 +31,55 @@ Deno.serve(async (req) => {
   const groqFetchTimeoutMs =
     Number.isFinite(groqTimeoutParsed) && groqTimeoutParsed > 0 ? groqTimeoutParsed : 5000;
 
-  if (!supabaseUrl || !serviceKey || !groqKey) {
+  // Internal/service calls: x-internal-service-token must match service role key (never send that key as Bearer).
+  // User calls: Authorization Bearer JWT must belong to body.user_id.
+  const internalToken = (req.headers.get("x-internal-service-token") ?? "").trim();
+  const authHeader = req.headers.get("Authorization");
+  const isInternalCall = internalToken !== "";
+
+  if (!isInternalCall && !authHeader?.startsWith("Bearer ")) {
+    return new Response(JSON.stringify({ error: "Missing authorization" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  if (!supabaseUrl || !serviceKey) {
     return new Response(JSON.stringify({ error: "Server misconfigured" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
 
-  let bodyParsed: { cycle_id?: string; user_id?: string };
+  // Use service role because this is an administrative background task.
+  const admin = createClient(supabaseUrl, serviceKey, {
+    auth: { autoRefreshToken: false, persistSession: false },
+  });
+
+  let authenticatedUserId: string | null = null;
+  if (internalToken !== "") {
+    if (internalToken !== serviceKey) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+  } else {
+    const jwt = authHeader.slice("Bearer ".length).trim();
+    const { data: userData, error: userErr } = await admin.auth.getUser(jwt);
+    if (userErr || !userData.user) {
+      return new Response(JSON.stringify({ error: "Unauthorized" }), {
+        status: 401,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    authenticatedUserId = userData.user.id;
+  }
+
+  let bodyParsed: unknown;
+  let requestId: string | null = null;
+  let reservedUsd = 0;
+  let providerAttempted = false;
   try {
     bodyParsed = await req.json();
   } catch {
@@ -44,8 +89,16 @@ Deno.serve(async (req) => {
     });
   }
 
-  const { cycle_id, user_id } = bodyParsed;
+  if (bodyParsed === null || typeof bodyParsed !== "object" || Array.isArray(bodyParsed)) {
+    return new Response(JSON.stringify({ error: "Invalid request body" }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
 
+  const body = bodyParsed as Record<string, unknown>;
+  const cycle_id = typeof body.cycle_id === "string" ? body.cycle_id.trim() : "";
+  const user_id = typeof body.user_id === "string" ? body.user_id.trim() : "";
   if (!cycle_id || !user_id) {
     return new Response(JSON.stringify({ error: "Missing cycle_id or user_id" }), {
       status: 400,
@@ -53,37 +106,32 @@ Deno.serve(async (req) => {
     });
   }
 
-  // Use service role because this is an administrative background task
-  const admin = createClient(supabaseUrl, serviceKey, {
-    auth: { autoRefreshToken: false, persistSession: false },
-  });
+  if (authenticatedUserId !== null && authenticatedUserId !== user_id) {
+    return new Response(JSON.stringify({ error: "Unauthorized" }), {
+      status: 401,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
 
-  // Internal/service calls: x-internal-service-token must match service role key (never send that key as Bearer).
-  // User calls: Authorization Bearer JWT must belong to body.user_id.
-  const internalToken = (req.headers.get("x-internal-service-token") ?? "").trim();
-  if (internalToken !== "") {
-    if (internalToken !== serviceKey) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-  } else {
-    const authHeader = req.headers.get("Authorization");
-    if (!authHeader?.startsWith("Bearer ")) {
-      return new Response(JSON.stringify({ error: "Missing authorization" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-    const jwt = authHeader.slice("Bearer ".length).trim();
-    const { data: userData, error: userErr } = await admin.auth.getUser(jwt);
-    if (userErr || !userData.user || userData.user.id !== user_id) {
-      return new Response(JSON.stringify({ error: "Unauthorized" }), {
-        status: 401,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
+  const aiConsent = await checkAIConsent(admin, user_id);
+  if (aiConsent.unavailable) {
+    return new Response(JSON.stringify({ error: "ai_consent_status_unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  if (!aiConsent.consented) {
+    return new Response(JSON.stringify({ error: "ai_consent_required" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  if (!groqKey) {
+    return new Response(JSON.stringify({ error: "AI provider unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
   }
 
   try {
@@ -160,11 +208,45 @@ Do NOT use markdown. Do NOT use newlines. Use the ₵ symbol for GHS.
 Data:
 ${dataString}`;
 
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), groqFetchTimeoutMs);
+    requestId = crypto.randomUUID();
+    reservedUsd = estimateMaximumGroqCostUsd(prompt.length, 150, [groqModel]);
+    const reservation = await reserveAICost(
+      admin,
+      user_id,
+      requestId,
+      reservedUsd,
+    );
+    if (reservation.unavailable || !reservation.allowed) {
+      return new Response(JSON.stringify({ error: reservation.unavailable ? "ai_cost_budget_unavailable" : "ai_monthly_cost_limit_reached" }), {
+        status: reservation.unavailable ? 503 : 429,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const consentBeforeProvider = await checkAIConsent(admin, user_id);
+    if (!isSameAIConsentEvent(consentBeforeProvider, aiConsent.eventId)) {
+      await releaseAICost(admin, requestId);
+      requestId = null;
+      return new Response(JSON.stringify({ error: consentBeforeProvider.unavailable ? "ai_consent_status_unavailable" : "ai_consent_required" }), {
+        status: consentBeforeProvider.unavailable ? 503 : 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const beforeFetchConsent = await checkAIConsent(admin, user_id);
+    if (!isSameAIConsentEvent(beforeFetchConsent, aiConsent.eventId)) {
+      await releaseAICost(admin, requestId);
+      requestId = null;
+      return new Response(JSON.stringify({ error: "ai_consent_required" }), {
+        status: 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const timeoutSignal = AbortSignal.timeout(groqFetchTimeoutMs);
 
     let res: Response;
     try {
+      providerAttempted = true;
       res = await fetch(groqUrl, {
         method: "POST",
         headers: {
@@ -177,13 +259,24 @@ ${dataString}`;
           temperature: 0.3,
           max_tokens: 150,
         }),
-        signal: controller.signal,
+        signal: timeoutSignal,
       });
     } catch (e) {
       const aborted =
         (e instanceof DOMException && e.name === "AbortError") ||
         (e instanceof Error && e.name === "AbortError");
       if (aborted) {
+        await settleAICost(admin, {
+          requestId,
+          endpoint: "ai-analyze-cycle",
+          model: groqModel,
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: reservedUsd,
+          responseTimeMs: Date.now() - started,
+          status: "error",
+        });
+        requestId = null;
         return new Response(
           JSON.stringify({
             error: "groq_request_timeout",
@@ -196,12 +289,21 @@ ${dataString}`;
         );
       }
       throw e;
-    } finally {
-      clearTimeout(timeoutId);
     }
 
     if (!res.ok) {
-      throw new Error(`Groq HTTP error: ${await res.text()}`);
+      await settleAICost(admin, {
+        requestId,
+        endpoint: "ai-analyze-cycle",
+        model: groqModel,
+        inputTokens: null,
+        outputTokens: null,
+        costUsd: reservedUsd,
+        responseTimeMs: Date.now() - started,
+        status: "error",
+      });
+      requestId = null;
+      throw new Error(`Groq HTTP error ${res.status}`);
     }
 
     const json = await res.json();
@@ -209,65 +311,83 @@ ${dataString}`;
     const rawInsight = content.trim();
 
     // Usage tracking
-    const inputTokens = json.usage?.prompt_tokens || 0;
-    const outputTokens = json.usage?.completion_tokens || 0;
+    const inputTokens = Number(json.usage?.prompt_tokens) > 0
+      ? Number(json.usage.prompt_tokens)
+      : Math.ceil(prompt.length * 2);
+    const outputTokens = Number(json.usage?.completion_tokens) > 0
+      ? Number(json.usage.completion_tokens)
+      : 150;
     const elapsed = Date.now() - started;
+
+    const costUsd = estimateGroqCostUsd(groqModel, inputTokens, outputTokens);
+    await settleAICost(admin, {
+      requestId,
+      endpoint: "ai-analyze-cycle",
+      model: groqModel,
+      inputTokens,
+      outputTokens,
+      costUsd,
+      responseTimeMs: elapsed,
+    });
+    requestId = null;
+
+    const consentAfterInference = await checkAIConsent(admin, user_id);
+    if (!isSameAIConsentEvent(consentAfterInference, aiConsent.eventId)) {
+      return new Response(JSON.stringify({ error: consentAfterInference.unavailable ? "ai_consent_status_unavailable" : "ai_consent_required" }), {
+        status: consentAfterInference.unavailable ? 503 : 403,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     // 6. Upsert ai_user_context (insert row if missing)
     const insightStr = `[CYCLE INSIGHT - ${monthLabel}]: ${rawInsight}`;
 
     const { data: ctx, error: ctxFetchErr } = await admin
       .from("ai_user_context")
-      .select("session_summaries, summary, preferences, key_facts")
+      .select("session_summaries, summary, summary_updated_at, updated_at, preferences, key_facts")
       .eq("user_id", user_id)
       .eq("context_type", "general")
       .maybeSingle();
 
     if (ctxFetchErr) {
-      console.error("[ai-analyze-cycle] ai_user_context select failed:", ctxFetchErr);
-      throw new Error(`ai_user_context read failed: ${ctxFetchErr.message}`);
+      console.error("[ai-analyze-cycle] ai_user_context select failed", safeAIErrorName(ctxFetchErr));
+      throw new Error("ai_user_context read failed");
     }
 
-    const existing = Array.isArray(ctx?.session_summaries) ? ctx.session_summaries : [];
+    const now = new Date();
+    const existing = freshAIMemoryEntries(ctx?.session_summaries, now);
     const isDuplicate = existing.some(
-      (s) => typeof s === "string" && s.startsWith(`[CYCLE INSIGHT - ${monthLabel}]`),
+      (entry) => memoryEntryText(entry)?.startsWith(`[CYCLE INSIGHT - ${monthLabel}]`),
     );
 
     if (!isDuplicate) {
-      const merged = [insightStr, ...existing].slice(0, 20);
+      const merged = mergeAIMemoryEntries(
+        existing,
+        [insightStr],
+        now,
+      ).slice(-20);
+      const summary = freshAIMemorySummary(ctx?.summary, ctx?.summary_updated_at, ctx?.updated_at, now);
 
-      const { error: upsertErr } = await admin.from("ai_user_context").upsert(
-        {
-          user_id,
+      const { data: upserted, error: upsertErr } = await admin.rpc("persist_ai_content", {
+        p_user_id: user_id,
+        p_policy_version: AI_CONSENT_POLICY_VERSION,
+        p_content_kind: "user_context",
+        p_payload: {
+          expected_consent_event_id: aiConsent.eventId,
           context_type: "general",
-          summary:
-            ctx?.summary ??
-            "User is managing their finances with CediWise AI.",
-          preferences: ctx?.preferences ?? {},
-          key_facts: ctx?.key_facts ?? [],
+          summary: summary ?? "User is managing their finances with CediWise AI.",
+          summary_updated_at: summary ? ctx?.summary_updated_at ?? ctx?.updated_at : now.toISOString(),
+          preferences: freshAIMemoryEntries(ctx?.preferences, now),
+          key_facts: freshAIMemoryEntries(ctx?.key_facts, now),
           session_summaries: merged,
-          updated_at: new Date().toISOString(),
         },
-        { onConflict: "user_id,context_type" },
-      );
+      });
 
-      if (upsertErr) {
-        console.error("[ai-analyze-cycle] ai_user_context upsert failed:", upsertErr);
-        throw new Error(`ai_user_context upsert failed: ${upsertErr.message}`);
+      if (upsertErr || upserted !== true) {
+        console.error("[ai-analyze-cycle] ai_user_context upsert failed", safeAIErrorName(upsertErr));
+        throw new Error("ai_user_context upsert failed");
       }
     }
-
-    // 7. Log Cost
-    const costUsd = estimateGroqCostUsd(inputTokens, outputTokens);
-    await insertCostRow(admin, {
-      user_id: user_id,
-      endpoint: "ai-analyze-cycle",
-      model: groqModel,
-      input_tokens: inputTokens,
-      output_tokens: outputTokens,
-      cost_usd: costUsd,
-      response_time_ms: elapsed,
-    });
 
     return new Response(JSON.stringify({ success: true, cycle_id, insight: rawInsight }), {
       status: 200,
@@ -275,8 +395,27 @@ ${dataString}`;
     });
 
   } catch (e) {
-    console.error("ai-analyze-cycle error:", e);
-    return new Response(JSON.stringify({ error: String(e) }), {
+    // A completed reservation is immutable; this only releases an unfinished one.
+    if (requestId !== null) {
+      if (providerAttempted) {
+        await settleAICost(admin, {
+          requestId,
+          endpoint: "ai-analyze-cycle",
+          model: groqModel,
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: reservedUsd,
+          responseTimeMs: 0,
+          status: "error",
+        }).catch((settlementError) => console.error("[ai-analyze-cycle] Cost settlement failed", safeAIErrorName(settlementError)));
+      } else {
+        await releaseAICost(admin, requestId).catch((releaseError) => {
+          console.error("[ai-analyze-cycle] Cost reservation release failed", safeAIErrorName(releaseError));
+        });
+      }
+    }
+    console.error("ai-analyze-cycle failed:", safeAIErrorName(e));
+    return new Response(JSON.stringify({ error: "cycle_analysis_failed" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });

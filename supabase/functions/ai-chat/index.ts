@@ -12,7 +12,6 @@ import {
 import {
   chatUnifiedSystemPrompt,
   formatExtractionMessage,
-  formatMemoryBlock,
   MEMORY_EXTRACTION_PROMPT,
 } from "../_shared/ai/aiPromptTemplates.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
@@ -24,7 +23,11 @@ import {
   effectiveTierFromSubscription,
 } from "../_shared/ai/aiTierLimits.ts";
 import { findVerifiedTrialStackPayment, type SubscriptionPaymentEvidence } from "../_shared/subscriptionPaymentEvidence.ts";
-import { insertCostRow, estimateGroqCostUsd } from "../_shared/ai/aiCostTracker.ts";
+import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
+import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
+import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
+import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
+import { mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
 
 type GroqStreamDelta = {
   choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
@@ -182,42 +185,6 @@ Deno.serve(async (req) => {
 
   const tz = req.headers.get("X-User-Timezone") ?? "Africa/Accra";
 
-  let bodyParsed: {
-    session_id?: string;
-    message?: string;
-    context_type?: "budget" | "debt";
-  };
-  try {
-    bodyParsed = await req.json();
-  } catch {
-    return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
-      status: 400,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-
-  const sessionId = typeof bodyParsed.session_id === "string"
-    ? bodyParsed.session_id
-    : "";
-  const userMessage = typeof bodyParsed.message === "string"
-    ? bodyParsed.message.trim()
-    : "";
-  const sessionUuidRegex =
-    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-
-  if (!sessionId || !sessionUuidRegex.test(sessionId)) {
-    return new Response(JSON.stringify({ error: "invalid_session_id" }), {
-      status: 400,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-  if (!userMessage || userMessage.length > 2000) {
-    return new Response(JSON.stringify({ error: "invalid_message" }), {
-      status: 400,
-      headers: { ...corsHeaders, "Content-Type": "application/json" },
-    });
-  }
-
   const supabaseUrl = Deno.env.get("SUPABASE_URL") ?? "";
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
   const groqKey = Deno.env.get("GROQ_API_KEY") ?? "";
@@ -227,7 +194,7 @@ Deno.serve(async (req) => {
   const groqUrl = Deno.env.get("GROQ_API_URL") ??
     "https://api.groq.com/openai/v1/chat/completions";
 
-  if (!supabaseUrl || !serviceKey || !groqKey) {
+  if (!supabaseUrl || !serviceKey) {
     return new Response(JSON.stringify({ error: "Server misconfigured" }), {
       status: 500,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -248,6 +215,72 @@ Deno.serve(async (req) => {
   }
   const userId = userData.user.id;
 
+  const aiConsent = await checkAIConsent(admin, userId);
+  if (aiConsent.unavailable) {
+    return new Response(JSON.stringify({ error: "ai_consent_status_unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  if (!aiConsent.consented) {
+    return new Response(JSON.stringify({ error: "ai_consent_required" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  let bodyParsed: unknown;
+  try {
+    bodyParsed = await req.json();
+  } catch {
+    return new Response(JSON.stringify({ error: "Invalid JSON body" }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  if (bodyParsed === null || typeof bodyParsed !== "object" || Array.isArray(bodyParsed)) {
+    return new Response(JSON.stringify({ error: "invalid_request_body" }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  const body = bodyParsed as {
+    session_id?: string;
+    message?: string;
+    context_type?: "budget" | "debt";
+  };
+
+  const sessionId = typeof body.session_id === "string"
+    ? body.session_id
+    : "";
+  const userMessage = typeof body.message === "string"
+    ? body.message.trim()
+    : "";
+  const sessionUuidRegex =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+  if (!sessionId || !sessionUuidRegex.test(sessionId)) {
+    return new Response(JSON.stringify({ error: "invalid_session_id" }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  if (!userMessage || userMessage.length > 2000) {
+    return new Response(JSON.stringify({ error: "invalid_message" }), {
+      status: 400,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  if (!groqKey) {
+    return new Response(JSON.stringify({ error: "AI provider unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
   if (!checkBurstLimit(userId)) {
     return new Response(
       JSON.stringify({ error: "rate_limit_burst", detail: "Please wait a moment before sending another message." }),
@@ -263,14 +296,14 @@ Deno.serve(async (req) => {
     assembledCtx,
   ] = await Promise.all([
     admin.from("subscriptions").select("plan, status, trial_ends_at, current_period_start, current_period_end, billing_cycle, grace_period_end, pending_tier, payment_preference").eq("user_id", userId).maybeSingle(),
-    admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).order("created_at", { ascending: true }).limit(24),
+    admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).gte("created_at", new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).order("created_at", { ascending: true }).limit(24),
     assembleUserContext(admin, userId).catch(e => ({ error: e })),
   ]);
 
   if ('error' in assembledCtx && assembledCtx.error) {
-    const msg = assembledCtx.error instanceof Error ? assembledCtx.error.message : String(assembledCtx.error);
+    console.error("AI context assembly failed", safeAIErrorName(assembledCtx.error));
     return new Response(
-      JSON.stringify({ error: "context_failed", detail: msg }),
+      JSON.stringify({ error: "context_failed", detail: "Your financial context could not be loaded. Please try again." }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
@@ -328,7 +361,7 @@ Deno.serve(async (req) => {
     },
   );
   if (reservationError) {
-    console.error("AI usage reservation failed:", reservationError.message);
+    console.error("AI usage reservation failed:", safeAIErrorName(reservationError));
     return new Response(
       JSON.stringify({ error: "usage_reservation_failed" }),
       { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -348,8 +381,8 @@ Deno.serve(async (req) => {
     );
   }
 
-  const contextType = bodyParsed.context_type === "debt" ? "debt" : "budget";
-  const memoryBlock = formatMemoryBlock(memoryRow);
+  const contextType = body.context_type === "debt" ? "debt" : "budget";
+  const memoryBlock = ""; // MEMORY.md is already part of the context
 
   const historyMessages =
     historyRows?.map((r: { role: string; content: string }) => {
@@ -395,8 +428,46 @@ Deno.serve(async (req) => {
   let modelUsed = groqModel;
 
   const dynamicMaxTokens = userMessage.length > 150 || historyMessages.length > 6 ? 2048 : 1024;
+  const costRequestId = crypto.randomUUID();
+  const reservedUsd = estimateMaximumGroqCostUsd(
+    msgs.reduce((length, message) => length + message.content.length, 0),
+    dynamicMaxTokens,
+    [groqModel, groqFallback],
+  );
+  const costReservation = await reserveAICost(
+    admin,
+    userId,
+    costRequestId,
+    reservedUsd,
+  );
+  if (costReservation.unavailable || !costReservation.allowed) {
+    await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
+    return new Response(JSON.stringify({ error: costReservation.unavailable ? "ai_cost_budget_unavailable" : "ai_monthly_cost_limit_reached" }), {
+      status: costReservation.unavailable ? 503 : 429,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  let costReserved = true;
 
+  const consentBeforeProvider = await checkAIConsent(admin, userId);
+  if (!isSameAIConsentEvent(consentBeforeProvider, aiConsent.eventId)) {
+    await Promise.all([
+      admin.rpc("release_ai_chat_message", { p_request_id: reservationId }),
+      releaseAICost(admin, costRequestId),
+    ]);
+    return new Response(JSON.stringify({ error: consentBeforeProvider.unavailable ? "ai_consent_status_unavailable" : "ai_consent_required" }), {
+      status: consentBeforeProvider.unavailable ? 503 : 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  let providerAttempted = false;
   async function streamGroq(model: string) {
+    const consent = await checkAIConsent(admin, userId);
+    if (!isSameAIConsentEvent(consent, aiConsent.eventId)) {
+      throw new Error(consent.unavailable ? "ai_consent_status_unavailable" : "ai_consent_required");
+    }
+    providerAttempted = true;
     const res = await fetch(groqUrl, {
       method: "POST",
       headers: {
@@ -410,7 +481,9 @@ Deno.serve(async (req) => {
         max_tokens: dynamicMaxTokens,
         temperature: 0.45,
         response_format: { type: "json_object" },
+        stream_options: { include_usage: true },
       }),
+      signal: AbortSignal.timeout(45_000),
     });
     return res;
   }
@@ -419,23 +492,49 @@ Deno.serve(async (req) => {
   try {
     groqRes = await streamGroq(groqModel);
     modelUsed = groqModel;
-    if (!groqRes.ok) {
+    if (!groqRes.ok && groqFallback !== groqModel) {
       groqRes = await streamGroq(groqFallback);
       modelUsed = groqFallback;
     }
   } catch (error) {
     await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
-    console.error("Groq request failed:", error);
+    const consentDenied = error instanceof Error && error.message === "ai_consent_required";
+    const consentUnavailable = error instanceof Error && error.message === "ai_consent_status_unavailable";
+    const finalizeCost = providerAttempted
+      ? settleAICost(admin, {
+        requestId: costRequestId,
+        endpoint: "ai-chat",
+        model: modelUsed,
+        inputTokens: null,
+        outputTokens: null,
+        costUsd: reservedUsd,
+        responseTimeMs: Date.now() - started,
+        status: "error",
+      })
+      : releaseAICost(admin, costRequestId);
+    await finalizeCost.catch((settlementError) => console.error("AI chat cost finalization failed", safeAIErrorName(settlementError)));
+    costReserved = false;
+    console.error("Groq request failed:", safeAIErrorName(error));
     return new Response(
-      JSON.stringify({ error: "groq_unavailable" }),
-      { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+      JSON.stringify({ error: consentUnavailable ? "ai_consent_status_unavailable" : consentDenied ? "ai_consent_required" : "groq_unavailable" }),
+      { status: consentUnavailable ? 503 : consentDenied ? 403 : 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
   if (!groqRes.ok) {
-    const errText = await groqRes.text();
     await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
+    await settleAICost(admin, {
+      requestId: costRequestId,
+      endpoint: "ai-chat",
+      model: modelUsed,
+      inputTokens: null,
+      outputTokens: null,
+      costUsd: reservedUsd,
+      responseTimeMs: Date.now() - started,
+      status: "error",
+    }).catch((settlementError) => console.error("AI chat cost settlement failed", safeAIErrorName(settlementError)));
+    costReserved = false;
     return new Response(
-      JSON.stringify({ error: "groq_http", detail: errText.slice(0, 500) }),
+      JSON.stringify({ error: "groq_http", detail: "The AI service could not complete this request. Please try again." }),
       { status: 502, headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );
   }
@@ -453,13 +552,54 @@ Deno.serve(async (req) => {
           }));
       } catch (error) {
         await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
-        console.error("Groq stream failed:", error);
+        await settleAICost(admin, {
+          requestId: costRequestId,
+          endpoint: "ai-chat",
+          model: modelUsed,
+          inputTokens: null,
+          outputTokens: null,
+          costUsd: reservedUsd,
+          responseTimeMs: Date.now() - started,
+          status: "error",
+        }).catch((settlementError) => console.error("AI chat cost settlement failed", safeAIErrorName(settlementError)));
+        costReserved = false;
+        console.error("Groq stream failed:", safeAIErrorName(error));
         controller.enqueue(enc.encode(sseLine({ type: "error", error: "groq_stream_failed" })));
         controller.close();
         return;
       }
+      inputTokens = inputTokens > 0
+        ? inputTokens
+        : Math.ceil(msgs.reduce((length, message) => length + message.content.length, 0) * 2);
+      outputTokens = outputTokens > 0
+        ? outputTokens
+        : dynamicMaxTokens;
       const { error: completionError } = await admin.rpc("complete_ai_chat_message", { p_request_id: reservationId });
-      if (completionError) console.error("AI usage completion update failed:", completionError.message);
+      if (completionError) {
+        console.error("AI usage completion update failed:", safeAIErrorName(completionError));
+      }
+
+      try {
+        await settleAICost(admin, {
+          requestId: costRequestId,
+          endpoint: "ai-chat",
+          model: modelUsed,
+          inputTokens,
+          outputTokens,
+          costUsd: estimateGroqCostWithFallbackAllowance(
+            groqModel,
+            modelUsed,
+            inputTokens,
+            outputTokens,
+            msgs.reduce((length, message) => length + message.content.length, 0),
+            dynamicMaxTokens,
+          ),
+          responseTimeMs: Date.now() - started,
+        });
+        costReserved = false;
+      } catch (costError) {
+        console.error("AI chat cost settlement failed", safeAIErrorName(costError));
+      }
 
       const elapsed = Date.now() - started;
 
@@ -483,102 +623,195 @@ Deno.serve(async (req) => {
 
       const backgroundPersistence = async () => {
         try {
-          await admin.from("ai_chat_history").insert({
-            user_id: userId,
-            session_id: sessionId,
-            role: "user",
-            content: userMessage,
-            metadata: { tz },
+          const { data: chatPersisted, error: chatPersistError } = await admin.rpc("persist_ai_content", {
+            p_user_id: userId,
+            p_policy_version: AI_CONSENT_POLICY_VERSION,
+            p_content_kind: "chat_turn",
+            p_payload: {
+              expected_consent_event_id: aiConsent.eventId,
+              session_id: sessionId,
+              user_content: userMessage,
+              assistant_content: JSON.stringify(message),
+              user_metadata: { tz },
+              assistant_metadata: { model: modelUsed },
+            },
           });
-
-          await admin.from("ai_chat_history").insert({
-            user_id: userId,
-            session_id: sessionId,
-            role: "assistant",
-            content: JSON.stringify(message),
-            metadata: { model: modelUsed },
-          });
+          if (chatPersistError) throw chatPersistError;
+          if (chatPersisted !== true) return;
 
           // R13: Conditional memory extraction
           if (userMessage.length > 25 || rawCompletion.length > 250) {
-            const extRes = await fetch(groqUrl, {
-              method: "POST",
-              headers: {
-                Authorization: `Bearer ${groqKey}`,
-                "Content-Type": "application/json",
-              },
-              body: JSON.stringify({
+            const extractionRequestId = crypto.randomUUID();
+            const extractionMessage = formatExtractionMessage(
+              historyMessages,
+              userMessage,
+            );
+            const extractionPromptCharacters = MEMORY_EXTRACTION_PROMPT.length + extractionMessage.length;
+            const extractionMaxOutputTokens = 500;
+            const extractionReservedUsd = estimateMaximumGroqCostUsd(
+              extractionPromptCharacters,
+              extractionMaxOutputTokens,
+              ["openai/gpt-oss-20b"],
+            );
+            const extractionReservation = await reserveAICost(
+              admin,
+              userId,
+              extractionRequestId,
+              extractionReservedUsd,
+            );
+            if (!extractionReservation.unavailable && extractionReservation.allowed) {
+            const extractionConsent = await checkAIConsent(admin, userId);
+            if (!isSameAIConsentEvent(extractionConsent, aiConsent.eventId)) {
+              await releaseAICost(admin, extractionRequestId);
+              return;
+            }
+            let extRes: Response;
+            try {
+              extRes = await fetch(groqUrl, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${groqKey}`,
+                  "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                  model: "openai/gpt-oss-20b",
+                  max_tokens: 500,
+                  messages: [
+                    { role: "system", content: MEMORY_EXTRACTION_PROMPT },
+                    { role: "user", content: extractionMessage },
+                  ],
+                  response_format: { type: "json_object" },
+                }),
+                signal: AbortSignal.timeout(30_000),
+              });
+            } catch (error) {
+              await settleAICost(admin, {
+                requestId: extractionRequestId,
+                endpoint: "ai-chat-memory-extraction",
                 model: "openai/gpt-oss-20b",
-                messages: [
-                  { role: "system", content: MEMORY_EXTRACTION_PROMPT },
-                  {
-                    role: "user",
-                    content: formatExtractionMessage(
-                      historyMessages,
-                      userMessage,
-                      rawCompletion,
-                    ),
-                  },
-                ],
-                response_format: { type: "json_object" },
-              }),
-            });
+                inputTokens: null,
+                outputTokens: null,
+                costUsd: extractionReservedUsd,
+                responseTimeMs: Date.now() - started,
+                status: "error",
+              });
+              throw error;
+            }
 
           if (extRes.ok) {
-            const extJson = await extRes.json();
-            const ext = JSON.parse(extJson.choices?.[0]?.message?.content || "{}");
-
-            const existingPrefs = Array.isArray(memoryRow?.preferences)
-              ? memoryRow.preferences
-              : [];
-            const existingFacts = Array.isArray(memoryRow?.key_facts)
-              ? memoryRow.key_facts
-              : [];
-            const existingSummaries = Array.isArray(memoryRow?.session_summaries)
-              ? memoryRow.session_summaries
-              : [];
-
-            const newPrefs = Array.from(
-              new Set([...existingPrefs, ...(ext.preferences ?? [])]),
-            );
-            const newFacts = Array.from(
-              new Set([...existingFacts, ...(ext.key_facts ?? [])]),
-            );
-            if (ext.session_summary) {
-              existingSummaries.unshift(ext.session_summary);
+            let extJson: {
+              choices?: Array<{ message?: { content?: unknown } }>;
+              usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+            };
+            try {
+              extJson = await extRes.json() as typeof extJson;
+            } catch (error) {
+              await settleAICost(admin, {
+                requestId: extractionRequestId,
+                endpoint: "ai-chat-memory-extraction",
+                model: "openai/gpt-oss-20b",
+                inputTokens: null,
+                outputTokens: null,
+                costUsd: extractionReservedUsd,
+                responseTimeMs: Date.now() - started,
+                status: "error",
+              });
+              throw error;
             }
-            const cappedSummaries = existingSummaries.slice(0, 10);
+            const extractedContent = typeof extJson?.choices?.[0]?.message?.content === "string"
+              ? extJson.choices[0].message.content
+              : "";
+            const extractionInputTokens = Number(extJson?.usage?.prompt_tokens) > 0
+              ? Number(extJson.usage.prompt_tokens)
+              : Math.ceil(extractionPromptCharacters * 2);
+            const extractionOutputTokens = Number(extJson?.usage?.completion_tokens) > 0
+              ? Number(extJson.usage.completion_tokens)
+              : extractionMaxOutputTokens;
+            await settleAICost(admin, {
+              requestId: extractionRequestId,
+              endpoint: "ai-chat-memory-extraction",
+              model: "openai/gpt-oss-20b",
+              inputTokens: extractionInputTokens,
+              outputTokens: extractionOutputTokens,
+              costUsd: estimateGroqCostUsd(
+                "openai/gpt-oss-20b",
+                extractionInputTokens,
+                extractionOutputTokens,
+              ),
+              responseTimeMs: Date.now() - started,
+            });
+            const extracted = JSON.parse(extractedContent || "{}") as Record<string, unknown>;
+            const boundedStrings = (value: unknown): string[] => Array.isArray(value)
+              ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+                .map((item) => item.trim().slice(0, 300)).slice(0, 20)
+              : [];
+            const extractedPreferences = boundedStrings(extracted.preferences);
+            const extractedFacts = boundedStrings(extracted.key_facts);
+            const extractedSummary = typeof extracted.session_summary === "string"
+              ? extracted.session_summary.trim().slice(0, 1000)
+              : "";
+            const memoryUpdatedAt = new Date().toISOString();
+            const newPrefs = mergeAIMemoryEntries(
+              memoryRow?.preferences,
+              extractedPreferences,
+              new Date(memoryUpdatedAt),
+            );
+            const newFacts = mergeAIMemoryEntries(
+              memoryRow?.key_facts,
+              extractedFacts,
+              new Date(memoryUpdatedAt),
+            );
+            const freshSummaries = mergeAIMemoryEntries(
+              memoryRow?.session_summaries,
+              extractedSummary ? [extractedSummary] : [],
+              new Date(memoryUpdatedAt),
+            ).slice(-10);
+            const previousSummary = typeof memoryRow?.summary === "string" ? memoryRow.summary : "";
+            const summary = extractedSummary || previousSummary || "User is managing their finances with CediWise AI.";
 
-            await admin.from("ai_user_context").upsert({
-              user_id: userId,
-              context_type: "general",
-              preferences: newPrefs,
-              key_facts: newFacts,
-              session_summaries: cappedSummaries,
-              summary: memoryRow?.summary ||
-                "User is managing their finances with CediWise AI.",
-              updated_at: new Date().toISOString(),
-            }, { onConflict: "user_id,context_type" });
+            await admin.rpc("persist_ai_content", {
+              p_user_id: userId,
+              p_policy_version: AI_CONSENT_POLICY_VERSION,
+              p_content_kind: "user_context",
+              p_payload: {
+                expected_consent_event_id: aiConsent.eventId,
+                context_type: "general",
+                preferences: newPrefs,
+                key_facts: newFacts,
+                session_summaries: freshSummaries,
+                summary,
+                summary_updated_at: extractedSummary ? memoryUpdatedAt : memoryRow?.summary_updated_at ?? memoryUpdatedAt,
+              },
+            });
+          } else {
+              await settleAICost(admin, {
+                requestId: extractionRequestId,
+                endpoint: "ai-chat-memory-extraction",
+                model: "openai/gpt-oss-20b",
+                inputTokens: null,
+                outputTokens: null,
+                costUsd: extractionReservedUsd,
+                responseTimeMs: Date.now() - started,
+                status: "error",
+              });
+            }
           }
           }
-
-          const costUsd = estimateGroqCostUsd(inputTokens, outputTokens);
-          await insertCostRow(admin, {
-            user_id: userId,
-            endpoint: "ai-chat",
-            model: modelUsed,
-            input_tokens: inputTokens,
-            output_tokens: outputTokens,
-            cost_usd: costUsd,
-            response_time_ms: elapsed,
-          });
         } catch (e) {
-          console.error("Async persistence/memory failed:", e);
+          console.error("Async persistence/memory failed:", safeAIErrorName(e));
+          if (costReserved && !providerAttempted) {
+            await releaseAICost(admin, costRequestId).catch((releaseError) => {
+              console.error("AI chat cost reservation release failed", safeAIErrorName(releaseError));
+            });
+            costReserved = false;
+          }
         }
       };
 
       // Fire and forget
-      backgroundPersistence().catch(console.error);
+      backgroundPersistence().catch((error) => {
+        console.error("Async persistence/memory failed:", safeAIErrorName(error));
+      });
 
       controller.enqueue(
         enc.encode(

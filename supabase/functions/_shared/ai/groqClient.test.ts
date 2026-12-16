@@ -1,0 +1,81 @@
+import { groqChatCompletion } from "./groqClient.ts";
+
+Deno.test("Groq requests are aborted at the configured timeout", async () => {
+  const originalFetch = globalThis.fetch;
+  const keepAlive = setTimeout(() => {}, 20);
+  let observedSignal: AbortSignal | null = null;
+  globalThis.fetch = (_input, init) => {
+    observedSignal = init?.signal as AbortSignal;
+    return new Promise<Response>((_resolve, reject) => {
+      observedSignal?.addEventListener("abort", () => reject(new DOMException("Timed out", "AbortError")), { once: true });
+    });
+  };
+
+  try {
+    let aborted = false;
+    try {
+      await groqChatCompletion({
+        apiKey: "synthetic",
+        apiUrl: "https://groq.invalid/test",
+        model: "openai/gpt-oss-20b",
+        messages: [{ role: "user", content: "synthetic" }],
+        stream: false,
+        timeoutMs: 5,
+      });
+    } catch (error) {
+      aborted = error instanceof DOMException && error.name === "AbortError";
+    }
+    if (!aborted || !observedSignal?.aborted) throw new Error("Provider call did not abort at the configured timeout");
+  } finally {
+    clearTimeout(keepAlive);
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("Groq nonempty responses without usage reserve maximum output tokens", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    choices: [{ message: { content: "answer with separate reasoning tokens" } }],
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+  try {
+    const result = await groqChatCompletion({
+      apiKey: "synthetic",
+      apiUrl: "https://groq.invalid/test",
+      model: "openai/gpt-oss-20b",
+      messages: [{ role: "user", content: "synthetic" }],
+      stream: false,
+      maxTokens: 73,
+    });
+    if (result.outputTokens !== 73) throw new Error("Missing usage must reserve the configured output maximum");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+Deno.test("malformed Groq bodies use the configured fallback", async () => {
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    if (calls === 1) return new Response("not-json", { status: 200 });
+    return new Response(JSON.stringify({
+      choices: [{ message: { content: "fallback result" } }],
+      usage: { prompt_tokens: 10, completion_tokens: 3 },
+    }), { status: 200, headers: { "Content-Type": "application/json" } });
+  };
+  try {
+    const result = await groqChatCompletion({
+      apiKey: "synthetic",
+      apiUrl: "https://groq.invalid/test",
+      model: "openai/gpt-oss-20b",
+      fallbackModel: "openai/gpt-oss-120b",
+      messages: [{ role: "user", content: "synthetic" }],
+      stream: false,
+    });
+    if (result.model !== "openai/gpt-oss-120b" || calls !== 2) {
+      throw new Error("Malformed primary body must retry with the fallback model");
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

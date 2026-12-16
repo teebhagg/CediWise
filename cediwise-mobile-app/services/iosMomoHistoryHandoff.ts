@@ -6,6 +6,13 @@ const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_TOTAL_LENGTH = 12_000;
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 
+/** The name the user gives their Shortcut; CediWise passes it the number of days to search. */
+export const IOS_MOMO_SHORTCUT_NAME = "CediWise MoMo";
+
+export function historyShortcutRunUrl(days: number): string {
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(IOS_MOMO_SHORTCUT_NAME)}&input=text&text=${days}`;
+}
+
 export type ShortcutHistoryParams = {
   message?: string | string[];
   sender?: string | string[];

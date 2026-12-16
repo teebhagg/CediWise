@@ -32,6 +32,8 @@ import { useSmsTrackingStore } from "@/stores/smsTrackingStore";
 import {
   IOS_MOMO_HISTORY_MAX_DAYS,
   IOS_MOMO_HISTORY_MAX_MESSAGES,
+  historyShortcutRunUrl,
+  IOS_MOMO_SHORTCUT_NAME,
   parseShortcutHistoryParams,
   type ShortcutHistoryParams,
 } from "@/services/iosMomoHistoryHandoff";
@@ -47,7 +49,7 @@ const IMPORT_STEPS = [
 ] as const;
 
 const IOS_IMPORT_STEPS = [
-  { icon: Smartphone, color: "#60A5FA", title: "Find recent messages", detail: "On iOS 26 or later, use Find Messages in a Shortcut. Filter to a MoMo sender and the last 30 days, then limit results to 10." },
+  { icon: Smartphone, color: "#60A5FA", title: "Find recent messages", detail: "On iOS 26 or later, use Find Messages in a Shortcut. Filter to a MoMo sender and the number of days CediWise sends (2, 7 or 30), then limit results to 10." },
   { icon: MessageSquareText, color: "#60A5FA", title: "Send one batch", detail: "For each result, URL Encode the body, sender, and received date in ISO 8601 format. Join the repeated query fields and open the CediWise link shown below." },
   { icon: Check, color: "#34D399", title: "Review, then log", detail: "CediWise filters supported Ghana MoMo payments and shows the expenses for review before saving." },
   { icon: Smartphone, color: "#E2E8F0", title: "Capture new messages", detail: "A Message automation can send each new alert to CediWise. The app opens to process every match." },
@@ -433,7 +435,7 @@ export default function ImportSmsScreen() {
 
   const status = useMemo(() => {
     if (Platform.OS === "ios") {
-      if (!liveImportAvailable) return { label: "Shortcut import unavailable", detail: "Automatic MoMo import is not enabled in this release. You can still paste a payment text.", color: "#94A3B8" };
+      if (!liveImportAvailable) return { label: "MoMo import available", detail: "Run your Shortcut or paste a payment text. You review payments before they are saved.", color: "#34D399" };
       if (!sms.optedIn || !sms.liveListenerEnabled) return { label: "Shortcut import paused", detail: "Enable Automatic MoMo import in Profile, then pass new payment texts through Shortcuts.", color: "#94A3B8" };
       return { label: "Shortcut import enabled", detail: "Create a Message automation in Shortcuts. CediWise opens for each matching message it receives.", color: "#34D399" };
     }
@@ -447,6 +449,16 @@ export default function ImportSmsScreen() {
     if (!sms.liveListenerEnabled) return { label: "Automatic capture paused", detail: "You can still scan SMS or paste one MoMo expense.", color: "#94A3B8" };
     return { label: "Automatic capture active", detail: sms.lastSyncAt ? `Last checked ${new Date(sms.lastSyncAt).toLocaleString()}` : "Ready to log MoMo expenses from MTN, Telecel, and AT Money.", color: "#34D399" };
   }, [liveImportAvailable, permission, queueCount, receivePermissionGranted, savingReview, scanningInbox, sms.lastSyncAt, sms.liveListenerEnabled, sms.optedIn]);
+
+  const dayPicker = (
+    <View className="mt-4 flex-row gap-2">{([2, 7, 30] as ScanDays[]).map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setDays(value)} className={`min-h-12 flex-1 items-center justify-center rounded-xl border ${days === value ? "border-emerald-400 bg-emerald-500/15" : "border-slate-700 bg-slate-900"}`}><Text className={days === value ? "font-semibold text-emerald-300" : "font-medium text-slate-300"}>{value} days</Text></Pressable>)}</View>
+  );
+
+  const runHistoryShortcut = useCallback(() => {
+    void Linking.openURL(historyShortcutRunUrl(days)).catch(() => {
+      showInfo("Shortcut did not open", `Create a Shortcut named ${IOS_MOMO_SHORTCUT_NAME}, then try again.`);
+    });
+  }, [days, showInfo]);
 
   const openShortcuts = useCallback(() => {
     void Linking.openURL("shortcuts://").catch(() => {
@@ -893,7 +905,7 @@ export default function ImportSmsScreen() {
             <Text className="mb-2 ml-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Message history</Text>
             <Card className="mb-5">
               <Text className="text-sm text-slate-300">Choose how far back to scan for MoMo expenses. Nothing is logged in your budget until you review it.</Text>
-              <View className="mt-4 flex-row gap-2">{([2, 7, 30] as ScanDays[]).map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setDays(value)} className={`min-h-12 flex-1 items-center justify-center rounded-xl border ${days === value ? "border-emerald-400 bg-emerald-500/15" : "border-slate-700 bg-slate-900"}`}><Text className={days === value ? "font-semibold text-emerald-300" : "font-medium text-slate-300"}>{value} days</Text></Pressable>)}</View>
+              {dayPicker}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={scanButton.accessibilityLabel}
@@ -916,7 +928,7 @@ export default function ImportSmsScreen() {
                 CediWise cannot scan the iPhone inbox. On iOS 26 or later, a user-run Shortcut can find recent Messages and send a small batch here for review.
               </Text>
               <Text className="mt-3 text-sm leading-5 text-slate-300">
-                In Shortcuts, use Find Messages with a MoMo sender filter and a received date within the last {IOS_MOMO_HISTORY_MAX_DAYS} days. Limit results to {IOS_MOMO_HISTORY_MAX_MESSAGES}. Use Repeat with Each and a Text action to build the fields below for every result. URL Encode the body, sender, and received date formatted as ISO 8601, then combine the Repeat Results with &amp;:
+                In Shortcuts, create a Shortcut named {IOS_MOMO_SHORTCUT_NAME}. Use Find Messages with a MoMo sender filter and a received date in the last Shortcut Input days (CediWise sends 2, 7 or {IOS_MOMO_HISTORY_MAX_DAYS}). Limit results to {IOS_MOMO_HISTORY_MAX_MESSAGES}. Use Repeat with Each and a Text action to build the fields below for every result. URL Encode the body, sender, and received date formatted as ISO 8601, then combine the Repeat Results with &amp;:
               </Text>
               <Text selectable className="mt-3 rounded-lg bg-black/50 p-3 text-xs leading-5 text-slate-200">
                 momoHistoryMessage=[encoded body]&amp;momoHistorySender=[encoded sender]&amp;momoHistoryDate=[encoded ISO date]
@@ -930,6 +942,14 @@ export default function ImportSmsScreen() {
               <Text className="mt-3 text-xs leading-5 text-slate-400">
                 The Shortcut sends the messages to CediWise, which filters supported Ghana MoMo alerts. Review the expense list before adding anything to your budget.
               </Text>
+              {dayPicker}
+              <Pressable
+                accessibilityRole="button"
+                onPress={runHistoryShortcut}
+                className="mt-3 min-h-12 items-center justify-center rounded-xl bg-emerald-500 px-4"
+              >
+                <Text className="font-bold text-black">Get last {days} days</Text>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 onPress={openShortcuts}

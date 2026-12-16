@@ -51,6 +51,7 @@ import { usePeriodicFeedbackPrompt } from "@/hooks/usePeriodicFeedbackPrompt";
 import { useStoreReviewPrompt } from "@/hooks/useStoreReviewPrompt";
 import { useHomeVisitSummary } from "@/hooks/useHomeVisitSummary";
 import { completeNotificationGate, enablePushNotifications, shouldShowNotificationPermissionGate } from "@/services/notifications";
+import { isCycleEnded } from "@/utils/budgetCycleRollover";
 import { canShowFeedbackPrompt, shouldShowNotificationOptIn, shouldSuppressRoutineHomePrompts } from "@/utils/homePromptPriority";
 import { getSmsImportApiUrl, isMoMoSmsLiveImportEnvEnabled } from "@/constants/smsImport";
 import { formatCurrency } from "@/utils/formatCurrency";
@@ -170,7 +171,7 @@ function StatusCard({ title, detail, onRetry, label }: { title: string; detail: 
     <Card tone="warning" padding="sm" className="gap-2">
       <Text className="text-amber-100 font-semibold">{title}</Text>
       <Text className="text-slate-300 text-sm">{detail}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onRetry} hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onRetry}  hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
         <Text className="text-emerald-400 font-semibold">Try again</Text>
       </Pressable>
     </Card>
@@ -283,20 +284,9 @@ export default function DashboardScreen() {
     [submitQuickRating, showSuccess],
   );
 
-  const staleAreas = staleSyncAreas({
-    budget: Boolean(budgetRemoteError && !budgetLoadError),
-    profile: Boolean(profileLoadError),
-    vault: Boolean(vaultError),
-    updates: Boolean(showInboxError),
-  });
-  const staleCopy = syncNoticeCopy(staleAreas);
-  // One Try again refreshes every stale source together.
-  const refreshStale = useCallback(() => refreshStaleSyncAreas(staleAreas, {
-    budget: () => handleRefresh(),
-    profile: () => useProfileVitalsStore.getState().refresh(),
-    vault: () => useVaultStore.getState().refreshFromRemote(),
-    updates: () => (userId ? useAnnouncementInboxStore.getState().refresh(userId) : Promise.resolve()),
-  }), [staleAreas, handleRefresh, userId]);
+  const activeCycle = budgetState?.cycles?.find((cycle) => cycle.id === activeCycleId);
+  const cycleEnded = !isHomeLoading && setupCompleted && !!activeCycle && isCycleEnded(activeCycle.endDate);
+
 
   const handleRefreshWithUpdateCheck = useCallback(async () => {
     await handleRefresh();
@@ -349,6 +339,7 @@ export default function DashboardScreen() {
   } | null>(null);
   const [personalizationSyncPending, setPersonalizationSyncPending] = useState(false);
   const [vitalsSkipSyncPending, setVitalsSkipSyncPending] = useState(false);
+  const [recoveryReminderVisible, setRecoveryReminderVisible] = useState(false);
   const [notificationPromptForUser, setNotificationPromptForUser] = useState<string | null>(null);
   const [enablingNotifications, setEnablingNotifications] = useState(false);
   useFocusEffect(
@@ -413,6 +404,25 @@ export default function DashboardScreen() {
     }
   }, [showError, showSuccess, userId]);
 
+  const staleAreas = staleSyncAreas({
+    budget: Boolean(budgetRemoteError && !budgetLoadError),
+    profile: Boolean(profileLoadError),
+    vault: Boolean(vaultError),
+    updates: Boolean(showInboxError),
+    setup: personalizationSyncPending,
+    choice: vitalsSkipSyncPending,
+  });
+  const staleCopy = syncNoticeCopy(staleAreas);
+  // One Try again refreshes and uploads everything that is waiting.
+  const refreshStale = () => refreshStaleSyncAreas(staleAreas, {
+    budget: () => handleRefresh(),
+    profile: () => useProfileVitalsStore.getState().refresh(),
+    vault: () => useVaultStore.getState().refreshFromRemote(),
+    updates: () => (userId ? useAnnouncementInboxStore.getState().refresh(userId) : Promise.resolve()),
+    setup: () => retryPersonalizationSync(),
+    choice: () => retryVitalsSkipSync(),
+  });
+
   const enableNotifications = useCallback(async () => {
     if (!userId || enablingNotifications) return;
     setEnablingNotifications(true);
@@ -469,13 +479,15 @@ export default function DashboardScreen() {
     isTourActive,
   };
   const feedbackPromptVisible = canShowFeedbackPrompt({
-    requested: feedbackPromptRequested,
+    requested: feedbackPromptRequested && !recoveryReminderVisible,
     ...homeAttention,
   });
   const routinePromptBlockers = {
     feedbackVisible: feedbackPromptVisible,
     momoIntroVisible: showMoMoImportIntro,
     ...homeAttention,
+    // Account recovery shows alone: no optional cards or prompts beside it.
+    hasRecoveryError: homeAttention.hasRecoveryError || recoveryReminderVisible,
   };
   const suppressRoutineHomePrompts = shouldSuppressRoutineHomePrompts(routinePromptBlockers);
 
@@ -606,7 +618,14 @@ export default function DashboardScreen() {
         showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <PullRefreshRow pullY={pullY} refreshing={refreshing} />
         <View className="bg-background gap-4">
-          <AuthRecoveryReminder />
+          <AuthRecoveryReminder onVisibleChange={setRecoveryReminderVisible} />
+          {cycleEnded ? (
+            <Card tone="accent" padding="sm" className="gap-2">
+              <Text className="text-emerald-100 font-semibold">Your budget cycle ended</Text>
+              <Text className="text-slate-300 text-sm">Start a new cycle so new spending counts in the right month.</Text>
+              <PrimaryButton onPress={() => router.push("/(tabs)/budget" as never)}>Start new cycle</PrimaryButton>
+            </Card>
+          ) : null}
           {whatsNew.display ? (
             <WhatsNewGuideCard
               title={whatsNew.display?.title ?? ""}
@@ -628,7 +647,7 @@ export default function DashboardScreen() {
             <Card tone="warning" padding="sm" className="gap-2">
               <Text className="text-amber-100 font-semibold">Budget couldn’t load</Text>
               <Text className="text-slate-300 text-sm">{budgetState ? 'Showing your last loaded budget. It may be out of date.' : 'Your budget is unavailable. Try again to load it.'}</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Retry loading budget" onPress={() => { void reload(); }} hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry loading budget" onPress={() => { void reload(); }}  hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
                 <Text className="text-emerald-400 font-semibold">Try again</Text>
               </Pressable>
             </Card>
@@ -639,22 +658,6 @@ export default function DashboardScreen() {
               detail={staleCopy.detail}
               onRetry={() => { void refreshStale(); }}
               label="Retry out-of-date data"
-            />
-          ) : null}
-          {personalizationSyncPending ? (
-            <StatusCard
-              title="Your setup is saved on this device"
-              detail="Your income and budget are waiting to sync. You can keep using CediWise while they upload."
-              onRetry={() => { void retryPersonalizationSync(); }}
-              label="Retry setup sync"
-            />
-          ) : null}
-          {vitalsSkipSyncPending ? (
-            <StatusCard
-              title="Your skip choice is saved on this device"
-              detail="It will apply on your other devices after it syncs."
-              onRetry={() => { void retryVitalsSkipSync(); }}
-              label="Retry skip choice sync"
             />
           ) : null}
           {isHomeLoading ? (
@@ -715,7 +718,8 @@ export default function DashboardScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="View expenses logged since your last visit"
                     onPress={handleSeeAllPress}
-                    className="self-start py-2">
+                    hitSlop={12}
+                    className="self-start min-h-[44px] px-2 py-2">
                     <Text className="text-emerald-300 font-semibold">View expenses</Text>
                   </Pressable>
                 </Card>

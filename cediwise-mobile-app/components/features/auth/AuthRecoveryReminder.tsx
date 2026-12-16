@@ -1,4 +1,5 @@
-import { useCallback, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useCallback, useEffect, useState } from "react";
 import { Linking, Platform, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { useFocusEffect, useRouter } from "expo-router";
@@ -8,9 +9,10 @@ import { getLinkedAuthProviders } from "@/utils/auth";
 import { AUTH_PROVIDER_LINKING_RELEASED } from "@/utils/authSunset";
 import { useAuthSunsetPhase } from "@/hooks/useAuthSunsetPhase";
 
-const dismissedUserIds = new Set<string>();
+const SNOOZE_MS = 7 * 24 * 60 * 60 * 1000;
+const snoozeKey = (userId: string) => `@cediwise_auth_recovery_snooze:${userId}`;
 
-export function AuthRecoveryReminder() {
+export function AuthRecoveryReminder({ onVisibleChange }: { onVisibleChange?: (visible: boolean) => void }) {
   const { user } = useAuth();
   const router = useRouter();
   const [eligibleUserId, setEligibleUserId] = useState<string | null>(null);
@@ -19,14 +21,20 @@ export function AuthRecoveryReminder() {
   const userId = user?.id;
   const userEmail = user?.email ?? "";
 
+  // Unknown counts as snoozed, so the card never flashes before "Later" is read.
+  const [snoozed, setSnoozed] = useState(true);
+
   useFocusEffect(useCallback(() => {
     let active = true;
     if (!userId || !userEmail.toLowerCase().includes("cediwise.phone")) {
       return () => { active = false; };
     }
-    if (phase === "before-announcement" || dismissedUserIds.has(userId)) {
+    if (phase === "before-announcement") {
       return () => { active = false; };
     }
+    void AsyncStorage.getItem(snoozeKey(userId))
+      .catch(() => null)
+      .then((until) => { if (active) setSnoozed(Number(until) > Date.now()); });
     setProviderLookupFailed(false);
     void getLinkedAuthProviders(userId).then((result) => {
       if (!active) return;
@@ -40,13 +48,14 @@ export function AuthRecoveryReminder() {
     return () => { active = false; };
   }, [phase, userEmail, userId]));
 
-  if (
-    !userId ||
-    eligibleUserId !== userId ||
-    !userEmail.toLowerCase().includes("cediwise.phone") ||
-    phase === "before-announcement" ||
-    dismissedUserIds.has(userId)
-  ) return null;
+  const visible = !!userId &&
+    eligibleUserId === userId &&
+    userEmail.toLowerCase().includes("cediwise.phone") &&
+    phase !== "before-announcement" &&
+    !snoozed;
+  useEffect(() => { onVisibleChange?.(visible); }, [onVisibleChange, visible]);
+
+  if (!visible) return null;
   const retired = phase === "otp-retired";
   const providerOptions = Platform.OS === "ios" ? "Google or Apple" : "Google";
 
@@ -71,7 +80,8 @@ export function AuthRecoveryReminder() {
           accessibilityRole="button"
           accessibilityLabel="Open account security to connect a recovery sign-in"
           onPress={() => router.push("/profile/security" as never)}
-          className="self-start py-2"
+          hitSlop={12}
+          className="self-start min-h-[44px] px-2 py-2"
         >
           <Text className="text-emerald-300 font-semibold">Open account security</Text>
         </Pressable> : null}
@@ -79,18 +89,20 @@ export function AuthRecoveryReminder() {
           accessibilityRole="link"
           accessibilityLabel="Contact CediWise support about account recovery"
           onPress={() => { void Linking.openURL("mailto:joshua.ansah@cediwise.app?subject=CediWise%20account%20recovery").catch(() => undefined); }}
-          className="self-start py-2"
+          hitSlop={12}
+          className="self-start min-h-[44px] px-2 py-2"
         >
           <Text className="text-emerald-300 font-semibold">Contact support: joshua.ansah@cediwise.app</Text>
         </Pressable>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Dismiss account recovery reminder for this app session"
+          accessibilityLabel="Remind me about account recovery in 7 days"
           onPress={() => {
-            dismissedUserIds.add(userId);
-            setEligibleUserId(null);
+            setSnoozed(true);
+            void AsyncStorage.setItem(snoozeKey(userId), String(Date.now() + SNOOZE_MS)).catch(() => undefined);
           }}
-          className="self-start py-2"
+          hitSlop={12}
+          className="self-start min-h-[44px] px-2 py-2"
         >
           <Text className="text-slate-300">Later</Text>
         </Pressable>

@@ -1,12 +1,16 @@
-export type SyncArea = "budget" | "profile" | "vault" | "updates";
+/** The first four failed to load; "setup" and "choice" are saved here and waiting to upload. */
+export type SyncArea = "budget" | "profile" | "vault" | "updates" | "setup" | "choice";
 
-const ORDER: SyncArea[] = ["budget", "profile", "vault", "updates"];
+const ORDER: SyncArea[] = ["budget", "profile", "vault", "updates", "setup", "choice"];
 const LABEL: Record<SyncArea, string> = {
   budget: "budget",
   profile: "profile",
   vault: "Savings Vault",
   updates: "updates",
+  setup: "your setup",
+  choice: "your skip choice",
 };
+const isPendingUpload = (area: SyncArea) => area === "setup" || area === "choice";
 
 /** Which sources failed to refresh, in display order. */
 export function staleSyncAreas(flags: Record<SyncArea, boolean>): SyncArea[] {
@@ -15,13 +19,18 @@ export function staleSyncAreas(flags: Record<SyncArea, boolean>): SyncArea[] {
 
 /** One short notice for all stale sources. */
 export function syncNoticeCopy(areas: SyncArea[]): { title: string; detail: string } {
-  const names = areas.map((area) => LABEL[area]);
-  const list = names.length <= 1
+  const join = (names: string[]) => names.length <= 1
     ? names.join("")
     : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+  const stale = areas.filter((area) => !isPendingUpload(area)).map((area) => LABEL[area]);
+  const waiting = areas.filter(isPendingUpload).map((area) => LABEL[area]);
+  const details = [
+    stale.length ? `Last loaded values stay visible for ${join(stale)}.` : "",
+    waiting.length ? `Saved on this device and waiting to upload: ${join(waiting)}.` : "",
+  ];
   return {
-    title: "Some data may be out of date",
-    detail: `Last loaded values stay visible for ${list}.`,
+    title: stale.length ? "Some data may be out of date" : "Waiting to sync",
+    detail: details.filter(Boolean).join(" "),
   };
 }
 

@@ -2,12 +2,12 @@ import { refreshStaleSyncAreas, staleSyncAreas, syncNoticeCopy } from "../homeSy
 
 describe("staleSyncAreas", () => {
   it("lists each stale source once, in a fixed order", () => {
-    expect(staleSyncAreas({ budget: true, profile: true, vault: false, updates: true }))
+    expect(staleSyncAreas({ budget: true, profile: true, vault: false, updates: true, setup: false, choice: false }))
       .toEqual(["budget", "profile", "updates"]);
   });
 
   it("is empty when everything loaded", () => {
-    expect(staleSyncAreas({ budget: false, profile: false, vault: false, updates: false })).toEqual([]);
+    expect(staleSyncAreas({ budget: false, profile: false, vault: false, updates: false, setup: false, choice: false })).toEqual([]);
   });
 });
 
@@ -28,6 +28,8 @@ describe("refreshStaleSyncAreas", () => {
       profile: jest.fn(async () => { calls.push("profile"); }),
       vault: jest.fn(async () => { calls.push("vault"); }),
       updates: jest.fn(async () => { calls.push("updates"); }),
+      setup: jest.fn(async () => undefined),
+      choice: jest.fn(async () => undefined),
     };
     await refreshStaleSyncAreas(["budget", "profile", "updates"], refreshers);
     expect(refreshers.budget).toHaveBeenCalledTimes(1);
@@ -43,8 +45,19 @@ describe("refreshStaleSyncAreas", () => {
       profile: jest.fn(async () => undefined),
       vault: jest.fn(async () => undefined),
       updates: jest.fn(async () => undefined),
+      setup: jest.fn(async () => undefined),
+      choice: jest.fn(async () => undefined),
     };
     await expect(refreshStaleSyncAreas(["budget", "profile"], refreshers)).resolves.toBeUndefined();
     expect(refreshers.profile).toHaveBeenCalledTimes(1);
   });
+});
+
+it("folds pending uploads into the same notice", () => {
+  const { syncNoticeCopy } = require("@/utils/homeSyncNotice");
+  expect(syncNoticeCopy(["setup", "choice"])).toEqual({
+    title: "Waiting to sync",
+    detail: "Saved on this device and waiting to upload: your setup and your skip choice.",
+  });
+  expect(syncNoticeCopy(["budget", "setup"]).title).toBe("Some data may be out of date");
 });

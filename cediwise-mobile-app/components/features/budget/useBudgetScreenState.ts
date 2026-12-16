@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { isCycleEnded } from "@/utils/budgetCycleRollover";
 import { buildInsightInputKey } from "../../../utils/insightInputKey";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -375,7 +376,7 @@ export function useBudgetScreenState() {
   const hasIncomeSources = (state?.incomeSources?.length ?? 0) > 0;
   // ─── Active Cycle: Check if the cycle has ended: "endDate + "T23:59:59" means 11:59:59 PM of the end date" ─────────────────────────────────────
   const cycleHasEnded =
-    !!activeCycle && new Date() > new Date(activeCycle.endDate + "T23:59:59");
+    !!activeCycle && isCycleEnded(activeCycle.endDate);
 
   const vitalsSummary = useMemo(() => {
     const v = profileVitals.vitals;

@@ -47,3 +47,8 @@ export function prorateMonthlyIncomeForCycle(
   const numerator = monthlyCents * days;
   return Number(numerator) / Number(DAYS_PER_AVERAGE_MONTH);
 }
+
+/** A cycle runs to the end of its end date (YYYY-MM-DD, local time). */
+export function isCycleEnded(endDate: string, now: Date = new Date()): boolean {
+  return now > new Date(`${endDate}T23:59:59`);
+}

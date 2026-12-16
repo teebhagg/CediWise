@@ -90,3 +90,16 @@ describe("active tour", () => {
     expect(shouldShowNotificationOptIn({ eligible: true, whatsNewVisible: false, ...routine })).toBe(false);
   });
 });
+
+describe("reminder opt-in while What's New loads", () => {
+  it("waits until the history is known", () => {
+    const input = {
+      eligible: true,
+      whatsNewVisible: false,
+      feedbackVisible: false,
+      momoIntroVisible: false,
+    };
+    expect(shouldShowNotificationOptIn({ ...input, whatsNewReady: false })).toBe(false);
+    expect(shouldShowNotificationOptIn({ ...input, whatsNewReady: true })).toBe(true);
+  });
+});

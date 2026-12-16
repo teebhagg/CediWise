@@ -30,6 +30,7 @@ export function canShowFeedbackPrompt(input: {
 /** Show the notification opt-in only after the higher-priority What's New card is gone. */
 export function shouldShowNotificationOptIn(input: {
   eligible: boolean;
+  whatsNewReady?: boolean;
   whatsNewVisible: boolean;
   feedbackVisible: boolean;
   momoIntroVisible: boolean;
@@ -39,6 +40,7 @@ export function shouldShowNotificationOptIn(input: {
 }): boolean {
   return Boolean(
     input.eligible &&
+      input.whatsNewReady !== false &&
       !input.whatsNewVisible &&
       !shouldSuppressRoutineHomePrompts(input),
   );

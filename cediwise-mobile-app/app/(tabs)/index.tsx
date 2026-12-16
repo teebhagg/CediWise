@@ -488,6 +488,7 @@ export default function DashboardScreen() {
   });
   const showNotificationPrompt = shouldShowNotificationOptIn({
     eligible: notificationPromptForUser === userId && setupCompleted,
+    whatsNewReady: whatsNew.ready,
     whatsNewVisible: Boolean(whatsNew.entry),
     ...routinePromptBlockers,
   });

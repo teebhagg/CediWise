@@ -140,6 +140,8 @@ export function useWhatsNew({
   };
 
   return {
+    /** False until the account's guide history is known. */
+    ready,
     entry,
     display,
     // A batch snooze would hide every pending feature with no other entry point, so only single cards snooze.

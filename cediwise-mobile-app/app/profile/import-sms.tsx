@@ -1,6 +1,5 @@
-import Constants from "expo-constants";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { BookOpen, CalendarDays, Check, ClipboardPaste, Cog, ExternalLink, MessageSquareText, RefreshCw, ShieldCheck, Smartphone } from "lucide-react-native";
+import { BookOpen, CalendarDays, Check, ClipboardPaste, Cog, MessageSquareText, RefreshCw, ShieldCheck, Smartphone } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, AppState, Linking, Platform, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -9,6 +8,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AppTextField } from "@/components/AppTextField";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { BackButton } from "@/components/BackButton";
+import { IosAutomationSetupCard } from "@/components/features/momo/IosAutomationSetupCard";
+import { IosShortcutImportCard } from "@/components/features/momo/IosShortcutImportCard";
 import { Card } from "@/components/Card";
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
@@ -32,8 +33,7 @@ import { useSmsTrackingStore } from "@/stores/smsTrackingStore";
 import {
   IOS_MOMO_HISTORY_MAX_DAYS,
   IOS_MOMO_HISTORY_MAX_MESSAGES,
-  historyShortcutRunUrl,
-  IOS_MOMO_SHORTCUT_NAME,
+  IOS_MOMO_SHORTCUT_LINK,
   parseShortcutHistoryParams,
   type ShortcutHistoryParams,
 } from "@/services/iosMomoHistoryHandoff";
@@ -70,16 +70,6 @@ function addBarHeight(bottomInset: number) {
 function searchParamValues(value: string | string[] | undefined): string[] {
   if (Array.isArray(value)) return value;
   return typeof value === "string" ? [value] : [];
-}
-
-function getHistoryShortcutUrl(): string {
-  const configuredScheme = Constants.expoConfig?.scheme;
-  const scheme = typeof configuredScheme === "string"
-    ? configuredScheme
-    : Array.isArray(configuredScheme) && configuredScheme[0]
-      ? configuredScheme[0]
-      : Constants.expoConfig?.ios?.bundleIdentifier ?? "com.cediwise.app";
-  return scheme + "://profile/import-sms?";
 }
 
 function reviewPayee(description: string): { name: string; reference: string | null } {
@@ -240,12 +230,13 @@ export default function ImportSmsScreen() {
   const shortcutOperationRef = useRef(0);
   const processedShortcutHistoryRef = useRef(false);
   const steps = Platform.OS === "ios"
-    ? IOS_IMPORT_STEPS
+    ? IOS_MOMO_SHORTCUT_LINK
+      ? IOS_IMPORT_STEPS
+      : IOS_IMPORT_STEPS.filter((step) => step.title === "Paste one message" || step.title === "Review, then log").reverse()
     : liveImportAvailable
       ? IMPORT_STEPS
       : IMPORT_STEPS.filter((step) => !["Choose a window", "Tap Scan SMS", "Capture settings"].includes(step.title));
   const prepareShortcutHistory = sms.prepareShortcutHistory;
-  const historyShortcutUrl = getHistoryShortcutUrl();
 
   const openSteps = useCallback(() => {
     if (user?.id && stepsMarkedFor.current !== user.id) {
@@ -435,9 +426,9 @@ export default function ImportSmsScreen() {
 
   const status = useMemo(() => {
     if (Platform.OS === "ios") {
-      if (!liveImportAvailable) return { label: "MoMo import available", detail: "Run your Shortcut or paste a payment text. You review payments before they are saved.", color: "#34D399" };
+      if (!liveImportAvailable) return { label: "MoMo import available", detail: "Paste a payment text. You check it before it is saved.", color: "#34D399" };
       if (!sms.optedIn || !sms.liveListenerEnabled) return { label: "Shortcut import paused", detail: "Enable Automatic MoMo import in Profile, then pass new payment texts through Shortcuts.", color: "#94A3B8" };
-      return { label: "Shortcut import enabled", detail: "Create a Message automation in Shortcuts. CediWise opens for each matching message it receives.", color: "#34D399" };
+      return { label: "Shortcut import enabled", detail: "Finish the steps below once. Each new MoMo message is then added for you.", color: "#34D399" };
     }
     if (!liveImportAvailable) return { label: "SMS inbox access is off", detail: "This release cannot scan your inbox. Paste a payment text to review and import it.", color: "#94A3B8" };
     if (permission !== "granted") return { label: "Permission required", detail: "Allow SMS access so CediWise can find MoMo expenses and log them in your budget.", color: "#FBBF24" };
@@ -454,17 +445,6 @@ export default function ImportSmsScreen() {
     <View className="mt-4 flex-row gap-2">{([2, 7, 30] as ScanDays[]).map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setDays(value)} className={`min-h-12 flex-1 items-center justify-center rounded-xl border ${days === value ? "border-emerald-400 bg-emerald-500/15" : "border-slate-700 bg-slate-900"}`}><Text className={days === value ? "font-semibold text-emerald-300" : "font-medium text-slate-300"}>{value} days</Text></Pressable>)}</View>
   );
 
-  const runHistoryShortcut = useCallback(() => {
-    void Linking.openURL(historyShortcutRunUrl(days)).catch(() => {
-      showInfo("Shortcut did not open", `Create a Shortcut named ${IOS_MOMO_SHORTCUT_NAME}, then try again.`);
-    });
-  }, [days, showInfo]);
-
-  const openShortcuts = useCallback(() => {
-    void Linking.openURL("shortcuts://").catch(() => {
-      showInfo("Shortcuts is unavailable", "Open the Shortcuts app on this iPhone to create the import Shortcut.");
-    });
-  }, [showInfo]);
 
   const selectedItems = useMemo(() => reviewItems.filter((item) => selectedIds.has(item.id)), [reviewItems, selectedIds]);
   const selectedNeedsClassification = selectedItems.some((item) => item.eventType === "p2p_send" && item.classification == null);
@@ -920,46 +900,13 @@ export default function ImportSmsScreen() {
           </>
         ) : null}
 
-        {Platform.OS === "ios" && reviewItems.length === 0 ? (
-          <>
-            <Text className="mb-2 ml-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Message history</Text>
-            <Card className="mb-5">
-              <Text className="text-sm leading-5 text-slate-300">
-                CediWise cannot scan the iPhone inbox. On iOS 26 or later, a user-run Shortcut can find recent Messages and send a small batch here for review.
-              </Text>
-              <Text className="mt-3 text-sm leading-5 text-slate-300">
-                In Shortcuts, create a Shortcut named {IOS_MOMO_SHORTCUT_NAME}. Use Find Messages with a MoMo sender filter and a received date in the last Shortcut Input days (CediWise sends 2, 7 or {IOS_MOMO_HISTORY_MAX_DAYS}). Limit results to {IOS_MOMO_HISTORY_MAX_MESSAGES}. Use Repeat with Each and a Text action to build the fields below for every result. URL Encode the body, sender, and received date formatted as ISO 8601, then combine the Repeat Results with &amp;:
-              </Text>
-              <Text selectable className="mt-3 rounded-lg bg-black/50 p-3 text-xs leading-5 text-slate-200">
-                momoHistoryMessage=[encoded body]&amp;momoHistorySender=[encoded sender]&amp;momoHistoryDate=[encoded ISO date]
-              </Text>
-              <Text className="mt-3 text-sm leading-5 text-slate-300">
-                Open one URL with the combined fields:
-              </Text>
-              <Text selectable className="mt-2 rounded-lg bg-black/50 p-3 text-xs leading-5 text-slate-200">
-                {historyShortcutUrl}[combined fields]
-              </Text>
-              <Text className="mt-3 text-xs leading-5 text-slate-400">
-                The Shortcut sends the messages to CediWise, which filters supported Ghana MoMo alerts. Review the expense list before adding anything to your budget.
-              </Text>
-              {dayPicker}
-              <Pressable
-                accessibilityRole="button"
-                onPress={runHistoryShortcut}
-                className="mt-3 min-h-12 items-center justify-center rounded-xl bg-emerald-500 px-4"
-              >
-                <Text className="font-bold text-black">Get last {days} days</Text>
-              </Pressable>
-              <Pressable
-                accessibilityRole="button"
-                onPress={openShortcuts}
-                className="mt-3 min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-blue-500/15 px-4"
-              >
-                <ExternalLink size={16} color="#93C5FD" />
-                <Text className="font-semibold text-blue-200">Open Shortcuts</Text>
-              </Pressable>
-            </Card>
-          </>
+        {Platform.OS === "ios" && reviewItems.length === 0 && IOS_MOMO_SHORTCUT_LINK ? <IosShortcutImportCard /> : null}
+
+        {Platform.OS === "ios" && reviewItems.length === 0 && liveImportAvailable ? (
+          <IosAutomationSetupCard
+            enabled={sms.optedIn && sms.liveListenerEnabled}
+            onTurnOn={() => router.push("/profile" as never)}
+          />
         ) : null}
 
         {reviewItems.length > 0 ? (

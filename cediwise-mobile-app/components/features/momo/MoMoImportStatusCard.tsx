@@ -1,5 +1,5 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { AlertTriangle, ChevronRight, Radio, ShieldCheck } from "lucide-react-native";
+import { AlertTriangle, ChevronRight, MessageSquareText, Radio, ShieldCheck } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
 import { Platform, Text, View } from "react-native";
 import { Surface } from "heroui-native";
@@ -58,11 +58,15 @@ export function MoMoImportStatusCard({ userId, variant, transactions = [], activ
   const autoCaptureUnavailable = Platform.OS === "android" && optedIn && liveEnabled && !liveAvailable;
   const receivePermissionNeeded = Platform.OS === "android" && optedIn && liveEnabled && liveAvailable && !receivePermissionGranted;
   const needsAction = reviewCount + pendingCount > 0 || receivePermissionNeeded || autoCaptureUnavailable;
-  if (!optedIn && !needsAction) return null;
+  // Home always offers the way in; Budget shows the card only once import is in use.
+  const entryOnly = !optedIn && !needsAction;
+  if (entryOnly && variant !== "home") return null;
 
-  const Icon = needsAction ? AlertTriangle : variant === "budget" ? ShieldCheck : Radio;
+  const Icon = entryOnly ? MessageSquareText : needsAction ? AlertTriangle : variant === "budget" ? ShieldCheck : Radio;
   const color = needsAction ? "#FBBF24" : "#34D399";
-  const title = receivePermissionNeeded
+  const title = entryOnly
+    ? "Add MoMo payments"
+    : receivePermissionNeeded
     ? "SMS permission required"
     : autoCaptureUnavailable
     ? "Automatic capture unavailable"
@@ -73,7 +77,9 @@ export function MoMoImportStatusCard({ userId, variant, transactions = [], activ
       : variant === "budget"
         ? "Mobile money activity"
         : liveEnabled ? "Mobile money capture is active" : "Mobile money capture is paused";
-  const detail = receivePermissionNeeded
+  const detail = entryOnly
+    ? "Log an expense from your MoMo message"
+    : receivePermissionNeeded
     ? "Allow Receive SMS in Android settings to resume automatic capture."
     : autoCaptureUnavailable
     ? "Automatic capture and inbox scanning are off in this release. You can still paste payment texts."

@@ -741,6 +741,12 @@ export default function DashboardScreen() {
                   </Pressable>
                 </View>
               ) : null}
+              <MoMoImportStatusCard
+                userId={user?.id}
+                variant="home"
+                transactions={budgetState?.transactions}
+                activeCycleId={activeCycleId}
+              />
               {visitSummary ? (
                 <Card tone="accent" padding="sm" className="gap-2">
                   <Text className="text-emerald-100 font-semibold">Since your last visit</Text>
@@ -758,12 +764,6 @@ export default function DashboardScreen() {
                 </Card>
               ) : null}
               <VaultHeroCard
-              />
-              <MoMoImportStatusCard
-                userId={user?.id}
-                variant="home"
-                transactions={budgetState?.transactions}
-                activeCycleId={activeCycleId}
               />
               <TourZone
                 stepKey="state2-home-activities"

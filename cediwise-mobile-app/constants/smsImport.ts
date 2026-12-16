@@ -1,5 +1,7 @@
 /** MoMo SMS import — API URL, sync window, sender heuristics, feature flag env key. */
 
+import { Platform } from "react-native";
+
 /** Limit background catch-up and default scans to the recent 48-hour window. */
 export const SMS_IMPORT_SYNC_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -105,7 +107,13 @@ export function getSmsImportApiUrl(): string {
  */
 export const ANDROID_AUTOMATIC_CAPTURE_ENABLED = false;
 
+/**
+ * Each platform has its own release switch: Android's needs Google's SMS approval,
+ * while iPhone only receives what the user's own Shortcuts automation sends.
+ */
 export function isMoMoSmsLiveImportEnvEnabled(): boolean {
-  const raw = process.env.EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT;
+  const raw = Platform.OS === "ios"
+    ? process.env.EXPO_PUBLIC_MOMO_IOS_AUTO_IMPORT
+    : process.env.EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT;
   return raw === "1" || raw === "true";
 }

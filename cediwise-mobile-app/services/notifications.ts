@@ -10,6 +10,7 @@ import { log } from "@/utils/logger";
 import { pickUnseenMessage } from "./notificationMessages";
 import {
   evaluateShouldRescheduleReminders,
+  getAIGeneratedReminderNotificationIds,
   hasReminderOptInAfterProfileRead,
   pickAiReminderForDay,
   REMINDER_SCHEDULE_VERSION,
@@ -282,6 +283,21 @@ async function cancelAllExpenseReminderNotifications(): Promise<void> {
     }
   } catch (err) {
     log.warn("Failed to sweep scheduled expense reminders", err);
+  }
+}
+
+/** Cancel pending device reminders that contain server-generated AI copy. */
+export async function cancelAIGeneratedExpenseReminders(): Promise<boolean> {
+  try {
+    const scheduled = await Notifications.getAllScheduledNotificationsAsync();
+    const ids = getAIGeneratedReminderNotificationIds(scheduled);
+    const results = await Promise.allSettled(
+      ids.map((id) => Notifications.cancelScheduledNotificationAsync(id)),
+    );
+    return results.every((result) => result.status === "fulfilled");
+  } catch (error) {
+    log.warn("Could not cancel AI-generated expense reminders", error);
+    return false;
   }
 }
 

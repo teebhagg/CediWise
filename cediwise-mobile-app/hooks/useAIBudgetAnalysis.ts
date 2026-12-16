@@ -3,6 +3,7 @@ import type { BudgetState } from "@/types/budget";
 import { useAIAnalysisStore } from "@/stores/aiAnalysisStore";
 import { getStoredAuthData, refreshStoredSession } from "@/utils/auth";
 import { log } from "@/utils/logger";
+import { getAIErrorCategory } from "@/utils/aiSuggestionError";
 import { BUDGET_CHANGED_EVENT } from "@/utils/budgetStorage";
 import * as Localization from "expo-localization";
 import { DeviceEventEmitter } from "react-native";
@@ -88,7 +89,7 @@ export function useAIBudgetAnalysis(params: UseAIBudgetAnalysisParams) {
         fingerprint,
       });
     })().catch((e) =>
-      log.warn("[useAIBudgetAnalysis]", e instanceof Error ? e.message : e),
+      log.warn("[useAIBudgetAnalysis]", getAIErrorCategory(e)),
     );
     return () => {
       cancelled = true;

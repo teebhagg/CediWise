@@ -325,14 +325,16 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           setUsageMeta(0, p.limit);
         },
         onHttpError: (status, body) => {
+          const consentRequired = status === 403 && body.includes("ai_consent_required");
           setMessages((prev) =>
             prev.map((m) =>
               m._id === assistantId
                 ? {
                   ...m,
                   text:
-                    streamed ||
-                    `I'm having trouble connecting right now. Please try again in a moment.`,
+                    streamed || (consentRequired
+                      ? "AI assistance is off. Open Profile → AI privacy and choose whether to enable it."
+                      : `I'm having trouble connecting right now. Please try again in a moment.`),
                 }
                 : m,
             ),

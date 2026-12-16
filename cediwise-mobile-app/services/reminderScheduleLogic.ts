@@ -79,3 +79,17 @@ export function pickAiReminderForDay<
 >(rows: T[], day: ReminderSlotDay): T | undefined {
   return rows.find((r) => r.day === day);
 }
+
+/** Find pending OS reminders backed by generated server copy so consent withdrawal can cancel them. */
+export function getAIGeneratedReminderNotificationIds(
+  requests: { identifier: string; content?: { data?: unknown } }[],
+): string[] {
+  return requests.flatMap((request) => {
+    const data = request.content?.data;
+    if (!data || typeof data !== "object" || Array.isArray(data)) return [];
+    const record = data as Record<string, unknown>;
+    return record.type === "expense_reminder" && typeof record.scheduled_reminder_id === "string"
+      ? [request.identifier]
+      : [];
+  });
+}

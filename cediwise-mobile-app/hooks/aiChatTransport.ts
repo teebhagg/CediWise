@@ -10,6 +10,7 @@ import {
   AIChatStructuredMessageParser,
 } from "./aiChatStream";
 import { BudgetCategory } from "@/types/budget";
+import { getAIErrorCategory } from "@/utils/aiSuggestionError";
 
 export interface SendAiChatArgs {
   supabaseUrl: string;
@@ -334,7 +335,7 @@ export async function fetchChatUsage(
       tier,
     };
   } catch (e) {
-    console.error("fetchChatUsage failed:", e);
+    console.error("fetchChatUsage failed:", getAIErrorCategory(e));
     return null;
   }
 }

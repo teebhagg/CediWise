@@ -889,6 +889,22 @@ export default function ProfileScreen() {
                 </ListGroup.Item>
               </ListGroup>
             </PressableFeedback>
+            <PressableFeedback animation={false} onPress={onItemPress(() => router.push("/profile/ai-privacy" as never))}>
+              <PressableFeedback.Scale />
+              <PressableFeedback.Ripple />
+              <ListGroup variant="tertiary" className={`${LIST_GROUP_CONTAINER_CLASS} border border-emerald-500/20`}>
+                <ListGroup.Item>
+                  <ListGroup.ItemPrefix>
+                    <IconPrefix icon={ShieldCheck} color="#34D399" />
+                  </ListGroup.ItemPrefix>
+                  <ListGroup.ItemContent>
+                    <ListGroup.ItemTitle>AI privacy and consent</ListGroup.ItemTitle>
+                    <ListGroup.ItemDescription className="text-slate-400">Choose whether financial context can be sent to Groq</ListGroup.ItemDescription>
+                  </ListGroup.ItemContent>
+                  <ListGroup.ItemSuffix />
+                </ListGroup.Item>
+              </ListGroup>
+            </PressableFeedback>
             <PressableFeedback animation={false} onPress={onItemPress(handleLogoutPress)}>
               <PressableFeedback.Scale />
               <PressableFeedback.Ripple />

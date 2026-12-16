@@ -2,6 +2,7 @@ import { useState, useCallback } from "react";
 import { supabase } from "@/utils/supabase";
 import { getStoredAuthData, refreshStoredSession } from "@/utils/auth";
 import { analytics } from "@/utils/analytics";
+import { getAISuggestionErrorCategory } from "@/utils/aiSuggestionError";
 import type { AIProfileSuggestions } from "@/types/ai";
 import { log } from "@/utils/logger";
 
@@ -95,11 +96,10 @@ export function useAISuggestions() {
       });
       return wrapped;
     } catch (e) {
-      const msg = e instanceof Error ? e.message : String(e);
-      log.error("[useAISuggestions]", msg);
-      // The raw message is for logs; users get something they can act on.
+      const errorCategory = getAISuggestionErrorCategory(e);
+      log.error("[useAISuggestions]", errorCategory);
       setError("Couldn't get AI suggestions right now. Continue manually, or try again later.");
-      analytics.track("ai_suggestions_error", { message: msg });
+      analytics.track("ai_suggestions_error", { message: errorCategory });
       throw e;
     } finally {
       setIsLoading(false);

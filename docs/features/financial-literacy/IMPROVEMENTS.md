@@ -39,6 +39,7 @@
 - **Risks:** Strict schema checks can block urgent content fixes; provide clear validation errors and a reviewed emergency path.
 - **Test strategy:** Content contract tests for required fields, block types, answer keys, references and bundled/remote parity; validate representative long lesson rendering.
 - **Priority:** P1.
+- **Open editorial finding (2026-12-08, quiz explanation):** `cediwise-mobile-app/constants/quizzes.ts:69` (lesson `mod01-budgeting-01`, question 4) explains the correct answer with "Option 0 follows all three principles." The correct option is B (index 1). Observed on iOS: the feedback shows the wrong label. Impact: learners get a misleading explanation for the lesson's central 50/30/20 restructuring question. Next step: correct the wording to name option B (or the answer text) and have an accountable editor review the rest of the quiz explanations for index references.
 
 ## C. Add high-value enhancements
 

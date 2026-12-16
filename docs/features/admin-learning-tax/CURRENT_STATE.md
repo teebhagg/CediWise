@@ -1,8 +1,8 @@
 # CW-ADM-02 — Learning content and tax configuration administration
 
-**Last reviewed:** 2026-12-05  
+**Last reviewed:** 2026-12-11
 **Local implementation update (2026-12-01):** Tax config has source/effective-date/version/validation provenance, NHIF transfer rate, admin-only actions, revision-checked draft edits/deletes, and atomic revision-checked activation in source. A draft additive migration enforces one-at-a-time publication, published-rule immutability, public column grants that exclude verifier UUIDs, and deletion-compatible verifier handling. Sixteen dashboard action tests pass locally. Migration application, authenticated UI use and hosted publication remain unverified. Existing-admin quiz/glossary publishing and published-only public reads are separate local features.
-**Evidence status:** Dashboard source reviewed and tax-config action tests/type check pass locally. No database migration or hosted publication was run. Local per-action guards are not runtime authorization evidence.
+**Evidence status:** Dashboard source, local provenance UI and focused source preview tests were reviewed. The provenance migration appears in the local Supabase migration ledger. Local Edge Function fetch now reaches SSNIT but its malformed folded HTTP headers are rejected (`invalid HTTP header parsed`); a linked REST endpoint returned 401. No tax draft was saved or rule activated. Dashboard `.env.local` Supabase entries are now pinned to the local stack; the first server's effective target was not proven. The dashboard's stale 30-day copy was corrected to match the owner-approved mobile cache policy. Local per-action guards are not runtime authorization evidence.
 
 **Authorization recheck (2026-12-05):** The lesson, progress, T-Bill, tax-config, app-version, feature-flag and literacy-content dashboard actions in the scoped inventory check admin identity before service-role access. The focused dashboard authorization run passed 105/105 tests, including action denial coverage. Hosted exposure and action reachability remain unverified.
 

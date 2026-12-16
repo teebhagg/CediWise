@@ -1,7 +1,7 @@
 # CW-MOB-12 — AI assistance
 
-**Last reviewed:** 2026-12-05 (section 13 added; sections 1-12 date from 2026-10-28 and were not rechecked)  
-**Evidence status:** Mobile, Edge Function and migration source reviewed. No live inference, quota, provider configuration, or production secret was checked.
+**Last reviewed:** 2026-12-12 (AI safeguards source and local runtime availability)
+**Evidence status:** Mobile, Edge Function and migration source reviewed. An earlier local Edge API auth smoke test passed on the then-current source snapshot; current edited source has not been served or API-tested. Deno is unavailable, Supabase CLI status cannot access the Docker socket, and local Supabase API ports are closed. Local source now cancels queued AI-generated OS reminders on consent withdrawal. Independent review found a remaining race between the last consent check and Expo dispatch, partial timezone coverage, and detached chat persistence. No live inference, quota, provider configuration, or production secret was checked.
 
 ## 1. Purpose and problem solved
 
@@ -74,11 +74,21 @@ Confirm which data is sent per tool, retention/deletion expectations, advice bou
 
 **Defects found in source (not reproduced at runtime)**
 - `ai-budget-nudge` and `daily-cash-flow-check` filter and insert `announcement_deliveries.user_id`, `announcement_id` and `delivered_at`. No local migration defines these columns. If the deployed schema matches, the cooldown read errors (ignored, so treated as "not sent") and the log insert fails: users could be pushed on every run.
-- Neither function checks the caller in its own code. `config.toml` sets `verify_jwt = false` only for `generate-reminders`, so platform JWT verification would apply by default; a public anon key normally passes it. Deployed settings are unverified.
+- Both functions now check an internal service token in local source. The local config has no explicit `verify_jwt` entries for them; deployed gateway settings, secret values, and scheduled caller headers remain unverified.
 
 **Needs external verification:** deployed schema, schedules, function settings, push delivery and model output quality.
+
+**Local follow-up (2026-12-11):** `ai-budget-nudge` now validates the parsed nudge contract and suppresses pushes for malformed or incomplete positive responses. Diagnostic logs and error responses in `ai-chat`, `ai-analyze-budget`, `ai-analyze-cycle`, `ai-budget-nudge`, `ai-rebalance-plan`, `ai-suggest-profile` and `daily-cash-flow-check` omit arbitrary error/provider payloads. Both scheduled notification functions now require an internal service token in local source. A local Edge API smoke test confirmed missing/invalid user credentials and wrong internal tokens return 401 across all seven AI routes; `ai-chat` and `ai-analyze-cycle` now authenticate before validating request fields. OPTIONS preflight returned 200. The local database schema confirms `announcement_deliveries` lacks the user/type/delivery-time columns the two scheduled functions query and insert. Focused mobile tests and shared-helper type checks passed; Deno tests, successful authenticated inference, delivery schema/cooldown repair, schedule caller configuration and deployed Edge Function behavior remain unverified.
 
 ## Source map
 
 See paths in section 4, docs/architecture/DATA_FLOW.md and docs/audits/SECURITY_AUDIT.md.
+
+## 2026-12-11 implementation update
+
+The owner-approved defaults are in `IMPROVEMENTS.md`. Current source adds opt-in Groq consent, withdrawal deletion, monthly model-cost reservations, consent gating for all Groq-backed functions, and scheduled push paging/quiet-hour/cap/cooldown handling through a service-only delivery ledger. This supersedes the earlier local follow-up above where delivery-schema repair, paging, cost controls, and consent were still described as unimplemented.
+
+**Verification boundary:** The current source passes `git diff --check`, TypeScript syntax transpilation across 40 Edge/shared files, 23 focused shared-helper tests under a Node TypeScript harness, and the focused mobile Jest suite (4/4). The 38-assertion pgTAP plan matches its assertion count. The current local Edge API is unavailable because Docker socket access is denied; Supabase CLI status also hit a sandbox denial writing its telemetry file. The migration is unapplied and pgTAP/API tests have not run. Authenticated provider calls, pushes, device behavior, hosted configuration, deployment and production behavior are unverified. An Expo push already in flight may complete if consent is withdrawn concurrently.
+
+**Safeguard source update (2026-12-11):** Fallback billing allowances at current Groq rates, conservative reservations for ambiguous/missing usage, full-body Groq timeouts, item-aged 90-day memory, latest AI-session timezone lookup with an Accra fallback when absent or invalid, explicit reminder opt-in checks and same-consent-event persistence/claim guards now cover the reviewed edge cases. These are local source changes only; no migration or hosted service was changed.
 

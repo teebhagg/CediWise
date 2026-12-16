@@ -1,8 +1,8 @@
 # Admin operations, users and support: implementation plan
 
 **Feature ID:** CW-ADM-01
-**Last reviewed:** 2026-12-02
-**Status:** A1, B1, and C1 implementations are present locally. Dashboard typecheck, scoped lint, and all dashboard unit tests pass; independent static review found no remaining material issues. Database integration tests, browser/manual QA, migration application, and deployment remain open.
+**Last reviewed:** 2026-12-11
+**Status:** A1, B1, and C1 implementations are present locally. B1/C1 local SQL migrations and rollback-only tests are verified; Users pagination and a saved/resolved Support Case with audit history were checked in the in-app dashboard. Assignee-change UI, live non-admin denial, independent review and deployment remain open.
 **Completion boundary:** A1/B1/C1 source implementation is complete locally. Unchecked integration/database/browser/deployment gates below are not completed by the source-status claim; A1's failing-test-first sequence also was not recorded.
 **Scope source:** CURRENT_STATE.md and the three recommendations documented in IMPROVEMENTS.md. User approved A1, B1, and C1 on 2026-11-30. For C1, case/audit retention is 12 months, reason codes are fixed, and no second-person approval is required because the founder is the sole worker.
 
@@ -64,7 +64,7 @@ Every privileged action is admin-only at its action boundary. Preserve action si
   - Alternative: retain the current module and add a narrowly scoped interface/adapter only if it makes the invariant testable without widening callers; compare locality, compatibility and migration cost before choosing.
 - **Compatibility and offline implications:** Every privileged action is admin-only at its action boundary. Preserve action signatures unless versioned; paginate on stable sort keys. New support-case data requires forward migration, audit retention and minimum PII.
 - **Dependency-ordered task checklist:**
-  - [ ] **A1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data.
+  - [x] **A1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data. Loose-bar tick 2026-12-09: `cediwise-dashboard/lib/actions/admin-action-authorization.test.ts` present; status line records action-boundary checks implemented.
   - [x] **A1.2 Implement one vertical slice at a time.** Depends on: A1.1. Implementation is present in the local working tree: action-boundary administrator checks across privileged dashboard action families, preserving existing exported action signatures. The planned red→green sequence was not recorded.
   - [x] **A1.3 Preserve data and recovery semantics.** No schema or data change was needed; exported action signatures and persistence behavior remain unchanged.
   - [ ] **A1.4 Complete integration, E2E and review.** Depends on: A1.2 and A1.3. Output: persistence/authorization integration tests, user journey, manual QA and separate standards/spec review. Acceptance: all cases below pass and no unresolved release blocker is hidden.

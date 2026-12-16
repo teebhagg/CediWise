@@ -1,8 +1,8 @@
 # Public marketing and product education: implementation plan
 
 **Feature ID:** CW-WEB-01
-**Last reviewed:** 2026-11-25
-**Status:** Proposed for approval; documentation only; no application code, schema, tests, dependencies or configuration changed.
+**Last reviewed:** 2026-12-12
+**Status:** Owner approved local implementation direction on 2026-12-11. The guided product preview is implemented locally and has focused tests, lint, build and browser walkthrough evidence; route-claim/accessibility parity review remains open. No deployment or release occurred.
 **Scope source:** CURRENT_STATE.md and every recommendation in IMPROVEMENTS.md.
 
 ## Purpose and current implementation
@@ -114,6 +114,8 @@ No data migration for copy/accessibility. Tie claims to release-ready mobile cap
 - **Manual QA:** follow the recommendation's test strategy on a clean account and an account with existing records; include keyboard/screen-reader and large-text checks for changed UI, network interruption/retry/reconnect for persisted work, and duplicate-action checks for mutations.
 
 ### C1 — Add a guided product preview that sets realistic expectations
+
+**Phase 5 implementation note (2026-12-12):** Added an accessible, non-persistent sample selector for monthly budgeting, salary estimates and SME records to the landing page. The three focused component tests pass; scoped ESLint and the web build pass. A local browser walkthrough verified each sample changes the panel and its route link; at the checked desktop viewport the panel no longer overlaps the floating chat widget. Mobile/responsive and broader marketing-claim parity review remain open. No external data or new service was added.
 
 - **Priority / effort:** P3 / M.
 - **Current behavior (evidence):** **Verified scope:** the public site educates and acquires; core budget workflows live in the mobile app (`docs/features/web-marketing/CURRENT_STATE.md`). Relevant source: `cediwise-web-official/src/lib/ghanaTax.ts`.

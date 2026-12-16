@@ -1,8 +1,9 @@
 # Authentication and account lifecycle: implementation plan
 
 **Feature ID:** CW-MOB-01
-**Last reviewed:** 2026-12-02
+**Last reviewed:** 2026-12-11
 **Status:** Original A1/A2/B1/C1 recommendation work remains tracked below. The separately approved dated OTP sunset has local source implementation; provider/device and server release gates remain open. No schema, deployment, hosted configuration, or production change was made.
+**Phase 4 update (2026-12-11):** B1 presentation slice now masks the OTP destination and maps verify/resend failures to generic, accessible messages; focused utility tests and lint pass. No schema or provider contract changed. The iOS walkthrough is unverified because CoreSimulator could not connect, and the broader B1 remains partial pending the approved upstream contract and remaining recovery UX.
 **Scope source:** CURRENT_STATE.md and every recommendation in IMPROVEMENTS.md.
 
 ## Purpose and current implementation

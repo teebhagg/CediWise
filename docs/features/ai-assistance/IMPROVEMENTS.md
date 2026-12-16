@@ -1,7 +1,7 @@
 # CW-MOB-12 — AI intelligence improvements
 
-**Last reviewed:** 2026-12-05  
-**Evidence basis:** `CURRENT_STATE.md` section 13. Everything below is a proposal, not current behaviour.
+**Last reviewed:** 2026-12-11
+**Evidence basis:** CURRENT_STATE.md section 13, local implementation entries in CODEX_LOG.md, and the owner-approved working defaults below. Broader insight generation, rollout flags, dashboard controls, measurement, and hosted/device behavior remain incomplete.
 
 ## Goal
 
@@ -44,10 +44,17 @@ Every meaningful user action produces a relevant, correct, personalized recommen
 | D9 | **"What CediWise knows about me"** | View, edit, delete and pause memory and personalization | P1 (ships with D2) |
 | D10 | **Premium packaging and measurement** | Free: basic code-written insights. Paid: AI-worded insights, forecasts, weekly briefing, real-world context. Measure action rate, retention against a holdout, upgrades from insight views, push opt-out rate and AI cost per user | P1 |
 
-## Requirements to resolve (owner)
+## Approved working defaults (2026-12-11)
 
-- Confirm push cap of 2 a day, quiet hours, and the free/paid split above.
-- Consent wording for sending financial context to the AI provider (Groq) and retention periods, checked against Ghana's Data Protection Act.
-- Data source and update owner for each real-world indicator; licensing for any feed.
-- AI cost ceiling per paid user per month.
-- Which investment and tax statements are allowed.
+- **Consent and retention:** AI processing is off until the user opts in. The consent screen identifies Groq and the context categories, discloses CediWise retention up to 90 days and Groq reliability/abuse access or retention up to 30 days, and provides withdrawal. Withdrawal deletes AI chat history, generated memory, cached analysis, scheduled AI reminders and usage records; cost rows are retained without a user link. This is an implementation choice, not a legal-compliance finding.
+- **Provider-cost ceiling:** USD 0.10 per user per calendar month. Requests reserve cost before inference using model-specific rates and conservative prompt/output estimates; usage is settled from provider-reported tokens. Unsupported model identifiers fail closed.
+- **Notifications:** maximum two notifications per user-local calendar day; quiet hours 21:00–08:00; existing N-02 48-hour and AI-nudge 72-hour cooldowns; fail closed on preference, consent or ledger errors.
+- **Existing access limits:** preserve the current free/budget/SME chat quotas of 5/20/50 daily. No new paid entitlement, price, or rollout is introduced by this source work.
+- **Real-world context and advice:** only manually verified, dated and cited official Ghana primary sources; no automated commercial/licensed feeds until separately reviewed. AI remains educational decision support, with no buy/sell directive or model-generated tax determination.
+
+## Still open
+
+- Per-indicator admin ownership, dashboard workflow, and source/licensing review before adding any real-world context feed.
+- Feature flags and a centralized notification orchestrator covering app-managed reminders.
+- Device acceptance, authenticated provider-backed tests, local database migration/pgTAP, and any hosted verification.
+- Product/legal review of final consent and privacy-policy wording before release; no claim of Data Protection Act compliance is made.

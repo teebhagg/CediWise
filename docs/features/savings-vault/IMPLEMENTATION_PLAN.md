@@ -76,7 +76,7 @@ Treat a successful empty remote read as authoritative while retaining identified
   - [x] **A1.1** Approved reconciliation contract and added public-store behavior coverage.
   - [x] **A1.2** Implemented startup/refresh reconciliation, pending FIFO updates, and owner/logout guards.
   - [x] **A1.3** Confirmed no schema/queue format change; cache and pending-write recovery cases pass locally.
-  - [ ] **A1.4** Hosted multi-device integration and device refresh verification remain unverified.
+  - [ ] **A1.4** Hosted multi-device integration and device refresh verification remain unverified. Local multi-device evidence 2026-12-09 (local Supabase, not hosted): iOS and Android both signed into iosuser.qa2@example.test. Starting balance changed on iOS from 0 to 1,000.00; Android showed 20,693.10 after relaunch (was 19,693.10); iOS showed 20,693.10 after relaunch with a fresh sync timestamp. Screenshots in docs/audits/evidence/2026-12-09-savings-vault-multidevice/. Hosted multi-device checks remain deferred (D-Q6), so the box stays open.
 
 ### B1 — Name the current total according to what it measures
 
@@ -108,7 +108,7 @@ Treat a successful empty remote read as authoritative while retaining identified
   - [x] **B1.1** Confirmed cumulative deposit-tracker semantics.
   - [x] **B1.2** Added accurate total copy and sync status for loading, success, not-yet-synced, and failure states.
   - [x] **B1.3** No persistence or schema change; A1 continues to preserve queued writes and saved values on error.
-  - [ ] **B1.4** Accessibility scaling and user-comprehension review remain unverified.
+  - [ ] **B1.4** Accessibility scaling and user-comprehension review remain unverified. Evidence 2026-12-09 (iOS simulator, iPhone 17 Pro, extra-extra-extra-large text): Home vault card and Savings Vault history screen render without clipping; the tracker label, record caveat, sync timestamp, filters and history rows are all visible (`docs/audits/evidence/2026-12-09-savings-vault-large-text/`). User-comprehension review with representative users is still not done, so the box stays open.
 - **Unit tests:** domain calculations, validation, state transitions, mapping or formatting named in the strategy; keep these independent of network/database.
 - **Recommendation test strategy:** UI/copy assertions, large-text and screen-reader review, and user comprehension testing with representative users.
 - **Integration tests:** exercise the exported route/hook/store/action/RPC contract with the real persistence boundary in a local/test environment; cover ownership, partial failure, duplicate retry and account switching when relevant.

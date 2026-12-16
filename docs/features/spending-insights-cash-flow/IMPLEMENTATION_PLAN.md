@@ -1,8 +1,8 @@
 # Spending insights and cash-flow: implementation plan
 
 **Feature ID:** CW-MOB-06
-**Last reviewed:** 2026-11-25
-**Status:** Proposed for approval; documentation only; no application code, schema, tests, dependencies or configuration changed.
+**Last reviewed:** 2026-12-12
+**Status:** Owner approved the conservative local forecast model on 2026-12-12. Local implementation is complete; ten focused mobile Jest suites (269 tests) pass, along with scoped ESLint for the calculator, forecast, setup widget and store modules. An independent financial review approved the forecast scope. The source feature flag is enabled locally. On 2026-12-12 the app built, installed and launched on iPhone 17 Pro (iOS 26.3.1). The Budget entry and setup form were visible; synthetic GHS 0 income kept “Start tracking” enabled. The app targets a non-local Supabase host, so the form was canceled without saving. Persisted forecast presentation remains open. The broader Budget tab lint reports hook/compiler errors. No schema, hosted setting, or deployment was changed.
 **Scope source:** CURRENT_STATE.md and every recommendation in IMPROVEMENTS.md.
 
 ## Purpose and current implementation
@@ -17,15 +17,11 @@
 **Cross-feature dependencies:**
 - Upstream CW-MOB-04 complete history/sync freshness and CW-MOB-05 recurring semantics; CW-MOB-03 may surface results.
 
-**Open decisions that block the affected work package:**
-- Is “Survive the Month” intentionally disabled or awaiting release?
-- Should 1W/1M/6M/1Y mean calendar ranges or rolling periods?
-- What future income/expense information can the forecast assume?
-- How should uncertainty and stale/incomplete data be communicated?
+**Resolved for the local implementation (owner decision, 2026-12-12):** Use a conservative model from current balance, observed spending, payday, monthly income and scheduled recurring expenses; show a range and list exclusions. Persisted output still needs a local API-backed simulator run.
 
 ## Data, compatibility, synchronization and offline
 
-Use complete paginated history where available; derive freshness from sync metadata. Keep the disabled cash-flow capability disabled until intent and forecast validation are approved.
+Use complete paginated history where available; derive freshness from sync metadata. The local flag is enabled only for the approved conservative model. Do not treat setup entry as forecast acceptance; persisted success/error, restart, offline and stale-data behavior still need local API-backed verification.
 
 ## Architecture and alternatives
 
@@ -58,7 +54,7 @@ Use complete paginated history where available; derive freshness from sync metad
 - **Architecture decision:**
   - Preferred approach: Confirm launch intent; if off, remove/label every visible entry and keep a clear explanation. If on, validate assumptions and enable only after the route has complete states.
   - Alternative: retain the current module and add a narrowly scoped interface/adapter only if it makes the invariant testable without widening callers; compare locality, compatibility and migration cost before choosing.
-- **Compatibility and offline implications:** Use complete paginated history where available; derive freshness from sync metadata. Keep the disabled cash-flow capability disabled until intent and forecast validation are approved.
+- **Compatibility and offline implications:** Use complete paginated history where available; derive freshness from sync metadata. The local flag exposes the approved forecast model; hosted configuration and release remain unchanged. Persisted/retry/offline behavior is unverified.
 - **Dependency-ordered task checklist:**
   - [ ] **A1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data.
   - [ ] **A1.2 Implement one vertical slice at a time.** Depends on: A1.1. Output: the smallest change for each failing behavior case. Acceptance: red→green for every named success/validation branch; no unrelated refactor.
@@ -74,10 +70,12 @@ Use complete paginated history where available; derive freshness from sync metad
   - Error/retry: retain last-known or queued work, explain next action and keep retry idempotent.
   - Offline/recovery: preserve pending work by authenticated account; resume only after identity/consent gates are satisfied.
   - Rollback: use forward correction or compensating events for user/financial data; reverse versioned configuration only after checking dependent clients. Never drop user rows to roll back.
-- **Feature flag / rollout:** Keep SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED false by default. Enable only after intent, model, empty/error/offline states and history dependency pass.
+- **Feature flag / rollout:** `SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED` is true in this local working tree after owner approval, focused tests, and independent review. This does not change a hosted setting or release. Recheck startup, entry visibility, and empty/error/offline states in a fresh simulator build before claiming device validation.
 - **Manual QA:** follow the recommendation's test strategy on a clean account and an account with existing records; include keyboard/screen-reader and large-text checks for changed UI, network interruption/retry/reconnect for persisted work, and duplicate-action checks for mutations.
 
 ### B1 — Show the data window and meaning behind every insight
+
+**Phase 5 source review (2026-12-12):** The current insights screen displays the selected range, transaction count, checked time and a text summary beside the chart. Simulator verification covered the 1-week and 1-month ranges. The owner-approved conservative forecast is implemented locally and the feature flag is enabled; setup renders on the simulator, but saving was intentionally canceled because the app targets a non-local Supabase host. Persisted forecast UI and failure/retry states remain open.
 
 - **Priority / effort:** P2 / M.
 - **Current behavior (evidence):** spendingPatternsLogic derives category/time summaries from loaded budget transactions; hydration is capped at 500 (CW-MOB-04). Existing spec docs include accessibility/zero-spend expectations but approval status is unknown. Relevant source: `cediwise-mobile-app/utils/spendingPatternsLogic.ts`.
@@ -97,7 +95,7 @@ Use complete paginated history where available; derive freshness from sync metad
 - **Architecture decision:**
   - Preferred approach: Display selected dates, transaction count, last sync and empty/zero distinction; provide text summaries alongside charts and do not rely on color alone.
   - Alternative: retain the current module and add a narrowly scoped interface/adapter only if it makes the invariant testable without widening callers; compare locality, compatibility and migration cost before choosing.
-- **Compatibility and offline implications:** Use complete paginated history where available; derive freshness from sync metadata. Keep the disabled cash-flow capability disabled until intent and forecast validation are approved.
+- **Compatibility and offline implications:** Use complete paginated history where available; derive freshness from sync metadata. The local flag exposes the approved forecast model; hosted configuration and release remain unchanged. Persisted/retry/offline behavior is unverified.
 - **Dependency-ordered task checklist:**
   - [ ] **B1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data.
   - [ ] **B1.2 Implement one vertical slice at a time.** Depends on: B1.1. Output: the smallest change for each failing behavior case. Acceptance: red→green for every named success/validation branch; no unrelated refactor.
@@ -113,7 +111,7 @@ Use complete paginated history where available; derive freshness from sync metad
   - Error/retry: retain last-known or queued work, explain next action and keep retry idempotent.
   - Offline/recovery: preserve pending work by authenticated account; resume only after identity/consent gates are satisfied.
   - Rollback: use forward correction or compensating events for user/financial data; reverse versioned configuration only after checking dependent clients. Never drop user rows to roll back.
-- **Feature flag / rollout:** Keep SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED false by default. Enable only after intent, model, empty/error/offline states and history dependency pass.
+- **Feature flag / rollout:** `SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED` is true in this local working tree after owner approval, focused tests, and independent review. This does not change a hosted setting or release. Recheck startup, entry visibility, and empty/error/offline states in a fresh simulator build before claiming device validation.
 - **Manual QA:** follow the recommendation's test strategy on a clean account and an account with existing records; include keyboard/screen-reader and large-text checks for changed UI, network interruption/retry/reconnect for persisted work, and duplicate-action checks for mutations.
 
 ### C1 — Add a transparent cash-runway forecast when product intent is confirmed
@@ -137,7 +135,7 @@ Use complete paginated history where available; derive freshness from sync metad
 - **Architecture decision:**
   - Preferred approach: Include scheduled income, recurring due dates and known commitments, show assumptions and a range/confidence rather than a definitive date, and allow user correction.
   - Alternative: retain the current module and add a narrowly scoped interface/adapter only if it makes the invariant testable without widening callers; compare locality, compatibility and migration cost before choosing.
-- **Compatibility and offline implications:** Use complete paginated history where available; derive freshness from sync metadata. Keep the disabled cash-flow capability disabled until intent and forecast validation are approved.
+- **Compatibility and offline implications:** Use complete paginated history where available; derive freshness from sync metadata. The local flag exposes the approved forecast model; hosted configuration and release remain unchanged. Persisted/retry/offline behavior is unverified.
 - **Dependency-ordered task checklist:**
   - [ ] **C1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data.
   - [ ] **C1.2 Implement one vertical slice at a time.** Depends on: C1.1. Output: the smallest change for each failing behavior case. Acceptance: red→green for every named success/validation branch; no unrelated refactor.
@@ -153,7 +151,7 @@ Use complete paginated history where available; derive freshness from sync metad
   - Error/retry: retain last-known or queued work, explain next action and keep retry idempotent.
   - Offline/recovery: preserve pending work by authenticated account; resume only after identity/consent gates are satisfied.
   - Rollback: use forward correction or compensating events for user/financial data; reverse versioned configuration only after checking dependent clients. Never drop user rows to roll back.
-- **Feature flag / rollout:** Keep SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED false by default. Enable only after intent, model, empty/error/offline states and history dependency pass.
+- **Feature flag / rollout:** `SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED` is true in this local working tree after owner approval, focused tests, and independent review. This does not change a hosted setting or release. Recheck startup, entry visibility, and empty/error/offline states in a fresh simulator build before claiming device validation.
 - **Manual QA:** follow the recommendation's test strategy on a clean account and an account with existing records; include keyboard/screen-reader and large-text checks for changed UI, network interruption/retry/reconnect for persisted work, and duplicate-action checks for mutations.
 
 ## Strategy-review alternatives (proposed 2026-11-25)

@@ -1,7 +1,7 @@
 # CW-ADM-01 — Admin operations, users, analytics, and support
 
-**Last reviewed:** 2026-12-05  
-**Evidence status:** Scoped source inventory found per-action admin guards across all 19 dashboard `"use server"` modules. Nine focused authorization suites pass (105/105 tests); database integration, browser/runtime reachability, deployed code and production exposure remain unverified.  
+**Last reviewed:** 2026-12-11
+**Evidence status:** Scoped source inventory found per-action admin guards across all 19 dashboard `"use server"` modules. Local users pagination was verified through pages 2–3 with the null-date cursor migration; support workflows passed rollback-only SQL tests and action tests. Successful support-case UI persistence, non-admin live denial and hosted exposure remain unverified.
 **Reports inbox addition last reviewed:** 2026-11-24. Verified locally against a Docker Supabase stack: list, filters, failed-email banner, status change, detail dialog, and signed-out redirect. Not verified in production.
 
 ## 1. Purpose and problem solved

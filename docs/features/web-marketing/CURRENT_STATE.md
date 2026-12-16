@@ -1,7 +1,7 @@
 # CW-WEB-01 — Public website and product education
 
-**Last reviewed:** 2026-11-25  
-**Evidence status:** Route/component source reviewed. Deployed content, analytics outcomes, SEO indexing and responsive/device behavior were not validated.
+**Last reviewed:** 2026-12-12
+**Evidence status:** Source, focused component tests, full web test suite (38 files, 315 tests), scoped ESLint, local production build and desktop browser walkthrough reviewed on 2026-12-12. Deployed content, analytics outcomes, SEO indexing and narrow-viewport/device behavior were not validated.
 
 ## 1. Purpose and problem solved
 
@@ -13,12 +13,12 @@ Prospective users, existing users seeking help, and small businesses evaluating 
 
 ## 3. Current capabilities and journey
 
-TanStack Start public routes cover home, about, contact, pricing, budgeting, debt, spending insights, SME ledger, financial literacy, tutorials, salary calculator/share routes, changelog, privacy and terms. Landing components provide feature explanations and calls to action. Public calculator pages compute salary locally. These routes are marketing/education surfaces; they are not browser implementations of the full authenticated budgeting or SME ledger workflows.
+TanStack Start public routes cover home, about, contact, pricing, budgeting, debt, spending insights, SME ledger, financial literacy, tutorials, salary calculator/share routes, changelog, privacy and terms. Landing components provide feature explanations and calls to action. Public calculator pages compute salary locally. These routes are marketing/education surfaces; they are not browser implementations of the full authenticated budgeting or SME ledger workflows. **Local Phase 5 addition (2026-12-12):** the landing page now includes a non-persistent guided preview for budget, salary-estimate and SME-record samples, with links to existing product routes. Focused tests and desktop route selection passed locally; no release or deployment occurred.
 
 ## 4. Screens, components, hooks, state, services, persistence
 
 - Routes: cediwise-web-official/src/routes/ and src/routeTree.gen.ts.
-- Landing/layout UI: src/components/landing/, src/components/layout/, pricing, calculator and tutorial components.
+- Landing/layout UI: src/components/landing/ (including `GuidedProductPreview.tsx`), src/components/layout/, pricing, calculator and tutorial components.
 - Calculation: src/lib/ghanaTax.ts and salaryCalculatorUsage.ts.
 - Related server calls: src/serverFns/changelog.functions.ts, newsletter.functions.ts, beta.functions.ts, feedback.functions.ts.
 - Framework/dependencies: app package manifest and TanStack Router/Start/Vite/Nitro toolchain.
@@ -29,7 +29,7 @@ Pricing/feature claims are rendered from local content/components. Public salary
 
 ## 6. Loading, empty, success, error, offline
 
-Mostly static pages render without data network; changelog, lead forms and calculator usage have server/data dependencies. Exact loading/error/empty and narrow viewport behavior were not checked. A static route can load while its form/download integration is unavailable.
+Mostly static pages render without data network; changelog, lead forms and calculator usage have server/data dependencies. The guided preview switches samples without persistence. Narrow viewport behavior, full keyboard/screen-reader review and deployed form/download integration remain unverified.
 
 ## 7. Dependencies
 

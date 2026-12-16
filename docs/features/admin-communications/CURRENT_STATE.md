@@ -1,7 +1,7 @@
 # CW-ADM-03 — Admin communications and campaigns
 
-**Last reviewed:** 2026-12-05  
-**Evidence status:** Local source includes the approved push campaign workflow described below, and scoped auth tests reject non-admin email/SMS and push actions before privileged access. This work is not deployed. Provider credentials, database migration/RLS behavior, actual provider acceptance, device display and deployed reachability were not validated.
+**Last reviewed:** 2026-12-11
+**Evidence status:** Local source includes the approved push campaign workflow described below, and scoped auth tests reject non-admin email/SMS and push actions before privileged access. The recipient-membership migration is in the local migration ledger; runtime RLS remains unverified. The local admin UI was checked for email preview/validation, empty notifications and announcement reports; a PostgreSQL UUID validation defect in announcement reports was fixed and tested. This work is not deployed. Provider credentials, actual provider acceptance, device display and deployed reachability were not validated.
 
 ## Push campaign implementation status
 

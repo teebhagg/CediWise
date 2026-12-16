@@ -1,7 +1,7 @@
 # CW-WEB-02 — Public web services and lead capture
 
-**Last reviewed:** 2026-12-05  
-**Evidence status:** The feedback server-function source was rechecked locally: the public feedback module exports submission, while the privileged `listFeedback` export and its call sites are absent. Existing 2026-12-01 web tests/typecheck/lint/build evidence was not rerun in this scoped review. The rate-limit/idempotency migration remains unapplied; hosted database, provider delivery and deployed behavior were not checked.
+**Last reviewed:** 2026-12-11
+**Evidence status:** The feedback server-function source still exposes submission only; the privileged `listFeedback` export remains absent. The in-app browser rendered the home, feedback, report, contact, changelog and admin Reports routes. Admin Reports was rechecked from a fresh tab after the dashboard's Supabase settings were pinned to local. Focused public-service and admin-report unit tests passed (27 and 8). Migration `20261201143000` is applied to local Supabase; hosted state, provider delivery and deployed behavior were not checked. No form was submitted. The first dashboard server's effective target before the config correction remains unproven.
 
 ## 1. Purpose and problem solved
 
@@ -65,4 +65,12 @@ Service-role code must be kept server-only and individually authorized; build/ro
 ## Source map
 
 cediwise-web-official/src/serverFns/feedback.functions.ts; report.functions.ts; server/lib/reports.ts; src/lib/websiteReport.ts; src/routes/report.tsx; supabase/migrations/20261124120000_website_reports.sql; newsletter.functions.ts; beta.functions.ts; changelog.functions.ts; server/api/; server/lib/sms-import/; docs/audits/SECURITY_AUDIT.md.
+
+## Local verification addendum — 2026-12-11
+
+- **Verified in the in-app browser:** home, feedback, report, contact and changelog routes render. Feedback/report forms expose required fields and disabled/ready states; contact is a three-step guided flow. No submission or newsletter signup was made.
+- **Verified in the local admin dashboard:** Reports displays six existing local QA rows and a failed-email banner for one row. The data is clearly synthetic QA content; no status was changed.
+- **Database evidence:** `supabase migration list --local` targeted `127.0.0.1:54322` and listed `20261201143000` as applied. This establishes local migration state only.
+- **Tests:** public service unit tests passed, 4 files / 27 tests (`publicRateLimit`, `reports`, `newsletter`, `beta`); dashboard report action tests passed, 1 file / 8 tests.
+- **Still partial:** receipt success/retry through a real local submission, local persistence/recovery integration behavior, newsletter/provider delivery, hosted migration and deployment remain unverified. No external message was sent.
 

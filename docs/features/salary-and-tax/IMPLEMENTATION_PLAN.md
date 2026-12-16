@@ -1,8 +1,8 @@
 # Salary, deductions and tax: implementation plan
 
 **Feature ID:** CW-MOB-07
-**Last reviewed:** 2026-12-05
-**Status:** Local tax-config review, atomic activation, revision-aware draft edits, mobile refresh/cache and downstream budget updates are implemented and targeted unit/type checks pass. Migration is drafted only; no database, device, hosted or release runtime change is confirmed.
+**Last reviewed:** 2026-12-12
+**Status:** Existing local tax-config review, activation, refresh/cache and downstream budget work remains partially verified. Phase 5 salary comparison now uses two explicit gross inputs and validated server/cache rules only. On 2026-12-12, seven focused mobile suites passed (247 tests) and scoped salary-calculator ESLint passed. The app launched in the iOS simulator, but the salary comparison journey was not walked through. Migration, hosted, and release state are not inferred.
 **Scope source:** CURRENT_STATE.md and every recommendation in IMPROVEMENTS.md.
 
 ## Purpose and current implementation
@@ -88,7 +88,7 @@ Fetch and validate the active server rule at startup and when the app returns to
   - Alternative: retain the current module and add a narrowly scoped interface/adapter only if it makes the invariant testable without widening callers; compare locality, compatibility and migration cost before choosing.
 - **Compatibility and offline implications:** Keep a validated server rule available offline without age cutoff; replace it after a valid newer server response. Keep the first-run bundled fallback explicitly labeled. Preserve historical rule identity; don't imply that `updated_at` is the legal effective date.
 - **Dependency-ordered task checklist:**
-  - [ ] **A1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data.
+  - [x] **A1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data. Loose-bar tick 2026-12-09: `cediwise-mobile-app/utils/__tests__/taxSync.test.ts` and `ghanaTax.test.ts` present; status records server refresh and validated cache implemented.
   - [ ] **A1.2 Implement one vertical slice at a time.** Depends on: A1.1. Output: the smallest change for each failing behavior case. Acceptance: red→green for every named success/validation branch; no unrelated refactor.
   - [ ] **A1.3 Preserve data and recovery semantics.** Depends on: A1.2. Output: forward migration or an explicit no-schema-change note; any migration includes ownership/RLS, idempotent backfill, old-client compatibility and recovery. Acceptance: existing records remain readable and offline/retry cases pass.
   - [ ] **A1.4 Complete integration, E2E and review.** Depends on: A1.2 and A1.3. Output: persistence/authorization integration tests, user journey, manual QA and separate standards/spec review. Acceptance: all cases below pass and no unresolved release blocker is hidden.
@@ -145,6 +145,8 @@ Fetch and validate the active server rule at startup and when the app returns to
 - **Manual QA:** follow the recommendation's test strategy on a clean account and an account with existing records; include keyboard/screen-reader and large-text checks for changed UI, network interruption/retry/reconnect for persisted work, and duplicate-action checks for mutations.
 
 ### C1 — Add salary scenarios and deduction explanations
+
+**Phase 5 implementation note (2026-12-12):** Added a local monthly offer comparison with separate explicit current/offer gross inputs, SSNIT/PAYE breakdowns, monthly change, and 12× annualized take-home clearly labeled as not an annual payroll calculation. Comparisons require a validated server rule or validated cache; the main calculator retains its bundled fallback. Invalid currency text is rejected by `utils/parsePositiveGhsAmount.ts` (10 parser cases). Seven focused mobile suites pass (247 tests); scoped ESLint passes. Full mobile TypeScript remains blocked by native component typing errors in `NativeDateSelection.ios.tsx` and `PaymentMethodSelect.ios.tsx`. iPhone 17 Pro (iOS 26.3.1) now confirms the revised screen and fail-closed fallback message. The positive comparison and invalid-input states remain unverified because this install has received no validated rule. No tax rules or profile data were changed.
 
 - **Priority / effort:** P2 / M-L..
 - **Current behavior (evidence):** Current tools calculate a salary estimate; they do not establish a complete side-by-side salary/bonus/relief scenario workflow. Relevant source: `cediwise-mobile-app/utils/taxSync.ts`.

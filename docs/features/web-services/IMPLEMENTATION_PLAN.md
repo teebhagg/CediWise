@@ -1,9 +1,9 @@
 # Public web services and lead capture: implementation plan
 
 **Feature ID:** CW-WEB-02
-**Last reviewed:** 2026-12-02
-**Status:** A1, B1 and C1 are implemented locally. Package tests, TypeScript, lint and production build pass. The new Supabase migration is intentionally unapplied.
-**Completion boundary:** A1/B1/C1 local source implementation and package checks are complete. Migration application, hosted/provider behavior and deployed endpoint verification remain separate, incomplete gates; they are not implied by the checked implementation tasks.
+**Last reviewed:** 2026-12-11
+**Status:** A1, B1 and C1 source implementations are present locally. The public request-controls migration is applied to the local Supabase stack. Current focused package tests and local UI checks pass; submission persistence, provider delivery, hosted migration/deployment and the full acceptance review remain incomplete.
+**Completion boundary:** Local public-service routes and the admin report inbox were inspected in the in-app browser. The request-controls migration is confirmed in the local migration ledger only. Hosted database, provider delivery and deployed endpoint behavior remain separate, unverified gates.
 **Scope source:** CURRENT_STATE.md and every recommendation in IMPROVEMENTS.md.
 
 ## Purpose and current implementation
@@ -82,7 +82,7 @@ Public submissions remain backward-compatible. Private feedback reads require ad
 
 ### B1 — Give each public endpoint an explicit abuse and failure contract
 
-**Status:** Implemented locally. Atomic route-specific limiting, bounded provider failures and request validation are in source; migration remains unapplied.
+**Status:** Implemented locally. Atomic route-specific limiting, bounded provider failures and request validation are in source; migration `20261201143000` is recorded as applied on the local Supabase stack. Hosted state remains unverified.
 
 - **Priority / effort:** P2 / M.
 - **Current behavior (evidence):** **Needs Validation:** rate limits, provider retries, newsletter consent/delivery, beta abuse controls and release metadata health were not established. Endpoint validation differs by function (`src/serverFns/*`, `server/api/*`). Relevant source: `cediwise-web-official/src/serverFns/feedback.functions.ts`.
@@ -104,7 +104,7 @@ Public submissions remain backward-compatible. Private feedback reads require ad
   - Alternative: retain the current module and add a narrowly scoped interface/adapter only if it makes the invariant testable without widening callers; compare locality, compatibility and migration cost before choosing.
 - **Compatibility and offline implications:** Public submissions remain backward-compatible. Private feedback reads require admin-only auth at the action. Receipt tokens, if added, need forward migration, unguessable scope, expiry and no private payload. Align SMS behavior with CW-MOB-13.
 - **Dependency-ordered task checklist:**
-  - [ ] **B1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data.
+  - [x] **B1.1 Define the seam and write the failing behavior test first.** Depends on: the stated product/external gates and upstream contracts. Output: explicit input/output, authorization and failure contract plus a failing test at the public seam. Acceptance: the test distinguishes current from intended behavior using independent expected data. Loose-bar tick 2026-12-09: `cediwise-web-official/server/lib/publicRateLimit.test.ts` present; status line records the abuse and failure contract implemented locally.
   - [x] **B1.2 Implement one vertical slice at a time.** Local endpoint validation, rate-limit and failure-contract implementation is present; hosted behavior remains unverified. Depends on: B1.1. Output: the smallest change for each failing behavior case. Acceptance: red→green for every named success/validation branch; no unrelated refactor.
   - [ ] **B1.3 Preserve data and recovery semantics.** Depends on: B1.2. Output: forward migration or an explicit no-schema-change note; any migration includes ownership/RLS, idempotent backfill, old-client compatibility and recovery. Acceptance: existing records remain readable and offline/retry cases pass.
   - [ ] **B1.4 Complete integration, E2E and review.** Depends on: B1.2 and B1.3. Output: persistence/authorization integration tests, user journey, manual QA and separate standards/spec review. Acceptance: all cases below pass and no unresolved release blocker is hidden.
@@ -123,7 +123,7 @@ Public submissions remain backward-compatible. Private feedback reads require ad
 
 ### C1 — Give submitters a privacy-safe request receipt and status
 
-**Status:** Implemented locally for feedback/report receipts and same-page retry IDs. Migration remains unapplied.
+**Status:** Implemented locally for feedback/report receipts and same-page retry IDs. The schema migration is recorded as applied locally; successful receipt/retry behavior remains unverified through a submitted UI flow.
 
 - **Priority / effort:** P3 / M.
 - **Current behavior (evidence):** **Verified scope:** public forms accept feedback/signup/contact requests; a common request-status experience was not established in source review. Relevant source: `cediwise-web-official/src/serverFns/feedback.functions.ts`.

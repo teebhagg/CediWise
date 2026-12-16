@@ -21,6 +21,7 @@ import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddDebtModal } from "@/components/AddDebtModal";
+import { StrategyCompareCard } from "@/components/features/debt/StrategyCompareCard";
 import { AppDialog } from "@/components/AppDialog";
 import { AppTextField } from "@/components/AppTextField";
 import { BackButton } from "@/components/BackButton";
@@ -392,6 +393,12 @@ export default function DebtDashboardScreen() {
             )}
           </View>
         )}
+
+        {hasDebts ? (
+          <View className="mt-3">
+            <StrategyCompareCard debts={debts} />
+          </View>
+        ) : null}
 
         {hasDebts && user && canAccessBudget ? (
           <Button

@@ -101,7 +101,7 @@ export default function AccountSecurityScreen() {
           <Card tone="warning" padding="sm" className="gap-2">
             <Text className="text-amber-100 font-semibold">Connected methods unavailable</Text>
             <Text className="text-slate-300 text-sm">{activeStatusError}</Text>
-            <Pressable onPress={() => { void refreshProviders(); }} accessibilityRole="button" className="self-start py-2">
+            <Pressable onPress={() => { void refreshProviders(); }} accessibilityRole="button" hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
               <Text className="text-emerald-300 font-semibold">Try again</Text>
             </Pressable>
           </Card>

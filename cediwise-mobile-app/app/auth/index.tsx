@@ -221,7 +221,8 @@ export default function AuthLandingScreen() {
                                         onPress={() => { void NativeLinking.openURL('mailto:joshua.ansah@cediwise.app?subject=CediWise%20account%20recovery').catch(() => undefined); }}
                                         accessibilityRole="link"
                                         accessibilityLabel="Email CediWise support about account recovery"
-                                        className="self-start py-2"
+                                        hitSlop={12}
+                                        className="self-start min-h-[44px] px-2 py-2"
                                     >
                                         <Text className="text-emerald-300 font-semibold">Contact support: joshua.ansah@cediwise.app</Text>
                                     </Pressable>

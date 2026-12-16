@@ -7,13 +7,29 @@
     "development": {
       "developmentClient": true,
       "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ihvnyefiazsksxsrauiv.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_KEY": "sb_publishable_cPmZ5Lt_9YAY8iavO9jcow_BBvkg5c1",
+        "FIREBASE_PROJECT_ID": "cediwise-gh",
+        "EXPO_PUBLIC_POSTHOG_API_KEY": "phc_XsGlZN97i1HB6lgZpRT2Suhj40uwvr78bf616hTOFNI",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://eu.i.posthog.com",
         "EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT": "false"
       }
     },
     "preview": {
       "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      },
       "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://ihvnyefiazsksxsrauiv.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_KEY": "sb_publishable_cPmZ5Lt_9YAY8iavO9jcow_BBvkg5c1",
+        "FIREBASE_PROJECT_ID": "cediwise-gh",
+        "EXPO_PUBLIC_POSTHOG_API_KEY": "phc_XsGlZN97i1HB6lgZpRT2Suhj40uwvr78bf616hTOFNI",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://eu.i.posthog.com",
         "EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT": "false"
       }
     },
@@ -23,6 +39,11 @@
         "buildType": "app-bundle"
       },
       "env": {
+        "EXPO_PUBLIC_SUPABASE_URL": "https://etilowirjbuyknsfdtpt.supabase.co",
+        "EXPO_PUBLIC_SUPABASE_KEY": "sb_publishable_YIV-O7PDYyFf81uMk8MlYw_bgPk1MxS",
+        "FIREBASE_PROJECT_ID": "cediwise-gh",
+        "EXPO_PUBLIC_POSTHOG_API_KEY": "phc_XsGlZN97i1HB6lgZpRT2Suhj40uwvr78bf616hTOFNI",
+        "EXPO_PUBLIC_POSTHOG_HOST": "https://eu.i.posthog.com",
         "EXPO_PUBLIC_SMS_IMPORT_URL": "https://cediwise.app/api/v1/sms-import",
         "EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT": "false"
       }

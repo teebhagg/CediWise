@@ -82,4 +82,53 @@ describe("UserPushComposer", () => {
     expect(sendAnnouncementToUser.mock.calls[1][0].idempotencyKey)
       .not.toBe(sendAnnouncementToUser.mock.calls[0][0].idempotencyKey);
   });
+
+  it("keeps the request key and form after an in-progress send and links to its report", async () => {
+    sendAnnouncementToUser.mockResolvedValue({
+      campaignId: "campaign-pending",
+      queued: 0,
+      accepted: 0,
+      status: "sending",
+    });
+    render(<UserPushComposer userId="user-1" hasActiveDevice />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Account update" } });
+    fireEvent.change(screen.getByLabelText("Body"), { target: { value: "A new statement is ready." } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send push" }));
+    expect(await screen.findByRole("link", { name: "Open campaign report" })).toHaveAttribute("href", "/announcements/campaign-pending");
+    const firstKey = sendAnnouncementToUser.mock.calls[0][0].idempotencyKey;
+    expect(screen.getByLabelText("Title")).toHaveValue("Account update");
+    expect(screen.getByLabelText("Body")).toHaveValue("A new statement is ready.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send push" }));
+    await waitFor(() => expect(sendAnnouncementToUser).toHaveBeenCalledTimes(2));
+    expect(sendAnnouncementToUser.mock.calls[1][0].idempotencyKey).toBe(firstKey);
+    expect(screen.getByLabelText("Title")).toHaveValue("Account update");
+  });
+
+  it("rotates the key after an expired draft while preserving the message", async () => {
+    sendAnnouncementToUser
+      .mockResolvedValueOnce({
+        campaignId: "campaign-expired",
+        queued: 0,
+        accepted: 0,
+        status: "failed",
+        error: "This campaign snapshot expired before it could be queued.",
+        previewInvalidated: true,
+      })
+      .mockResolvedValueOnce({ campaignId: "campaign-new", queued: 1, accepted: 1, status: "sent" });
+    render(<UserPushComposer userId="user-1" hasActiveDevice />);
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Account update" } });
+    fireEvent.change(screen.getByLabelText("Body"), { target: { value: "A new statement is ready." } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Send push" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/expired.*fresh campaign/i);
+    const expiredKey = sendAnnouncementToUser.mock.calls[0][0].idempotencyKey;
+    expect(screen.getByLabelText("Title")).toHaveValue("Account update");
+    expect(screen.getByLabelText("Body")).toHaveValue("A new statement is ready.");
+
+    fireEvent.click(screen.getByRole("button", { name: "Send push" }));
+    await waitFor(() => expect(screen.getByText(/Campaign sent/)).toBeInTheDocument());
+    expect(sendAnnouncementToUser.mock.calls[1][0].idempotencyKey).not.toBe(expiredKey);
+  });
 });

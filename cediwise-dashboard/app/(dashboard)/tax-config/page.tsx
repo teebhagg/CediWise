@@ -45,7 +45,7 @@ export default async function TaxConfigPage({
       <div className="p-4 border rounded-lg bg-amber-500/10 border-amber-500/20 text-balance">
         <h3 className="text-sm font-semibold text-amber-600 mb-1">Publishing tax rules</h3>
         <p className="text-xs text-amber-700 leading-relaxed">
-          Activating a configuration publishes it to the mobile app. Only rules with a source, effective date, version, and validation timestamp no more than 30 days old can be used for current estimates. Offline estimates stop when that validation window expires. Verify each PAYE schedule against its official source before activation, and order bracket widths from lowest to highest.
+          Activating a configuration publishes it to the mobile app. Estimates require a source, effective date, version, and validation timestamp. Offline devices keep using their last validated server rule until a newer valid rule is fetched; a labeled bundled estimate is used only before a server rule has been fetched. Verify each PAYE schedule against its official source before activation, and order bracket widths from lowest to highest.
         </p>
       </div>
     </div>

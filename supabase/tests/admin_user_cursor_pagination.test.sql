@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(11);
+SELECT plan(14);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password, created_at)
 SELECT
@@ -10,6 +10,16 @@ SELECT
   '',
   '2026-01-01T00:00:00Z'::timestamptz
 FROM generate_series(1, 1005) AS n;
+
+INSERT INTO auth.users (id, aud, role, email, encrypted_password, created_at)
+SELECT
+  md5('admin-cursor-null-' || n::text)::uuid,
+  'authenticated',
+  'authenticated',
+  'admin-cursor-null-' || n::text || '@example.invalid',
+  '',
+  NULL
+FROM generate_series(1, 4) AS n;
 
 INSERT INTO public.profiles (id, setup_completed)
 VALUES (md5('admin-cursor-fixture-1005')::uuid, true);
@@ -31,12 +41,35 @@ SELECT public.admin_list_users_page(
 ) AS result
 FROM first_user_page;
 
+CREATE TEMP TABLE first_null_timestamp_page AS
+SELECT public.admin_list_users_page(
+  2, NULL, NULL, 'next', '{"search":"admin-cursor-null"}'::jsonb
+) AS result;
+
+CREATE TEMP TABLE second_null_timestamp_page AS
+SELECT public.admin_list_users_page(
+  2,
+  (result->'nextCursor'->>'createdAt')::timestamptz,
+  (result->'nextCursor'->>'id')::uuid,
+  'next',
+  '{"search":"admin-cursor-null"}'::jsonb
+) AS result
+FROM first_null_timestamp_page;
+
 SELECT is(jsonb_array_length(result->'users'), 50, 'first cursor page has the requested bounded size') FROM first_user_page;
 SELECT is((result->>'total')::integer, 1005, 'count includes users beyond the Auth API single-page limit') FROM first_user_page;
 SELECT is((result->>'hasNext')::boolean, true, 'first page reports another page') FROM first_user_page;
 SELECT is((result->>'hasPrevious')::boolean, false, 'first page has no previous cursor') FROM first_user_page;
 SELECT is(jsonb_array_length(result->'users'), 50, 'second cursor page has the requested bounded size') FROM second_user_page;
 SELECT is((result->>'hasPrevious')::boolean, true, 'second page reports a previous page') FROM second_user_page;
+SELECT is((result->'nextCursor'->>'createdAt')::timestamptz, 'epoch'::timestamptz, 'null Auth timestamps receive a stable epoch cursor') FROM first_null_timestamp_page;
+SELECT is(jsonb_array_length(result->'users'), 2, 'cursor pagination advances through null Auth timestamps') FROM second_null_timestamp_page;
+SELECT ok(NOT EXISTS (
+  SELECT 1
+  FROM jsonb_array_elements((SELECT result->'users' FROM first_null_timestamp_page)) AS a(user_row)
+  JOIN jsonb_array_elements((SELECT result->'users' FROM second_null_timestamp_page)) AS b(user_row)
+    ON a.user_row->>'id' = b.user_row->>'id'
+), 'null-timestamp cursor pages do not duplicate users');
 SELECT ok(NOT EXISTS (
   SELECT 1
   FROM jsonb_array_elements((SELECT result->'users' FROM first_user_page)) AS a(user_row)

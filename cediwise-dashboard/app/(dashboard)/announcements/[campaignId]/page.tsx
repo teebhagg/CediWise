@@ -3,6 +3,7 @@ import { getAnnouncementDeliveryReport } from "@/lib/actions/announcements";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ResumePendingButton } from "./resume-pending-button";
+import { shouldOfferAnnouncementResume } from "../../../../../supabase/functions/_shared/announcement-delivery";
 
 export default async function AnnouncementReportPage({
   params,
@@ -21,6 +22,7 @@ export default async function AnnouncementReportPage({
     throw error;
   }
   const campaign = report.campaign;
+  const staleSending = report.recoverableStaleSending;
   const pageCount = Math.max(1, Math.ceil(report.total / report.perPage));
 
   return (
@@ -48,12 +50,12 @@ export default async function AnnouncementReportPage({
           <Metric label="Skipped after preview" value={campaign.skipped_count} />
           <Metric label="Unknown provider outcome" value={campaign.unknown_count} />
           <Metric label="Unsent pending devices" value={report.pendingCount} />
-          {report.pendingCount > 0 && ["partial", "unknown", "failed"].includes(campaign.status) && (
+          {shouldOfferAnnouncementResume(campaign.status, report.pendingCount, staleSending) ? (
             <div className="sm:col-span-2 lg:col-span-4">
               <ResumePendingButton campaignId={campaign.id} />
-              <p className="mt-2 text-xs text-muted-foreground">Only records still marked pending are resumed. Accepted and unknown provider outcomes are never resent.</p>
+              <p className="mt-2 text-xs text-muted-foreground">{staleSending ? "The worker has been inactive for over 15 minutes. Recover it to mark in-flight outcomes unknown and resume only pending devices." : "Only records still marked pending are resumed. Accepted and unknown provider outcomes are never resent."}</p>
             </div>
-          )}
+          ) : null}
         </CardContent>
       </Card>
 

@@ -13,8 +13,64 @@ export type ExpoDeliveryOutcome = {
   errorMessage: string | null;
 };
 
+export function isCanonicalAnnouncementCampaignId(value: unknown): value is string {
+  return typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
+}
+
+export function preserveAnnouncementSentAt(
+  previousSentAt: string | null,
+  now: string,
+  attemptedCount: number,
+): string | null {
+  return previousSentAt ?? (attemptedCount > 0 ? now : null);
+}
+
 export function isSafeToResumeAnnouncementDelivery(status: string): status is "pending" {
   return status === "pending";
+}
+
+export function shouldCreateLegacyAnnouncementSnapshot(
+  snapshotVersion: number,
+  audienceType: string,
+  idempotencyKey: string | null,
+): boolean {
+  return snapshotVersion === 0 && idempotencyKey === null && audienceType !== "selected_group";
+}
+
+export function prepareAnnouncementDeliveryUpdate(
+  campaignId: string,
+  row: Record<string, unknown>,
+) {
+  const { id, from_status: expectedStatus, ...patch } = row;
+  return { campaignId, deliveryId: id, expectedStatus, patch };
+}
+
+export function shouldOfferAnnouncementResume(status: string, pendingCount: number, staleSending: boolean): boolean {
+  return staleSending || (pendingCount > 0 && ["queued", "partial", "unknown", "failed"].includes(status));
+}
+
+export function selectClaimedAnnouncementRows<T extends { delivery: { id: string } }>(
+  candidates: T[],
+  claimedIds: string[],
+): T[] {
+  const claimed = new Set(claimedIds);
+  return candidates.filter(({ delivery }) => claimed.has(delivery.id));
+}
+
+export async function claimAnnouncementRowsSequentially<T, C>(
+  rows: T[],
+  claimOne: (row: T) => Promise<C | null>,
+  onClaimed: (claim: C) => void,
+): Promise<C[]> {
+  const claims: C[] = [];
+  for (const row of rows) {
+    const claim = await claimOne(row);
+    if (claim) {
+      claims.push(claim);
+      onClaimed(claim);
+    }
+  }
+  return claims;
 }
 
 export function classifyExpoResponse(
@@ -68,10 +124,14 @@ export function summarizeAnnouncementDeliveries(
   const rejectedCount = deliveries.filter((row) => row.status === "rejected").length;
   const skippedCount = deliveries.filter((row) => row.status === "skipped").length;
   const unknownCount = deliveries.filter((row) => row.status === "unknown").length;
+  const pendingCount = deliveries.filter((row) => row.status === "pending").length;
+  const sendingCount = deliveries.filter((row) => row.status === "sending").length;
   const attemptedCount = deliveries.filter((row) => row.attemptCount > 0).length;
 
   let campaignStatus: "sent" | "partial" | "failed" | "unknown";
-  if (unknownCount > 0 && acceptedCount === 0) campaignStatus = "unknown";
+  if (pendingCount > 0) campaignStatus = "partial";
+  else if (sendingCount > 0) campaignStatus = "partial";
+  else if (unknownCount > 0 && acceptedCount === 0) campaignStatus = "unknown";
   else if (acceptedCount > 0 && rejectedCount + skippedCount + unknownCount > 0) {
     campaignStatus = "partial";
   } else if (acceptedCount > 0) campaignStatus = "sent";
@@ -83,6 +143,8 @@ export function summarizeAnnouncementDeliveries(
     rejectedCount,
     skippedCount,
     unknownCount,
+    pendingCount,
+    sendingCount,
     campaignStatus,
   };
 }

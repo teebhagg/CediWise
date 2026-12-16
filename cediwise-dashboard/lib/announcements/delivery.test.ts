@@ -1,7 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   classifyExpoResponse,
   isSafeToResumeAnnouncementDelivery,
+  isCanonicalAnnouncementCampaignId,
+  claimAnnouncementRowsSequentially,
+  prepareAnnouncementDeliveryUpdate,
+  selectClaimedAnnouncementRows,
+  preserveAnnouncementSentAt,
+  shouldCreateLegacyAnnouncementSnapshot,
+  shouldOfferAnnouncementResume,
   summarizeAnnouncementDeliveries,
 } from "../../../supabase/functions/_shared/announcement-delivery";
 
@@ -47,11 +54,83 @@ describe("Expo ticket outcomes", () => {
 });
 
 describe("announcement delivery aggregation", () => {
+  it("accepts canonical PostgreSQL UUIDs regardless of RFC version bits", () => {
+    expect(isCanonicalAnnouncementCampaignId("00000000-0000-0000-0000-000000000000")).toBe(true);
+    expect(isCanonicalAnnouncementCampaignId("not-a-uuid")).toBe(false);
+  });
+
+  it("preserves publication time and sets it after an attempted zero-acceptance outcome", () => {
+    const previous = "2026-01-02T03:04:05.000Z";
+    expect(preserveAnnouncementSentAt(previous, "2026-12-11T00:00:00.000Z", 0)).toBe(previous);
+    expect(preserveAnnouncementSentAt(null, "2026-12-11T00:00:00.000Z", 1)).toBe("2026-12-11T00:00:00.000Z");
+    expect(preserveAnnouncementSentAt(null, "2026-12-11T00:00:00.000Z", 0)).toBeNull();
+  });
   it("resumes only devices known not to have been submitted", () => {
     expect(isSafeToResumeAnnouncementDelivery("pending")).toBe(true);
     for (const status of ["sending", "accepted", "rejected", "unknown", "skipped", "success", "error"]) {
       expect(isSafeToResumeAnnouncementDelivery(status)).toBe(false);
     }
+  });
+
+  it("only builds a fallback snapshot for campaigns explicitly marked legacy", () => {
+    expect(shouldCreateLegacyAnnouncementSnapshot(0, "all", null)).toBe(true);
+    expect(shouldCreateLegacyAnnouncementSnapshot(0, "single_user", null)).toBe(true);
+    expect(shouldCreateLegacyAnnouncementSnapshot(0, "single_user", "new-campaign-key")).toBe(false);
+    expect(shouldCreateLegacyAnnouncementSnapshot(0, "selected_group", null)).toBe(false);
+    expect(shouldCreateLegacyAnnouncementSnapshot(1, "all", null)).toBe(false);
+  });
+
+  it("uses full row identity and expected status for a sparse delivery update", () => {
+    expect(prepareAnnouncementDeliveryUpdate("campaign-1", {
+      id: "delivery-1",
+      from_status: "pending",
+      status: "sending",
+      attempt_count: 1,
+    })).toEqual({
+      campaignId: "campaign-1",
+      deliveryId: "delivery-1",
+      expectedStatus: "pending",
+      patch: { status: "sending", attempt_count: 1 },
+    });
+  });
+
+  it("submits only deliveries returned by the atomic pending claim", () => {
+    const candidates = [
+      { delivery: { id: "delivery-a" }, token: "token-a" },
+      { delivery: { id: "delivery-b" }, token: "token-b" },
+    ];
+    expect(selectClaimedAnnouncementRows(candidates, ["delivery-a"])).toEqual([candidates[0]]);
+    // A competing worker that claimed no pending row cannot submit the candidate batch.
+    expect(selectClaimedAnnouncementRows(candidates, [])).toEqual([]);
+  });
+
+  it("records each successful claim before a later claim error and stops the batch", async () => {
+    const recorded: string[] = [];
+    const claimOne = vi.fn(async (id: string) => {
+      if (id === "row-b") throw new Error("ambiguous database response");
+      return { id };
+    });
+    await expect(claimAnnouncementRowsSequentially(["row-a", "row-b", "row-c"], claimOne, (claim) => {
+      recorded.push(claim.id);
+    })).rejects.toThrow("ambiguous database response");
+    expect(recorded).toEqual(["row-a"]);
+    expect(claimOne).toHaveBeenCalledTimes(2);
+  });
+
+  it("offers stale worker recovery even if no pending rows remain", () => {
+    expect(shouldOfferAnnouncementResume("sending", 0, true)).toBe(true);
+    expect(shouldOfferAnnouncementResume("queued", 1, false)).toBe(true);
+    expect(shouldOfferAnnouncementResume("partial", 1, false)).toBe(true);
+    expect(shouldOfferAnnouncementResume("sending", 1, false)).toBe(false);
+    expect(shouldOfferAnnouncementResume("sent", 0, false)).toBe(false);
+  });
+
+  it("keeps pending campaigns recoverable instead of declaring them complete", () => {
+    expect(summarizeAnnouncementDeliveries([{ status: "pending", attemptCount: 0 }])).toMatchObject({
+      campaignStatus: "partial",
+      pendingCount: 1,
+      attemptedCount: 0,
+    });
   });
 
   it("reports partial and unknown campaigns without retrying ambiguous outcomes", () => {
@@ -68,6 +147,8 @@ describe("announcement delivery aggregation", () => {
       rejectedCount: 1,
       skippedCount: 1,
       unknownCount: 1,
+      pendingCount: 0,
+      sendingCount: 0,
       campaignStatus: "partial",
     });
     expect(

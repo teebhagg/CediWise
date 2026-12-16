@@ -18,7 +18,7 @@ export function ResumePendingButton({ campaignId }: { campaignId: string }) {
     try {
       const result = await resumeAnnouncementCampaign(campaignId);
       if (result.error) setError(result.error);
-      else setMessage(`Campaign ${result.status}. Provider accepted ${result.accepted ?? 0} additional device(s).`);
+      else setMessage(`Campaign ${result.status}. Provider accepted ${result.accepted ?? 0} device(s) in total.`);
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not resume pending devices");

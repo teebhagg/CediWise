@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { sendAnnouncementToUser } from "@/lib/actions/announcements";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
@@ -20,6 +21,7 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [reportCampaignId, setReportCampaignId] = useState<string | null>(null);
 
   async function requestFingerprint() {
     const canonicalRequest = JSON.stringify([userId, title.trim(), body.trim(), deepLink.trim() || null]);
@@ -44,6 +46,7 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
     e.preventDefault();
     setError(null);
     setSuccess(null);
+    setReportCampaignId(null);
     setLoading(true);
 
     let fingerprint: string;
@@ -75,27 +78,34 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
     setLoading(false);
 
     if (result.error) {
-      if (result.error.includes("This campaign was deleted.")) {
+      if (result.previewInvalidated || result.error.includes("This campaign was deleted.")) {
         try {
           window.sessionStorage.removeItem(requestStorageKey(fingerprint));
         } catch {
           // The server tombstone still prevents replaying the deleted request key.
         }
-        setError(`${result.error} Click Send push again to create a new campaign.`);
+        setError(`${result.error} Click Send push again to create a fresh campaign.`);
       } else {
         setError(result.error);
+        setReportCampaignId(result.campaignId || null);
       }
+      router.refresh();
       return;
     }
 
-    setSuccess(`Campaign ${result.status}. Provider accepted ${result.accepted ?? 0} of ${result.queued} attempted device(s).`);
-    setTitle("");
-    setBody("");
-    setDeepLink("");
-    try {
-      window.sessionStorage.removeItem(requestStorageKey(fingerprint));
-    } catch {
-      // A completed campaign remains safe to retry because the server key is durable.
+    if (["queued", "sending", "partial", "unknown"].includes(result.status)) {
+      setSuccess(`Campaign ${result.status}. Provider accepted ${result.accepted ?? 0} device(s) so far.`);
+      setReportCampaignId(result.campaignId || null);
+    } else {
+      setSuccess(`Campaign ${result.status}. Provider accepted ${result.accepted ?? 0} device(s) in total.`);
+      setTitle("");
+      setBody("");
+      setDeepLink("");
+      try {
+        window.sessionStorage.removeItem(requestStorageKey(fingerprint));
+      } catch {
+        // A completed campaign remains safe to retry because the server key is durable.
+      }
     }
     router.refresh();
   }
@@ -117,6 +127,11 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
         </p>
       )}
       {success && <p className="text-sm text-emerald-600">{success}</p>}
+      {reportCampaignId && (
+        <Link className="text-sm text-primary underline-offset-2 hover:underline" href={`/announcements/${reportCampaignId}`}>
+          Open campaign report
+        </Link>
+      )}
       <FieldGroup>
         <Field>
           <FieldLabel htmlFor="push-title">Title</FieldLabel>

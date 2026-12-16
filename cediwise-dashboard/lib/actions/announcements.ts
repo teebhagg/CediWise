@@ -41,6 +41,7 @@ export type AnnouncementCampaignRow = {
   unknown_count: number;
   error_message: string | null;
   created_at: string;
+  updated_at: string;
 };
 
 export async function listAnnouncementCampaigns(
@@ -57,7 +58,7 @@ export async function listAnnouncementCampaigns(
   const { data, error, count } = await admin
     .from("announcement_campaigns")
     .select(
-      "id, title, body, deep_link, audience_type, target_user_id, status, sent_at, attempted_count, success_count, failure_count, recipient_user_count, eligible_device_count, excluded_user_count, excluded_device_count, skipped_count, unknown_count, error_message, created_at",
+      "id, title, body, deep_link, audience_type, target_user_id, status, sent_at, attempted_count, success_count, failure_count, recipient_user_count, eligible_device_count, excluded_user_count, excluded_device_count, skipped_count, unknown_count, error_message, created_at, updated_at",
       { count: "exact" }
     )
     .order("created_at", { ascending: false })
@@ -469,13 +470,14 @@ export async function resumeAnnouncementCampaign(campaignId: string): Promise<Se
   const admin = createAdminClient();
   const { data: campaign, error } = await admin
     .from("announcement_campaigns")
-    .select("id,audience_type,status")
+    .select("id,audience_type,status,updated_at")
     .eq("id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
   if (!campaign) throw new Error("Campaign was not found");
   if (campaign.audience_type === "selected_group") requireTargetedPushReady();
-  if (!["queued", "partial", "unknown", "failed"].includes(campaign.status)) {
+  const staleSending = campaign.status === "sending" && Date.now() - Date.parse(campaign.updated_at) > 15 * 60 * 1000;
+  if (!["queued", "partial", "unknown", "failed"].includes(campaign.status) && !staleSending) {
     return failedSendResult(id, "Only unsent pending devices can be resumed");
   }
 
@@ -485,9 +487,31 @@ export async function resumeAnnouncementCampaign(campaignId: string): Promise<Se
     .eq("campaign_id", id)
     .eq("status", "pending");
   if (countError) throw new Error(countError.message);
-  if (!count) return failedSendResult(id, "This campaign has no unsent pending devices");
+  if (!count && !staleSending) return failedSendResult(id, "This campaign has no unsent pending devices");
 
-  if (campaign.status !== "queued") {
+  if (staleSending) {
+    const recovered = await dispatchQueuedCampaign(id, admin);
+    if (!count) return recovered;
+    const { data: current, error: currentError } = await admin
+      .from("announcement_campaigns")
+      .select("status,updated_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (currentError) throw new Error(currentError.message);
+    if (current?.status !== "partial") return recovered;
+    const { data: queued, error: queueError } = await admin
+      .from("announcement_campaigns")
+      .update({ status: "queued", error_message: null })
+      .eq("id", id)
+      .eq("status", "partial")
+      .eq("updated_at", current.updated_at)
+      .select("id")
+      .maybeSingle();
+    if (queueError) throw new Error(queueError.message);
+    return queued ? dispatchQueuedCampaign(id, admin) : recovered;
+  }
+
+  if (campaign.status !== "queued" && !staleSending) {
     const { error: queueError } = await admin
       .from("announcement_campaigns")
       .update({ status: "queued", error_message: null })
@@ -515,6 +539,7 @@ export type AnnouncementDeliveryReport = {
     | "skipped_count"
     | "unknown_count"
     | "sent_at"
+    | "updated_at"
   >;
   deliveries: Array<{
     id: string;
@@ -529,6 +554,7 @@ export type AnnouncementDeliveryReport = {
   }>;
   total: number;
   pendingCount: number;
+  recoverableStaleSending: boolean;
   page: number;
   perPage: number;
 };
@@ -545,7 +571,7 @@ export async function getAnnouncementDeliveryReport(
   const admin = createAdminClient();
   const { data: campaign, error: campaignError } = await admin
     .from("announcement_campaigns")
-    .select("id,title,audience_type,status,recipient_user_count,eligible_device_count,excluded_user_count,excluded_device_count,attempted_count,success_count,failure_count,skipped_count,unknown_count,sent_at")
+    .select("id,title,audience_type,status,recipient_user_count,eligible_device_count,excluded_user_count,excluded_device_count,attempted_count,success_count,failure_count,skipped_count,unknown_count,sent_at,updated_at")
     .eq("id", id)
     .maybeSingle();
   if (campaignError) throw new Error(campaignError.message);
@@ -595,6 +621,7 @@ export async function getAnnouncementDeliveryReport(
     }),
     total: count ?? rows.length,
     pendingCount: pendingCount ?? 0,
+    recoverableStaleSending: campaign.status === "sending" && Date.now() - Date.parse(campaign.updated_at) > 15 * 60 * 1000,
     page: safePage,
     perPage: safePerPage,
   };
@@ -635,7 +662,10 @@ function maskContact(value: string | null) {
 }
 
 function normalizeUuid(value: string, message: string): string {
-  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)) {
+  // PostgreSQL's uuid type accepts any canonical hexadecimal UUID value. Do not
+  // reject stored IDs based on RFC version/variant bits; legacy/imported rows can
+  // legitimately contain values outside those bit patterns.
+  if (typeof value !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)) {
     throw new Error(message);
   }
   return value.toLowerCase();
@@ -758,48 +788,89 @@ async function queueAnnouncementAndSend(options: {
   const existing = await findSingleUserCampaign(adminClient, idempotencyKey);
   if (existing) return await recoverSingleUserCampaign(existing, requestHash, adminClient);
 
-  const { data: campaign, error: campaignError } = await adminClient
-    .from("announcement_campaigns")
-    .insert({
-      title: message.title,
-      body: message.body,
-      deep_link: message.deepLink,
-      audience_type: options.audienceType,
-      target_user_id: options.targetUserId,
-      status: "queued",
-      queued_at: new Date().toISOString(),
-      created_by: user.id,
-      idempotency_key: idempotencyKey,
-      request_hash: requestHash,
-    })
-    .select("id")
-    .maybeSingle();
-
-  if (campaignError || !campaign) {
-    if (campaignError?.code === "23505") {
+  const { data: snapshot, error: snapshotError } = await adminClient.rpc("create_announcement_campaign_snapshot", {
+    p_title: message.title,
+    p_body: message.body,
+    p_deep_link: message.deepLink,
+    p_audience_type: options.audienceType,
+    p_target_user_id: options.targetUserId,
+    p_candidate_user_count: 1,
+    p_candidate_user_ids: null,
+    p_push_device_ids: null,
+    p_candidate_details: null,
+    p_created_by: user.id,
+    p_idempotency_key: idempotencyKey,
+    p_request_hash: requestHash,
+  });
+  if (snapshotError) {
+    if (snapshotError.code === "23505") {
       const racedCampaign = await findSingleUserCampaign(adminClient, idempotencyKey);
-      if (racedCampaign) {
-        return await recoverSingleUserCampaign(racedCampaign, requestHash, adminClient);
-      }
+      if (racedCampaign) return await recoverSingleUserCampaign(racedCampaign, requestHash, adminClient);
     }
     return {
       campaignId: "",
       queued: 0,
       status: "failed",
-      error: campaignError?.message ?? "Failed to create campaign",
+      error: snapshotError.message,
     };
   }
+  const snapshotRow = Array.isArray(snapshot) ? snapshot[0] as Record<string, unknown> | undefined : undefined;
+  const campaignId = typeof snapshotRow?.campaign_id === "string" ? snapshotRow.campaign_id : "";
+  if (!campaignId) return failedSendResult("", "Campaign snapshot could not be created");
 
   for (const p of options.revalidatePaths) {
     revalidatePath(p);
   }
-  return dispatchQueuedCampaign(campaign.id, adminClient);
+  const queued = await queueSingleUserDraft(campaignId, adminClient);
+  if (!queued.ok) return { ...failedSendResult(campaignId, queued.error), previewInvalidated: queued.expired };
+  return dispatchQueuedCampaign(campaignId, adminClient);
+}
+
+async function queueSingleUserDraft(
+  campaignId: string,
+  admin: ReturnType<typeof createAdminClient>,
+): Promise<{ ok: true } | { ok: false; error: string; expired?: boolean }> {
+  const { data: campaign, error: readError } = await admin
+    .from("announcement_campaigns")
+    .select("status,preview_expires_at")
+    .eq("id", campaignId)
+    .maybeSingle();
+  if (readError) throw new Error(readError.message);
+  if (!campaign) return { ok: false, error: "Campaign was not found" };
+  if (campaign.status === "queued") return { ok: true };
+  if (campaign.status !== "draft") return { ok: false, error: "Campaign snapshot is no longer a draft" };
+  const now = new Date().toISOString();
+  if (!campaign.preview_expires_at || Date.parse(campaign.preview_expires_at) <= Date.parse(now)) {
+    return { ok: false, error: "This campaign snapshot expired before it could be queued.", expired: true };
+  }
+
+  const { data: queued, error: queueError } = await admin
+    .from("announcement_campaigns")
+    .update({ status: "queued", queued_at: now, error_message: null })
+    .eq("id", campaignId)
+    .eq("status", "draft")
+    .gt("preview_expires_at", now)
+    .select("id")
+    .maybeSingle();
+  if (queueError) throw new Error(queueError.message);
+  if (queued) return { ok: true };
+
+  const { data: current, error: currentError } = await admin
+    .from("announcement_campaigns")
+    .select("status,preview_expires_at")
+    .eq("id", campaignId)
+    .maybeSingle();
+  if (currentError) throw new Error(currentError.message);
+  if (current?.status === "queued") return { ok: true };
+  const expired = !current?.preview_expires_at || Date.parse(current.preview_expires_at) <= Date.now();
+  return { ok: false, error: expired ? "This campaign snapshot expired before it could be queued." : "Campaign snapshot could not be queued.", expired };
 }
 
 type ExistingSingleUserCampaign = {
   id: string | null;
   request_hash: string | null;
   status: string;
+  preview_expires_at: string | null;
   attempted_count: number | null;
   success_count: number | null;
   failure_count: number | null;
@@ -824,6 +895,7 @@ async function findSingleUserCampaign(
       id: null,
       request_hash: request.request_hash,
       status: "deleted",
+      preview_expires_at: null,
       attempted_count: 0,
       success_count: 0,
       failure_count: 0,
@@ -835,7 +907,7 @@ async function findSingleUserCampaign(
 
   const { data: campaign, error: campaignError } = await admin
     .from("announcement_campaigns")
-    .select("id,request_hash,status,attempted_count,success_count,failure_count,skipped_count,unknown_count,error_message")
+    .select("id,request_hash,status,preview_expires_at,attempted_count,success_count,failure_count,skipped_count,unknown_count,error_message")
     .eq("id", request.campaign_id)
     .maybeSingle();
   if (campaignError) throw new Error(campaignError.message);
@@ -844,6 +916,7 @@ async function findSingleUserCampaign(
       id: null,
       request_hash: request.request_hash,
       status: "deleted",
+      preview_expires_at: null,
       attempted_count: 0,
       success_count: 0,
       failure_count: 0,
@@ -868,6 +941,11 @@ async function recoverSingleUserCampaign(
       "",
       "This campaign was deleted. This retry was not sent; start a new request to send again.",
     );
+  }
+  if (campaign.status === "draft") {
+    const queued = await queueSingleUserDraft(campaign.id, admin);
+    if (!queued.ok) return { ...failedSendResult(campaign.id, queued.error), previewInvalidated: queued.expired };
+    return dispatchQueuedCampaign(campaign.id, admin);
   }
   if (campaign.status === "queued") return dispatchQueuedCampaign(campaign.id, admin);
   return {

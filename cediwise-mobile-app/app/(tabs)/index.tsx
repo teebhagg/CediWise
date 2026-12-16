@@ -7,7 +7,7 @@ import { useVaultStore } from "@/stores/vaultStore";
 import { Bell, MessageSquareText, Plus, RefreshCw, Smartphone, WifiOff } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, Pressable as RNPressable, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -170,9 +170,9 @@ function StatusCard({ title, detail, onRetry, label }: { title: string; detail: 
     <Card tone="warning" padding="sm" className="gap-2">
       <Text className="text-amber-100 font-semibold">{title}</Text>
       <Text className="text-slate-300 text-sm">{detail}</Text>
-      <RNPressable accessibilityRole="button" accessibilityLabel={label} onPress={onRetry} hitSlop={12} style={{ alignSelf: "flex-start", paddingVertical: 8, paddingHorizontal: 8 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onRetry} hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
         <Text className="text-emerald-400 font-semibold">Try again</Text>
-      </RNPressable>
+      </Pressable>
     </Card>
   );
 }
@@ -619,9 +619,9 @@ export default function DashboardScreen() {
             <Card tone="warning" padding="sm" className="gap-2">
               <Text className="text-amber-100 font-semibold">Budget couldn’t load</Text>
               <Text className="text-slate-300 text-sm">{budgetState ? 'Showing your last loaded budget. It may be out of date.' : 'Your budget is unavailable. Try again to load it.'}</Text>
-              <RNPressable accessibilityRole="button" accessibilityLabel="Retry loading budget" onPress={() => { void reload(); }} hitSlop={12} style={{ alignSelf: "flex-start", paddingVertical: 8, paddingHorizontal: 8 }}>
+              <Pressable accessibilityRole="button" accessibilityLabel="Retry loading budget" onPress={() => { void reload(); }} hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
                 <Text className="text-emerald-400 font-semibold">Try again</Text>
-              </RNPressable>
+              </Pressable>
             </Card>
           )}
           {staleAreas.length > 0 ? (

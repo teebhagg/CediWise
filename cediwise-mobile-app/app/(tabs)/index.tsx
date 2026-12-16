@@ -51,7 +51,7 @@ import { usePeriodicFeedbackPrompt } from "@/hooks/usePeriodicFeedbackPrompt";
 import { useStoreReviewPrompt } from "@/hooks/useStoreReviewPrompt";
 import { useHomeVisitSummary } from "@/hooks/useHomeVisitSummary";
 import { completeNotificationGate, enablePushNotifications, shouldShowNotificationPermissionGate } from "@/services/notifications";
-import { shouldShowNotificationOptIn, shouldSuppressRoutineHomePrompts } from "@/utils/homePromptPriority";
+import { canShowFeedbackPrompt, shouldShowNotificationOptIn, shouldSuppressRoutineHomePrompts } from "@/utils/homePromptPriority";
 import { getSmsImportApiUrl, isMoMoSmsLiveImportEnvEnabled } from "@/constants/smsImport";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { TourZone, } from "react-native-lumen";
@@ -257,7 +257,7 @@ export default function DashboardScreen() {
   ]);
 
   const {
-    modalVisible: feedbackPromptVisible,
+    modalVisible: feedbackPromptRequested,
     modalWorking: feedbackPromptWorking,
     onLater: feedbackPromptLater,
     onNeverAsk: feedbackPromptNeverAsk,
@@ -462,12 +462,19 @@ export default function DashboardScreen() {
   // MoMo import is announced by the What's New card; the blocking intro sheet is retired.
   const showMoMoImportIntro = false;
 
-  const routinePromptBlockers = {
-    feedbackVisible: feedbackPromptVisible,
-    momoIntroVisible: showMoMoImportIntro,
+  const homeAttention = {
     hasPendingSync: hasPendingBudgetSync || personalizationSyncPending,
     hasRecoveryError: hasHomeRecoveryError || personalizationSyncPending ||
       vitalsSkipSyncPending || isConnected === false,
+  };
+  const feedbackPromptVisible = canShowFeedbackPrompt({
+    requested: feedbackPromptRequested,
+    ...homeAttention,
+  });
+  const routinePromptBlockers = {
+    feedbackVisible: feedbackPromptVisible,
+    momoIntroVisible: showMoMoImportIntro,
+    ...homeAttention,
   };
   const suppressRoutineHomePrompts = shouldSuppressRoutineHomePrompts(routinePromptBlockers);
 

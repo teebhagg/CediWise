@@ -15,6 +15,15 @@ export function shouldSuppressRoutineHomePrompts(input: {
   );
 }
 
+/** The feedback sheet covers Home, so it waits until sync and recovery notices are clear. */
+export function canShowFeedbackPrompt(input: {
+  requested: boolean;
+  hasPendingSync: boolean;
+  hasRecoveryError: boolean;
+}): boolean {
+  return input.requested && !input.hasPendingSync && !input.hasRecoveryError;
+}
+
 /** Show the notification opt-in only after the higher-priority What's New card is gone. */
 export function shouldShowNotificationOptIn(input: {
   eligible: boolean;

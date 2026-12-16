@@ -1,4 +1,5 @@
 import {
+  canShowFeedbackPrompt,
   canRequestStoreReviewNow,
   shouldShowNotificationOptIn,
   shouldSuppressRoutineHomePrompts,
@@ -63,5 +64,19 @@ describe("Home routine prompt priority", () => {
     ]) {
       expect(canRequestStoreReviewNow({ ...ready, ...patch })).toBe(false);
     }
+  });
+});
+
+describe("feedback prompt", () => {
+  const clear = { requested: true, hasPendingSync: false, hasRecoveryError: false };
+
+  it("shows when requested and nothing needs attention", () => {
+    expect(canShowFeedbackPrompt(clear)).toBe(true);
+    expect(canShowFeedbackPrompt({ ...clear, requested: false })).toBe(false);
+  });
+
+  it("waits while sync is pending or a warning is showing", () => {
+    expect(canShowFeedbackPrompt({ ...clear, hasPendingSync: true })).toBe(false);
+    expect(canShowFeedbackPrompt({ ...clear, hasRecoveryError: true })).toBe(false);
   });
 });

@@ -466,6 +466,7 @@ export default function DashboardScreen() {
     hasPendingSync: hasPendingBudgetSync || personalizationSyncPending,
     hasRecoveryError: hasHomeRecoveryError || personalizationSyncPending ||
       vitalsSkipSyncPending || isConnected === false,
+    isTourActive,
   };
   const feedbackPromptVisible = canShowFeedbackPrompt({
     requested: feedbackPromptRequested,

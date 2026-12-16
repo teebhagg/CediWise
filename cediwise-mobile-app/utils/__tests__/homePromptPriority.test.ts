@@ -80,3 +80,13 @@ describe("feedback prompt", () => {
     expect(canShowFeedbackPrompt({ ...clear, hasRecoveryError: true })).toBe(false);
   });
 });
+
+describe("active tour", () => {
+  it("holds the feedback prompt, store review and reminder opt-in", () => {
+    const tour = { isTourActive: true, hasPendingSync: false, hasRecoveryError: false };
+    expect(canShowFeedbackPrompt({ requested: true, ...tour })).toBe(false);
+    const routine = { feedbackVisible: false, momoIntroVisible: false, ...tour };
+    expect(shouldSuppressRoutineHomePrompts(routine)).toBe(true);
+    expect(shouldShowNotificationOptIn({ eligible: true, whatsNewVisible: false, ...routine })).toBe(false);
+  });
+});

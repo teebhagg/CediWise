@@ -5,23 +5,26 @@ export function shouldSuppressRoutineHomePrompts(input: {
   whatsNewVisible?: boolean;
   hasPendingSync?: boolean;
   hasRecoveryError?: boolean;
+  isTourActive?: boolean;
 }): boolean {
   return Boolean(
     input.feedbackVisible ||
       input.momoIntroVisible ||
       input.whatsNewVisible ||
       input.hasPendingSync ||
-      input.hasRecoveryError,
+      input.hasRecoveryError ||
+      input.isTourActive,
   );
 }
 
-/** The feedback sheet covers Home, so it waits until sync and recovery notices are clear. */
+/** The feedback sheet covers Home, so it waits until sync, recovery notices and tours are clear. */
 export function canShowFeedbackPrompt(input: {
   requested: boolean;
   hasPendingSync: boolean;
   hasRecoveryError: boolean;
+  isTourActive?: boolean;
 }): boolean {
-  return input.requested && !input.hasPendingSync && !input.hasRecoveryError;
+  return input.requested && !input.hasPendingSync && !input.hasRecoveryError && !input.isTourActive;
 }
 
 /** Show the notification opt-in only after the higher-priority What's New card is gone. */
@@ -32,6 +35,7 @@ export function shouldShowNotificationOptIn(input: {
   momoIntroVisible: boolean;
   hasPendingSync?: boolean;
   hasRecoveryError?: boolean;
+  isTourActive?: boolean;
 }): boolean {
   return Boolean(
     input.eligible &&

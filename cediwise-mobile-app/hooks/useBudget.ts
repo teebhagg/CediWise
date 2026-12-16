@@ -61,7 +61,7 @@ import {
   normalizeBudgetEnforcement,
 } from "../utils/budgetPlanConstants";
 import { hydrateBudgetStateWithRetry, hydrateBudgetStateFromRemote, type HydrateResult } from "../utils/budgetHydrate";
-import { selectMutationBase } from "../utils/budgetMutationBase";
+import { retryOnStateRevisionChange, selectMutationBase } from "../utils/budgetMutationBase";
 import { resolveBudgetTransactionForMutation } from "../utils/budgetMutationRecovery";
 import { getCategoriesToSync, recalculateBudgetFromAllocations } from "../utils/budgetRecalc";
 import {
@@ -75,6 +75,7 @@ import {
 import {
   flushBudgetQueue,
   flushBudgetQueueUntilMutationIdsCleared,
+  SYNC_WAIT_TIMEOUT_ERROR,
   syncCycleDirect,
   trySyncMutation,
   trySyncMutationWithin,
@@ -132,7 +133,9 @@ function paydayDateForMonth(base: Date, paydayDay: number) {
 }
 
 /** A save is queued before the sync attempt, so the UI stops waiting after this long. */
-const SAVE_SYNC_WAIT_MS = 15_000;
+// Short window: a fast server answer (success or conflict) still reaches the sheet;
+// a slow or offline write is already durable in the queue and shows as pending.
+const SAVE_SYNC_WAIT_MS = 1_500;
 
 export function computePaydayCycle(today: Date, paydayDay: number) {
   const thisMonthPayday = paydayDateForMonth(today, paydayDay);
@@ -342,6 +345,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
   const { state, queue, isLoading, isSyncing, lastSyncRunEndedAt, retryIn, hydrationStatus } =
     store;
   const retryIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const retryAttemptRef = useRef(0);
+  const syncNowRef = useRef<(() => Promise<void>) | null>(null);
   // Loaded once by `useBudgetAggregateSync`; every instance only reads it.
   const cycleAggregates = useBudgetAggregateStore((store) =>
     store.userId === (userId ?? null) ? store.cycleAggregates : NO_CYCLE_AGGREGATES,
@@ -500,12 +505,12 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     async (mutation: Omit<BudgetMutation, "retryCount">) => {
       if (!userId) return;
       const queued = await enqueueMutation(userId, mutation);
-      await refreshQueue();
-
-      // Attempt immediately
-      const result = await trySyncMutation(userId, queued);
-      await refreshQueue();
-      return result;
+      // Optimistic: the write is durable in the queue; the attempt runs behind the screen.
+      void refreshQueue().catch(() => undefined);
+      void trySyncMutation(userId, queued)
+        .catch(() => undefined)
+        .finally(() => { void refreshQueue().catch(() => undefined); });
+      return { ok: true as const, pending: true as const };
     },
     [refreshQueue, userId],
   );
@@ -514,24 +519,28 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     async (mutation: Omit<BudgetMutation, "retryCount">, optimisticState: BudgetState) => {
       if (!userId) return;
       const [queued] = await commitBudgetMutations(userId, [mutation], optimisticState);
-      try { await refreshQueue(); } catch { /* Durable intent remains recoverable. */ }
-      let result: { ok: true } | { ok: false; error: string; retryable?: boolean };
-      try {
-        result = await trySyncMutationWithin(userId, queued, SAVE_SYNC_WAIT_MS);
-      } catch (error) {
-        result = { ok: false, error: error instanceof Error ? error.message : "Saved locally and queued for sync." };
-      }
-      try { await refreshQueue(); } catch { /* Do not turn an accepted write into a retryable failure. */ }
-      if (!result.ok) {
-        try {
-          result.retryable = (await loadBudgetQueue(userId)).items.some((item) => item.id === queued.id);
-        } catch {
-          // If queue state cannot be read, treat the result as a terminal failure in the UI.
-        }
-      }
-      return result;
+      // Optimistic: the write is durable in the queue. The attempt runs behind the screen;
+      // conflicts and terminal failures reach the UI through the queue and its events.
+      void refreshQueue().catch(() => undefined);
+      void trySyncMutation(userId, queued)
+        .catch(() => undefined)
+        .finally(() => { void refreshQueue().catch(() => undefined); });
+      return { ok: true as const, pending: true as const };
     },
     [refreshQueue, userId],
+  );
+
+  /** Optimistic: writes are already queued; sync them in order behind the screen. */
+  const syncQueuedInBackground = useCallback(
+    (userId: string, mutations: readonly BudgetMutation[]) => {
+      void (async () => {
+        for (const mutation of mutations) {
+          try { await trySyncMutation(userId, mutation); } catch { /* Durable queue retains failed writes. */ }
+        }
+        await refreshQueue().catch(() => undefined);
+      })();
+    },
+    [refreshQueue],
   );
 
   const setupBudget = useCallback(
@@ -1278,24 +1287,16 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       }
       const queued = await commitBudgetMutations(userId, writes, next);
       await refreshQueue();
-      let syncResult: { ok: true } | { ok: false; error: string } | null = null;
-      for (const mutation of queued) {
-        const result = await trySyncMutation(userId, mutation);
-        if (!result.ok && !syncResult) syncResult = result;
-      }
-      await refreshQueue();
-      return {
-        mutationIds: queued.map((mutation) => mutation.id),
-        ...(syncResult && !syncResult.ok ? { syncError: syncResult.error } : {}),
-      };
+      syncQueuedInBackground(userId, queued);
+      return { mutationIds: queued.map((mutation) => mutation.id) };
     },
     [
       activeCycle,
       budgetRecalcOptions,
       refreshQueue,
       state,
+      syncQueuedInBackground,
       taxConfig,
-      trySyncMutation,
       userId,
     ],
   );
@@ -1363,15 +1364,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       }
       const queued = await commitBudgetMutations(userId, writes, next);
       await refreshQueue();
-      let syncError: string | undefined;
-      for (const mutation of queued) {
-        const result = await trySyncMutation(userId, mutation);
-        if (!result.ok) syncError ??= result.error;
-      }
-      await refreshQueue();
+      syncQueuedInBackground(userId, queued);
       return {
         mutationIds: queued.map((mutation) => mutation.id),
-        ...(syncError ? { syncError } : {}),
       };
     },
     [
@@ -1382,6 +1377,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       taxConfig,
       trySyncMutation,
       userId,
+      syncQueuedInBackground,
     ],
   );
 
@@ -1425,13 +1421,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       }
       const queued = await commitBudgetMutations(userId, writes, next);
       await refreshQueue();
-      let syncError: string | undefined;
-      for (const mutation of queued) {
-        const result = await trySyncMutation(userId, mutation);
-        if (!result.ok) syncError ??= result.error;
-      }
-      await refreshQueue();
-      if (syncError) return { syncError };
+      syncQueuedInBackground(userId, queued);
     },
     [
       activeCycle,
@@ -1441,6 +1431,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       taxConfig,
       trySyncMutation,
       userId,
+      syncQueuedInBackground,
+      syncQueuedInBackground,
     ],
   );
 
@@ -1555,7 +1547,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     [activeCycle?.id, aggregateMutationItems.length, cycleAggregates, commitAndTry, state, userId],
   );
 
-  const updateTransaction = useCallback(
+  const updateTransactionOnce = useCallback(
     async (
       id: string,
       updates: {
@@ -1593,7 +1585,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         transactions: [updated, ...current.transactions.filter((item) => item.id !== updated.id)],
       };
 
-      const result = await commitAndTry({
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: now,
@@ -1614,12 +1606,24 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
         },
       }, optimisticState);
-      return result && !result.ok ? { syncError: result.error, retryable: result.retryable } : { saved: true as const };
+      return { saved: true as const };
     },
     [commitAndTry, state, userId],
   );
 
-  const deleteTransaction = useCallback(
+  // A stale base makes the commit guard refuse before anything is queued, so a
+  // retry re-reads the persisted state.
+  const updateTransaction = useCallback(
+    (...args: Parameters<typeof updateTransactionOnce>) =>
+      retryOnStateRevisionChange(
+        () => updateTransactionOnce(...args),
+        3,
+        () => useBudgetStore.getState().reload(),
+      ),
+    [updateTransactionOnce],
+  );
+
+  const deleteTransactionOnce = useCallback(
     async (id: string, seenVersion?: number, seenRow?: BudgetTransaction) => {
       if (!userId) return;
       const current = selectMutationBase(
@@ -1635,7 +1639,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       const now = new Date().toISOString();
       // Version the user saw; the server refuses to delete a newer one.
       const expectedVersion = seenVersion ?? existing.version;
-      const result = await commitAndTry({
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: now,
@@ -1649,9 +1653,19 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
         },
       }, optimisticState);
-      return result && !result.ok ? { syncError: result.error, retryable: result.retryable } : undefined;
+      return undefined;
     },
     [commitAndTry, state, userId],
+  );
+
+  const deleteTransaction = useCallback(
+    (...args: Parameters<typeof deleteTransactionOnce>) =>
+      retryOnStateRevisionChange(
+        () => deleteTransactionOnce(...args),
+        3,
+        () => useBudgetStore.getState().reload(),
+      ),
+    [deleteTransactionOnce],
   );
 
   const addCategory = useCallback(
@@ -1763,10 +1777,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           payload: { id, user_id: userId, intent_uuid: uuidv4() },
         })));
       await refreshQueue();
-      for (const mutation of queued) await trySyncMutation(userId, mutation);
-      await refreshQueue();
+      syncQueuedInBackground(userId, queued);
     },
-    [refreshQueue, state, userId],
+    [refreshQueue, state, syncQueuedInBackground, userId],
   );
 
   const updateCategoryLimit = useCallback(
@@ -2118,48 +2131,31 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       setSyncing(false);
     }
 
-    // If anything failed, wait before trying again.
+    // Keep retrying while writes are pending: 10 s, 20 s, 40 s, then every 60 s.
+    // Reconnect and refresh also run a sync, so a retry never waits on a timer alone.
     if (firstFailCount > 0) {
-      let remaining = 10;
+      retryAttemptRef.current += 1;
+      let remaining = Math.min(60, 10 * 2 ** (retryAttemptRef.current - 1));
       setRetryIn(remaining);
-
       retryIntervalRef.current = setInterval(() => {
         remaining -= 1;
         setRetryIn(remaining);
-
         if (remaining <= 0) {
           if (retryIntervalRef.current) {
             clearInterval(retryIntervalRef.current);
             retryIntervalRef.current = null;
           }
           setRetryIn(null);
-
-          // Retry once (delayed), then stop (queue remains if still failing).
-          void (async () => {
-            if (!userId) return;
-            const store = useBudgetStore.getState();
-            store.setSyncing(true); // start tag (retry run)
-            try {
-              await flushBudgetQueue(userId);
-            } catch (error) {
-              log.error("[budget] delayed sync retry failed", error);
-            } finally {
-              try {
-                await store.refreshQueue();
-              } catch (error) {
-                log.error("[budget] queue refresh after delayed retry failed", error);
-              }
-              store.setLastSyncRunEndedAt(Date.now()); // end tag
-              store.setSyncing(false);
-            }
-          })().catch((error) => {
-            log.error("[budget] delayed sync retry crashed", error);
-            useBudgetStore.getState().setSyncing(false);
-          });
+          void syncNowRef.current?.();
         }
       }, 1000);
+    } else {
+      retryAttemptRef.current = 0;
     }
   }, [cancelScheduledRetry, refreshQueue, userId]);
+  useEffect(() => {
+    syncNowRef.current = syncNow;
+  }, [syncNow]);
 
   const recalculateBudget = useCallback(
     async (overrideState?: BudgetState) => {

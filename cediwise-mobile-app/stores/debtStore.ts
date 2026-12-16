@@ -13,7 +13,7 @@ import { enqueueMutation, loadBudgetQueue } from "@/utils/budgetStorage";
 import { trySyncMutation, trySyncMutationWithin } from "@/utils/budgetSync";
 
 /** Longest a debt payment waits for the server before returning as saved on this device. */
-const DEBT_PAYMENT_SYNC_WAIT_MS = 15_000;
+const DEBT_PAYMENT_SYNC_WAIT_MS = 1_500;
 import { useBudgetStore } from "@/stores/budgetStore";
 import { log } from "@/utils/logger";
 import { supabase } from "@/utils/supabase";

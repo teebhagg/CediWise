@@ -5,54 +5,39 @@ import { useCashFlowStore } from "@/stores/cashFlowStore";
 import { formatCurrency } from "@/utils/formatCurrency";
 
 import { usePostHog } from "posthog-react-native";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 import { Card } from "@/components/Card";
 
 type Props = {
   visible: boolean;
   onClose: () => void;
-  prefillSalary?: number | null;
-  prefillPaydayDay?: number | null;
+  prefillBalance?: number | null;
+  prefillMonthlyIncome?: number | null;
 };
 
 export function CashFlowSetupModal({
   visible,
   onClose,
-  prefillSalary,
-  prefillPaydayDay,
+  prefillBalance,
+  prefillMonthlyIncome,
 }: Props) {
   const posthog = usePostHog();
   const { setupCashFlow } = useCashFlowStore();
 
-  const [balance, setBalance] = useState("");
-  const [monthlyIncome, setMonthlyIncome] = useState(
-    prefillSalary ? String(Math.round(prefillSalary)) : ""
-  );
-  const [paydayDay, setPaydayDay] = useState(
-    prefillPaydayDay ? String(prefillPaydayDay) : ""
-  );
+  const [balance, setBalance] = useState(prefillBalance == null ? "" : prefillBalance.toFixed(2));
+  const [monthlyIncome, setMonthlyIncome] = useState(prefillMonthlyIncome == null ? "" : prefillMonthlyIncome.toFixed(2));
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (visible) {
-      setBalance("");
-      setMonthlyIncome(prefillSalary ? String(Math.round(prefillSalary)) : "");
-      setPaydayDay(prefillPaydayDay ? String(prefillPaydayDay) : "");
-      setError(null);
-    }
-  }, [visible, prefillSalary, prefillPaydayDay]);
-
   const parsedBalance = parseFloat(balance.replace(/,/g, ""));
   const parsedIncome = parseFloat(monthlyIncome.replace(/,/g, ""));
-  const parsedPayday = parseInt(paydayDay, 10);
 
   const isValid =
     !isNaN(parsedBalance) &&
     parsedBalance >= 0 &&
     !isNaN(parsedIncome) &&
-    parsedIncome > 0;
+    parsedIncome >= 0;
 
   async function handleSubmit() {
     if (!isValid || isSubmitting) return;
@@ -60,19 +45,12 @@ export function CashFlowSetupModal({
     setIsSubmitting(true);
 
     try {
-      const paydayDayValue =
-        !isNaN(parsedPayday) && parsedPayday >= 1 && parsedPayday <= 31
-          ? parsedPayday
-          : undefined;
-
       await setupCashFlow({
         balance: parsedBalance,
         monthlyIncome: parsedIncome,
-        paydayDay: paydayDayValue,
       });
 
       posthog?.capture("cash_flow_setup_completed", {
-        salary_day: paydayDayValue ?? null,
         has_income: parsedIncome > 0,
       });
 
@@ -89,7 +67,7 @@ export function CashFlowSetupModal({
   return (
     <CustomBottomSheet
       title="Set up Cash Flow"
-      description="See exactly when your money runs out"
+      description="Confirm your current balance and net monthly income"
       isOpen={visible}
       onOpenChange={(open) => {
         if (!open) onClose();
@@ -112,39 +90,19 @@ export function CashFlowSetupModal({
 
       <View className="mb-4">
         <Text className="text-slate-500 text-xs mb-2">
-          Your take-home pay after PAYE and SSNIT deductions.
+          Your take-home pay after PAYE and SSNIT deductions. Enter 0 to exclude scheduled income.
         </Text>
         <AppTextField
           label="Net monthly salary (GHS)"
           value={monthlyIncome}
           onChangeText={setMonthlyIncome}
           keyboardType="decimal-pad"
-          placeholder="e.g. 3,800"
+          placeholder="e.g. 3,800 or 0"
           returnKeyType="next"
         />
       </View>
 
-      <View className="mb-5">
-        <Text className="text-slate-500 text-xs mb-2">
-          When do you usually get paid? We use this to remind you to reset your
-          balance.
-        </Text>
-        <AppTextField
-          label="Payday (day of month)"
-          value={paydayDay}
-          onChangeText={(v) => {
-            const num = parseInt(v, 10);
-            if (v === "" || (!isNaN(num) && num >= 1 && num <= 31)) {
-              setPaydayDay(v);
-            }
-          }}
-          keyboardType="number-pad"
-          placeholder="e.g. 25"
-          maxLength={2}
-          returnKeyType="done"
-          onSubmitEditing={handleSubmit}
-        />
-      </View>
+      <Text className="text-slate-500 text-xs mb-5">Payday is read from your Budget preferences.</Text>
 
       {parsedBalance > 0 && parsedIncome > 0 && (
         <Card tone="accent" padding="sm" className="mb-4">

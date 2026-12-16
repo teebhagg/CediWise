@@ -18,7 +18,10 @@ export function computeLocalCycleTotals(
   coverage: Pick<BudgetHistoryCoverage, "state" | "windowStart"> | null | undefined,
 ): LocalCycleTotals | null {
   if (!cycle || !coverage) return null;
-  if (coverage.state !== "complete") return null;
+  // "stale" means the cached window still holds this account's rows and only a server
+  // re-check is pending (e.g. after an offline write); the local ledger is the best total.
+  // "partial" (a scan still loading rows) stays hidden.
+  if (coverage.state !== "complete" && coverage.state !== "stale") return null;
   if (coverage.windowStart > cycle.startDate) return null;
   const buckets: Record<BudgetBucket, number> = { needs: 0, wants: 0, savings: 0 };
   for (const row of transactions) {

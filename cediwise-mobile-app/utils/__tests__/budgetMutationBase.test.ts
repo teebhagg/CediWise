@@ -17,6 +17,12 @@ describe("selectMutationBase (X1: stale store base after conflict write)", () =>
     expect(selectMutationBase(store, persisted)).toBe(store);
   });
 
+  it("uses the persisted state when the store revision is ahead of disk", () => {
+    const store = make(4, "u1", "ahead");
+    const persisted = make(3, "u1", "disk");
+    expect(selectMutationBase(store, persisted)).toBe(persisted);
+  });
+
   it("falls back to persisted state when the store is empty or belongs to another account", () => {
     const persisted = make(3, "u1");
     expect(selectMutationBase(null, persisted)).toBe(persisted);

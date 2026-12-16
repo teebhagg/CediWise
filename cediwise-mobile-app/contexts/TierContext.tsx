@@ -29,6 +29,10 @@ import {
   startPaystackCheckoutRecoveryAttempt,
 } from "@/utils/paystackCheckoutRecovery";
 import { log } from "@/utils/logger";
+import { withTimeout } from "@/utils/withTimeout";
+
+/** Upper bound on the server subscription read before falling back to the cached tier. */
+const SUBSCRIPTION_REQUEST_TIMEOUT_MS = 8_000;
 import { reportError } from "@/utils/telemetry";
 import {
   getUsableOfflineTier,
@@ -288,13 +292,19 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
     }
 
     try {
-      const subResult = await supabase
-        .from("subscriptions")
-        .select(
-          "plan, status, trial_ends_at, pending_tier, pending_tier_start_date, cancel_at_period_end, grace_period_end, current_period_end, billing_cycle, pending_billing_cycle"
-        )
-        .eq("user_id", user.id)
-        .maybeSingle();
+      // Bounded: a dead connection must fall back to the cached tier instead of holding the
+      // export and paid-feature gates in a loading state.
+      const subResult = await withTimeout(
+        supabase
+          .from("subscriptions")
+          .select(
+            "plan, status, trial_ends_at, pending_tier, pending_tier_start_date, cancel_at_period_end, grace_period_end, current_period_end, billing_cycle, pending_billing_cycle"
+          )
+          .eq("user_id", user.id)
+          .maybeSingle(),
+        SUBSCRIPTION_REQUEST_TIMEOUT_MS,
+        "Subscription request timed out",
+      );
       if (!isCurrentRequest()) return;
       const { error: subError } = subResult;
       let sub = subResult.data;

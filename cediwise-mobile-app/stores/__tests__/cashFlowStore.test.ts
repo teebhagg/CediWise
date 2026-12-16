@@ -75,9 +75,12 @@ beforeEach(async () => {
     userId: null,
     balance: null,
     monthlyIncome: null,
+    monthlyIncomeConfirmedNet: false,
     lastReset: null,
     isLoading: false,
     isSetup: false,
+    logoutEpoch: 0,
+    snapshotRevision: 0,
   });
   mockSupabase = null;
   mockEnqueueMutation.mockClear();
@@ -202,6 +205,7 @@ describe("cashFlowStore.initForUser — Supabase fetch", () => {
     const s = useCashFlowStore.getState();
     expect(s.balance).toBe(2500);
     expect(s.monthlyIncome).toBe(4000);
+    expect(s.monthlyIncomeConfirmedNet).toBe(false);
     expect(s.lastReset).toBe("2026-04-01T00:00:00.000Z");
     expect(s.isSetup).toBe(true);
   });
@@ -221,6 +225,32 @@ describe("cashFlowStore.initForUser — Supabase fetch", () => {
     await useCashFlowStore.getState().initForUser("user-F");
 
     expect(useCashFlowStore.getState().monthlyIncome).toBe(3500);
+    expect(useCashFlowStore.getState().monthlyIncomeConfirmedNet).toBe(false);
+  });
+
+  it("keeps a local net confirmation bound to its exact value when remote legacy income differs", async () => {
+    useCashFlowStore.setState({
+      userId: "user-confirmed",
+      balance: 900,
+      monthlyIncome: 2000,
+      monthlyIncomeConfirmedNet: true,
+      lastReset: "2026-04-10T10:00:00.000Z",
+      isSetup: true,
+    });
+    mockSupabase = buildSupabaseMock({
+      data: {
+        cash_flow_balance: "900",
+        cash_flow_monthly_income: null,
+        cash_flow_last_reset: "2026-04-10T10:00:00.000Z",
+        stable_salary: "5000",
+      },
+      error: null,
+    }) as any;
+
+    await useCashFlowStore.getState().refresh();
+
+    expect(useCashFlowStore.getState().monthlyIncome).toBe(2000);
+    expect(useCashFlowStore.getState().monthlyIncomeConfirmedNet).toBe(true);
   });
 
   it("isSetup=false when Supabase returns null balance", async () => {
@@ -294,6 +324,7 @@ describe("cashFlowStore.setupCashFlow", () => {
     const s = useCashFlowStore.getState();
     expect(s.balance).toBe(3000);
     expect(s.monthlyIncome).toBe(4500);
+    expect(s.monthlyIncomeConfirmedNet).toBe(true);
     expect(s.isSetup).toBe(true);
     expect(s.lastReset).not.toBeNull();
   });
@@ -482,29 +513,33 @@ describe("cashFlowStore logout race", () => {
       data: Record<string, unknown> | null;
       error: null;
     }>();
+    const startedUserA = makeDeferred<void>();
 
-    // Set up slow Supabase for user-A
-    const maybeSingleA = jest.fn().mockReturnValue(deferredUserA.promise);
-    const eqA = jest.fn().mockReturnValue({ maybeSingle: maybeSingleA });
-    const selectA = jest.fn().mockReturnValue({ eq: eqA });
-    const fromA = jest.fn().mockReturnValue({ select: selectA });
-    mockSupabase = { from: fromA } as any;
-
-    useCashFlowStore.setState({
-      userId: "user-A",
-      isLoading: false,
-      balance: null,
-      monthlyIncome: null,
-      lastReset: null,
-      isSetup: false,
+    const maybeSingleA = jest.fn(() => {
+      startedUserA.resolve();
+      return deferredUserA.promise;
     });
-    const refreshA = useCashFlowStore.getState().refresh();
+    const maybeSingleB = jest.fn().mockResolvedValue({
+      data: {
+        cash_flow_balance: "7",
+        cash_flow_monthly_income: "70",
+        cash_flow_last_reset: "2026-04-14T10:00:00.000Z",
+        stable_salary: null,
+      },
+      error: null,
+    });
+    const select = jest.fn().mockReturnValue({
+      eq: jest.fn((_column: string, ownerId: string) => ({
+        maybeSingle: ownerId === "user-A" ? maybeSingleA : maybeSingleB,
+      })),
+    });
+    mockSupabase = { from: jest.fn().mockReturnValue({ select }) } as any;
 
-    // Null out supabase BEFORE switching users so user-B's init resolves immediately.
-    mockSupabase = null;
+    const refreshA = useCashFlowStore.getState().initForUser("user-A");
+    await startedUserA.promise;
     await useCashFlowStore.getState().initForUser("user-B");
+    expect(useCashFlowStore.getState().balance).toBe(7);
 
-    // user-A's Supabase response finally arrives (stale)
     deferredUserA.resolve({
       data: {
         cash_flow_balance: "5000",
@@ -520,7 +555,115 @@ describe("cashFlowStore logout race", () => {
     // State should reflect user-B; user-A's stale data must not overwrite it.
     const s = useCashFlowStore.getState();
     expect(s.userId).toBe("user-B");
-    expect(s.balance).toBeNull(); // user-B has no cached data
+    expect(s.balance).toBe(7);
+    expect(s.monthlyIncomeConfirmedNet).toBe(false);
+  });
+
+  it("does not overwrite a same-user setup completed after refresh began", async () => {
+    const deferred = makeDeferred<{ data: Record<string, unknown>; error: null }>();
+    const started = makeDeferred<void>();
+    const maybeSingle = jest.fn(() => {
+      started.resolve();
+      return deferred.promise;
+    });
+    const eq = jest.fn().mockReturnValue({ maybeSingle });
+    const select = jest.fn().mockReturnValue({ eq });
+    mockSupabase = { from: jest.fn().mockReturnValue({ select }) } as any;
+    useCashFlowStore.setState({ userId: "user-A", balance: 1000, monthlyIncome: 3000, lastReset: "2026-04-01T00:00:00.000Z", isSetup: true });
+
+    const refresh = useCashFlowStore.getState().refresh();
+    await started.promise;
+    await useCashFlowStore.getState().setupCashFlow({ balance: 100, monthlyIncome: 2000 });
+    deferred.resolve({
+      data: {
+        cash_flow_balance: "1000",
+        cash_flow_monthly_income: "3000",
+        cash_flow_last_reset: "2026-04-01T00:00:00.000Z",
+        stable_salary: "3000",
+      },
+      error: null,
+    });
+    await refresh;
+
+    expect(useCashFlowStore.getState().balance).toBe(100);
+    expect(useCashFlowStore.getState().monthlyIncome).toBe(2000);
+    expect(useCashFlowStore.getState().monthlyIncomeConfirmedNet).toBe(true);
+  });
+
+  it("preserves a confirmed net amount when a later profile refresh has legacy income only", async () => {
+    mockSupabase = buildSupabaseMock({
+      data: {
+        cash_flow_balance: "100",
+        cash_flow_monthly_income: null,
+        cash_flow_last_reset: "2026-04-15T10:00:00.000Z",
+        stable_salary: "5000",
+      },
+      error: null,
+    }) as any;
+    useCashFlowStore.setState({
+      userId: "user-A",
+      balance: 100,
+      monthlyIncome: 2000,
+      monthlyIncomeConfirmedNet: true,
+      lastReset: "2026-04-15T10:00:00.000Z",
+      isSetup: true,
+    });
+
+    await useCashFlowStore.getState().refresh();
+
+    expect(useCashFlowStore.getState().monthlyIncome).toBe(2000);
+    expect(useCashFlowStore.getState().monthlyIncomeConfirmedNet).toBe(true);
+  });
+
+  it("requires reconfirmation when a newer device snapshot changes net income", async () => {
+    mockSupabase = buildSupabaseMock({
+      data: {
+        cash_flow_balance: "100",
+        cash_flow_monthly_income: "1000",
+        cash_flow_last_reset: "2026-04-16T10:00:00.000Z",
+        stable_salary: "5000",
+      },
+      error: null,
+    }) as any;
+    useCashFlowStore.setState({
+      userId: "user-A",
+      balance: 100,
+      monthlyIncome: 2000,
+      monthlyIncomeConfirmedNet: true,
+      lastReset: "2026-04-15T10:00:00.000Z",
+      isSetup: true,
+    });
+
+    await useCashFlowStore.getState().refresh();
+
+    expect(useCashFlowStore.getState().monthlyIncome).toBe(1000);
+    expect(useCashFlowStore.getState().monthlyIncomeConfirmedNet).toBe(false);
+  });
+
+  it("does not let a delayed cache read overwrite a same-user setup", async () => {
+    const deferredCache = makeDeferred<string | null>();
+    const getItem = jest.spyOn(AsyncStorage, "getItem").mockReturnValue(deferredCache.promise as never);
+    useCashFlowStore.setState({
+      userId: "user-cache",
+      balance: 4000,
+      monthlyIncome: 5000,
+      lastReset: "2026-04-01T10:00:00.000Z",
+      isSetup: true,
+    });
+
+    const refresh = useCashFlowStore.getState().refresh();
+    await useCashFlowStore.getState().setupCashFlow({ balance: 100, monthlyIncome: 2000 });
+    deferredCache.resolve(JSON.stringify({
+      balance: 4000,
+      monthlyIncome: 5000,
+      lastReset: "2026-04-01T10:00:00.000Z",
+    }));
+    await refresh;
+    getItem.mockRestore();
+
+    expect(useCashFlowStore.getState().balance).toBe(100);
+    expect(useCashFlowStore.getState().monthlyIncome).toBe(2000);
+    expect(useCashFlowStore.getState().monthlyIncomeConfirmedNet).toBe(true);
   });
 });
 

@@ -39,6 +39,12 @@ import {
 } from "@/services/iosMomoHistoryHandoff";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
+/** Both platforms show these when the only way in is pasting. */
+const PASTE_STEPS = [
+  { icon: ClipboardPaste, color: "#60A5FA", title: "Paste one message", detail: "Copy a MoMo payment text from Messages and paste it below." },
+  { icon: Check, color: "#34D399", title: "Check it, then add", detail: "Nothing is saved to your budget until you tap Add." },
+] as const;
+
 const IMPORT_STEPS = [
   { icon: CalendarDays, color: "#34D399", title: "Choose a window", detail: "Look back 2, 7, or 30 days for MoMo expenses." },
   { icon: RefreshCw, color: "#34D399", title: "Tap Scan SMS", detail: "We list the MoMo expenses we find. Nothing is logged yet." },
@@ -229,13 +235,8 @@ export default function ImportSmsScreen() {
   const processedShortcutRef = useRef<string | null>(null);
   const shortcutOperationRef = useRef(0);
   const processedShortcutHistoryRef = useRef(false);
-  const steps = Platform.OS === "ios"
-    ? IOS_MOMO_SHORTCUT_LINK
-      ? IOS_IMPORT_STEPS
-      : IOS_IMPORT_STEPS.filter((step) => step.title === "Paste one message" || step.title === "Review, then log").reverse()
-    : liveImportAvailable
-      ? IMPORT_STEPS
-      : IMPORT_STEPS.filter((step) => !["Choose a window", "Tap Scan SMS", "Capture settings"].includes(step.title));
+  const canFetch = Platform.OS === "ios" ? !!IOS_MOMO_SHORTCUT_LINK : liveImportAvailable;
+  const steps = !canFetch ? PASTE_STEPS : Platform.OS === "ios" ? IOS_IMPORT_STEPS : IMPORT_STEPS;
   const prepareShortcutHistory = sms.prepareShortcutHistory;
 
   const openSteps = useCallback(() => {
@@ -430,7 +431,7 @@ export default function ImportSmsScreen() {
       if (!sms.optedIn || !sms.liveListenerEnabled) return { label: "Shortcut import paused", detail: "Enable Automatic MoMo import in Profile, then pass new payment texts through Shortcuts.", color: "#94A3B8" };
       return { label: "Shortcut import enabled", detail: "Finish the steps below once. Each new MoMo message is then added for you.", color: "#34D399" };
     }
-    if (!liveImportAvailable) return { label: "SMS inbox access is off", detail: "This release cannot scan your inbox. Paste a payment text to review and import it.", color: "#94A3B8" };
+    if (!liveImportAvailable) return { label: "MoMo import available", detail: "Paste a payment text. You check it before it is saved.", color: "#34D399" };
     if (permission !== "granted") return { label: "Permission required", detail: "Allow SMS access so CediWise can find MoMo expenses and log them in your budget.", color: "#FBBF24" };
     if (!sms.optedIn) return { label: "Automatic capture paused", detail: "You can still scan SMS or paste one MoMo expense.", color: "#94A3B8" };
     if (queueCount > 0) return { label: `${queueCount} waiting`, detail: "Captured securely and waiting to sync or review.", color: "#FBBF24" };

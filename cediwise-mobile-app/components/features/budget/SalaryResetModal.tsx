@@ -12,31 +12,26 @@ type Props = {
   visible: boolean;
   onClose: () => void;
   currentMonthlyIncome: number | null;
+  currentBalance?: number | null;
 };
 
 export function SalaryResetModal({
   visible,
   onClose,
   currentMonthlyIncome,
+  currentBalance,
 }: Props) {
   const posthog = usePostHog();
   const { updateBalance } = useCashFlowStore();
 
-  const prefillAmount = currentMonthlyIncome
-    ? String(Math.round(currentMonthlyIncome))
+  const prefillAmount = currentBalance != null
+    ? currentBalance.toFixed(2)
     : "";
 
   const [balance, setBalance] = useState(prefillAmount);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const balanceInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    setBalance(prefillAmount);
-    setError(null);
-    setIsSubmitting(false);
-  }, [visible, currentMonthlyIncome, prefillAmount]);
 
   useEffect(() => {
     if (!visible) return;

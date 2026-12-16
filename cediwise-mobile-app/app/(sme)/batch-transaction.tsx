@@ -29,6 +29,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { NativeDateSelection } from "@/components/common/NativeDateSelection";
+import { PaymentMethodSelect } from "@/components/features/sme/PaymentMethodSelect";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
@@ -595,6 +596,22 @@ export default function SMEBatchTransactionScreen() {
           />
         </View>
 
+        {/* Category */}
+        <View className="mt-6">
+          <Text style={styles.label}>Category</Text>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Category, ${selectedCategory || "none selected"}`}
+            style={styles.dialogCategoryItem}
+            className="mt-2"
+            onPress={() => setShowCategoryPicker(true)}
+          >
+            <Text style={styles.dialogCategoryText}>
+              {selectedCategory || "Select a category"}
+            </Text>
+          </Pressable>
+        </View>
+
         {/* Date */}
         <View className="mt-6">
           <Text style={styles.label}>Date</Text>
@@ -649,26 +666,14 @@ export default function SMEBatchTransactionScreen() {
         {/* Payment Method */}
         <View className="mt-6">
           <Text style={styles.label}>Payment Method</Text>
-          <View style={styles.methodRow} className="mt-2">
-            {PAYMENT_METHODS.map((m) => (
-              <Pressable
-                key={m}
-                accessibilityRole="button"
-                accessibilityState={{ selected: paymentMethod === m }}
-                accessibilityLabel={`${PAYMENT_METHOD_LABELS[m]}${paymentMethod === m ? ", selected" : ""}`}
-                style={[styles.methodPill, paymentMethod === m && styles.methodPillActive]}
-                onPress={() => setPaymentMethod(m === paymentMethod ? null : m)}
-              >
-                <Text
-                  style={[
-                    styles.methodText,
-                    paymentMethod === m && styles.methodTextActive,
-                  ]}
-                >
-                  {PAYMENT_METHOD_LABELS[m]}
-                </Text>
-              </Pressable>
-            ))}
+          <View className="mt-2">
+            <PaymentMethodSelect
+              accessibilityLabel="Payment method"
+              value={paymentMethod}
+              placeholder="Select a payment method"
+              options={PAYMENT_METHODS.map((m) => ({ id: m, label: PAYMENT_METHOD_LABELS[m] }))}
+              onSelect={(id) => setPaymentMethod(id as PaymentMethod)}
+            />
           </View>
         </View>
 

@@ -1,7 +1,7 @@
 import type { BudgetTransaction } from "../../types/budget";
 import { readBudgetHistoryPage, readBudgetHistoryRevision, readBudgetHistorySetup } from "../budgetHistoryApi";
 import { assertExpenseHistoryOwner } from "../expenseHistory";
-import { buildExpenseHistoryCsv, cleanupExpiredExpenseExports, expenseExportUnavailableMessage, filterExpenseExportRows, loadAllExpenseExportRows, observeExpenseExportCacheCleanup, saveExpenseHistoryCsv, shareExpenseHistoryCsv, UNCATEGORIZED_CATEGORY_FILTER } from "../expenseHistoryExport";
+import { buildExpenseHistoryCsv, cleanupExpiredExpenseExports, expenseExportUnavailableMessage, filterExpenseExportRows, isExpenseExportDisabled, loadAllExpenseExportRows, observeExpenseExportCacheCleanup, saveExpenseHistoryCsv, shareExpenseHistoryCsv, UNCATEGORIZED_CATEGORY_FILTER } from "../expenseHistoryExport";
 
 jest.mock("../budgetHistoryApi", () => ({ readBudgetHistoryPage: jest.fn(), readBudgetHistoryRevision: jest.fn(), readBudgetHistorySetup: jest.fn() }));
 jest.mock("../expenseHistory", () => ({ assertExpenseHistoryOwner: jest.fn() }));
@@ -25,6 +25,19 @@ describe("expense history export", () => {
     expect(expenseExportUnavailableMessage(false, true)).toMatch(/reconnect and refresh/i);
     expect(expenseExportUnavailableMessage(true, true)).toMatch(/reconnect and sync/i);
     expect(expenseExportUnavailableMessage(false, false)).toBeNull();
+  });
+
+  it("keeps export enabled offline when unsynced rows exist, and gates it only online", () => {
+    const base = { canExport: true, localLedgerComplete: false, hasPendingWrite: true, cachedFallback: false };
+    // Offline: unsynced rows and an incomplete local ledger must not block the local export.
+    expect(isExpenseExportDisabled({ ...base, online: false })).toBe(false);
+    expect(isExpenseExportDisabled({ ...base, online: false, cachedFallback: true })).toBe(false);
+    // Online: a complete server export still waits for pending writes.
+    expect(isExpenseExportDisabled({ ...base, online: true })).toBe(true);
+    expect(isExpenseExportDisabled({ ...base, online: true, hasPendingWrite: false })).toBe(false);
+    expect(isExpenseExportDisabled({ ...base, online: true, hasPendingWrite: false, cachedFallback: true })).toBe(true);
+    // Users without export access are never blocked by this gate.
+    expect(isExpenseExportDisabled({ ...base, canExport: false, online: true })).toBe(false);
   });
 
   it("paginates the complete server result at a fixed revision and filters categories afterward", async () => {

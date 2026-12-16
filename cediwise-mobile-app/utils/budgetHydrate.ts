@@ -344,6 +344,12 @@ async function hydrateBudgetStateFromRemoteOnce(
       options?.onStatus?.("unavailable", null);
       return { ok: true, hydrated: false, reason: "offline" };
     }
+    // Offline-first: the user's pending writes sync before any history scan takes the lock.
+    const { flushBudgetQueue } = await import("./budgetSync");
+    await flushBudgetQueue(userId).catch(() => undefined);
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
     // Suspension can persist a rollback and advance the local revision. Capture
     // state only after that write so subsequent staged commits use a current CAS.
     const snapshot = await loadBudgetHydrationSnapshot(userId);

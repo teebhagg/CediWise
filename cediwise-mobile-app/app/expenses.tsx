@@ -39,7 +39,7 @@ import { assertExpenseHistoryOwner, summarizeExpenseRowsByMonth, useExpenseHisto
 import { filterLocalExpenseExportRows } from "@/utils/expenseLocalExport";
 import { createExportOwnerGuard } from "@/utils/expenseExportOwnerGuard";
 import { presentAfterSheetSettles } from "@/utils/exportSharePresentation";
-import { observeExpenseExportCacheCleanup, expenseExportUnavailableMessage, loadAllExpenseExportRows, saveExpenseHistoryCsv, shareExpenseHistoryCsv, UNCATEGORIZED_CATEGORY_FILTER, type ExpenseExportFilters } from "@/utils/expenseHistoryExport";
+import { observeExpenseExportCacheCleanup, expenseExportUnavailableMessage, isExpenseExportDisabled, loadAllExpenseExportRows, saveExpenseHistoryCsv, shareExpenseHistoryCsv, UNCATEGORIZED_CATEGORY_FILTER, type ExpenseExportFilters } from "@/utils/expenseHistoryExport";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { createReconnectRetryGate } from "@/utils/reconnectRetry";
 import { unsyncedExpenseStatus } from "@/utils/unsyncedExpenses";
@@ -197,7 +197,7 @@ export default function ExpensesScreen() {
   ), [deletedTransactionIds, pendingTransactionIds, state?.transactions, state?.userId, user?.id]);
   // A complete on-device ledger lets export run offline, so the blocking message only applies without it.
   const localLedgerComplete = useBudgetStore((s) => s.state?.historyCoverage?.state === "complete");
-  const exportUnavailableMessage = localLedgerComplete
+  const exportUnavailableMessage = localLedgerComplete || isConnected === false
     ? null
     : expenseExportUnavailableMessage(hasPendingHistoryWrite, expenseHistory.cachedFallback);
   useEffect(() => {
@@ -402,14 +402,16 @@ export default function ExpensesScreen() {
       bucket: BudgetBucket;
       categoryId?: string | null;
     }) => {
-      await addTransaction({
+      // Optimistic: close now; the write is queued locally and syncs behind the screen.
+      handleCloseTxModal();
+      void addTransaction({
         ...payload,
         occurredAt: new Date(),
-      });
-      refreshExpenseHistory();
-      handleCloseTxModal();
+      })
+        .then(() => refreshExpenseHistory())
+        .catch((error: unknown) => showError("Couldn't save expense", error instanceof Error ? error.message : "Try again."));
     },
-    [addTransaction, handleCloseTxModal, refreshExpenseHistory],
+    [addTransaction, handleCloseTxModal, refreshExpenseHistory, showError],
   );
 
   const handleUpdateSubmit = useCallback(
@@ -423,21 +425,25 @@ export default function ExpensesScreen() {
         occurredAt: string;
       },
     ) => {
-      const result = await updateTransaction(id, {
+      // Optimistic: close now; the edit is queued and syncs behind the screen.
+      handleCloseTxModal();
+      void updateTransaction(id, {
         ...payload,
         expectedVersion: visibleEditingTx?.version,
         seenRow: visibleEditingTx ?? undefined,
-      });
-      refreshExpenseHistory();
-      handleCloseTxModal();
-      // A refused edit is handled by the conflict prompt, not a toast.
-      if (result?.syncError && result.syncError !== EDIT_CONFLICT_ERROR) {
-        if (result.syncError.includes("removed on another device")) {
-          showError("Expense no longer available", result.syncError);
-        } else {
-          showInfo("Edit saved", result.syncError);
-        }
-      }
+      })
+        .then((result) => {
+          refreshExpenseHistory();
+          // A refused edit is handled by the conflict prompt, not a toast.
+          if (result?.syncError && result.syncError !== EDIT_CONFLICT_ERROR) {
+            if (result.syncError.includes("removed on another device")) {
+              showError("Expense no longer available", result.syncError);
+            } else {
+              showInfo("Edit saved", result.syncError);
+            }
+          }
+        })
+        .catch((error: unknown) => showError("Couldn't save edit", error instanceof Error ? error.message : "Try again."));
     },
     [updateTransaction, visibleEditingTx, handleCloseTxModal, refreshExpenseHistory, showError, showInfo],
   );
@@ -564,14 +570,15 @@ export default function ExpensesScreen() {
               </Text>
             </View>
           </View>
-          <View className="flex-row items-center gap-2">
+          <View className={t.debtId ? "items-end gap-1" : "flex-row items-center gap-2"}>
             <Text className="text-red-300 font-bold">
               -₵{formatCurrency(t.amount)}
             </Text>
             {t.debtId ? (
-              <Text className="max-w-[110px] text-right text-slate-500 text-[10px]">
-                Linked debt payment · manage in Debt Dashboard
-              </Text>
+              <View className="items-end">
+                <Text className="text-right text-slate-400 text-[11px] font-medium">Debt payment</Text>
+                <Text className="text-right text-slate-500 text-[10px]">Edit in Debts</Text>
+              </View>
             ) : (
               <>
                 <Pressable
@@ -833,7 +840,7 @@ export default function ExpensesScreen() {
               {exportUnavailableMessage}
             </Text>
           ) : null}
-          <PrimaryButton onPress={() => { void prepareExport(); }} loading={tierLoading || preparingExport} disabled={tierLoading || (canExportExpenses && (localLedgerComplete ? (isConnected !== false && hasPendingHistoryWrite) : (hasPendingHistoryWrite || expenseHistory.cachedFallback)))} accessibilityLabel={tierLoading ? "Checking expense export access" : canExportExpenses ? "Prepare CSV export of matching expenses" : "Export CSV, paid feature"}>
+          <PrimaryButton onPress={() => { void prepareExport(); }} loading={tierLoading || preparingExport} disabled={tierLoading || isExpenseExportDisabled({ canExport: canExportExpenses, online: isConnected !== false, localLedgerComplete, hasPendingWrite: hasPendingHistoryWrite, cachedFallback: expenseHistory.cachedFallback })} accessibilityLabel={tierLoading ? "Checking expense export access" : canExportExpenses ? "Prepare CSV export of matching expenses" : "Export CSV, paid feature"}>
             <Download size={16} color="#020617" />
             <ButtonText className="text-slate-900 text-base">{tierLoading ? "Checking access…" : canExportExpenses ? "Export CSV" : "Export CSV · Paid"}</ButtonText>
           </PrimaryButton>

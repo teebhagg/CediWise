@@ -100,8 +100,21 @@ export async function loadOutboxQueue(userId: string): Promise<OutboxQueue> {
   }
 }
 
+const outboxGenerations = new Map<string, number>();
+
+/** Changes whenever the account's outbox is about to be, or has been, rewritten. */
+export function outboxGeneration(userId: string): number {
+  return outboxGenerations.get(userId) ?? 0;
+}
+
 async function saveOutboxQueue(queue: OutboxQueue): Promise<void> {
-  await AsyncStorage.setItem(outboxKey(queue.userId), JSON.stringify({ ...queue, updatedAt: new Date().toISOString() }));
+  // Bump before and after the write so a read started during it is never shared.
+  outboxGenerations.set(queue.userId, outboxGeneration(queue.userId) + 1);
+  try {
+    await AsyncStorage.setItem(outboxKey(queue.userId), JSON.stringify({ ...queue, updatedAt: new Date().toISOString() }));
+  } finally {
+    outboxGenerations.set(queue.userId, outboxGeneration(queue.userId) + 1);
+  }
 }
 
 /** Persist a mutation in the account-owned shared queue. */

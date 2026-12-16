@@ -11,7 +11,7 @@ import type { BudgetState } from "../types/budget";
  */
 export function selectMutationBase(store: BudgetState | null, persisted: BudgetState): BudgetState {
   if (!store || store.userId !== persisted.userId) return persisted;
-  return (store.persistenceRevision ?? 0) >= (persisted.persistenceRevision ?? 0) ? store : persisted;
+  return (store.persistenceRevision ?? 0) === (persisted.persistenceRevision ?? 0) ? store : persisted;
 }
 
 const STATE_CHANGED_MESSAGE = "Budget state changed while saving";

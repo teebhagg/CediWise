@@ -94,7 +94,6 @@ export default function BudgetScreen() {
   const {
     user,
     personalization,
-    profileVitals,
     budget,
     refreshing,
     onRefresh,
@@ -161,7 +160,7 @@ export default function BudgetScreen() {
     useExpandedHeaderScroll();
   const [pullHintActive, setPullHintActive] = useState(false);
   const pullHintPlayedRef = useRef(false);
-  const { showSuccess, showError } = useAppToast();
+  const { showSuccess, showError, showInfo } = useAppToast();
   const params = useLocalSearchParams<{ tour?: string; fromVitals?: string }>();
   const {
     startActiveOnboardingIfEligible,
@@ -172,6 +171,15 @@ export default function BudgetScreen() {
   } = useTourContext();
   const { scrollViewRef } = useTour();
   const { isConnected } = useConnectivity();
+  // Reconnect: send pending budget writes as soon as the backend is reachable again.
+  const prevConnectedRef = useRef<boolean | null>(null);
+  useEffect(() => {
+    const wasConnected = prevConnectedRef.current;
+    prevConnectedRef.current = isConnected;
+    if (wasConnected !== true && isConnected === true && budget.pendingCount > 0) {
+      void budget.syncNow();
+    }
+  }, [isConnected, budget.pendingCount, budget.syncNow]);
   const fromVitals = params.fromVitals === "1";
   const [initialSyncAttempted, setInitialSyncAttempted] = useState(false);
   const [showPendingSyncCard, setShowPendingSyncCard] = useState(false);
@@ -258,8 +266,11 @@ export default function BudgetScreen() {
     scrollViewRef,
   ]);
 
+  // Offline, a sync attempt cannot succeed; show the queued state, not "Syncing…".
+  const syncRunningOnline = budget.isSyncing && isConnected !== false;
+  const retryCountdownOnline = budget.retryIn !== null && isConnected !== false;
   const isSyncingVisible =
-    budget.isSyncing || refreshing || budget.retryIn !== null;
+    syncRunningOnline || refreshing || retryCountdownOnline;
 
   useEffect(() => {
     if (refreshing || isSyncingVisible) {
@@ -516,6 +527,10 @@ export default function BudgetScreen() {
               scrollY={scrollY}
               refreshing={refreshing}
               onRefresh={() => {
+                if (isConnected === false) {
+                  showInfo("Can't sync offline", "Your changes stay queued and sync when you're back online.");
+                  return;
+                }
                 pullHintPlayedRef.current = true;
                 setPullHintActive(false);
                 onRefresh()
@@ -543,7 +558,7 @@ export default function BudgetScreen() {
               budgetLoading ? "Loading budget…" : derived.syncPillLabel
             }
             refreshing={
-              refreshing || budgetSyncing || budget.retryIn !== null
+              refreshing || syncRunningOnline || retryCountdownOnline
             }
             refreshingLabel={derived.syncPillLabel}
           />
@@ -601,7 +616,6 @@ export default function BudgetScreen() {
                 visible
                 canAccessBudget={canAccessBudget}
                 paydayDay={budget.state?.prefs?.paydayDay ?? null}
-                prefillSalary={profileVitals.vitals?.stable_salary ?? null}
                 cycleTransactions={
                   derived.activeCycleId
                     ? (budget.state?.transactions ?? []).filter(
@@ -639,7 +653,7 @@ export default function BudgetScreen() {
 
             <BudgetPendingSyncCard
               visible={showPendingSyncCard}
-              isSyncing={budget.isSyncing}
+              isSyncing={syncRunningOnline}
               onRetry={async () => budget.syncNow()}
             />
 

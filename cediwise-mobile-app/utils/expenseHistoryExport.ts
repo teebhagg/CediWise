@@ -28,6 +28,22 @@ export function expenseExportUnavailableMessage(
   return null;
 }
 
+/**
+ * Whether the Export button is disabled. Online, a complete server export must wait for pending
+ * writes. Offline, the export reads the on-device ledger, which already includes unsynced rows
+ * (flagged incomplete when the local history does not cover the whole period), so it stays enabled.
+ */
+export function isExpenseExportDisabled(input: {
+  canExport: boolean;
+  online: boolean;
+  localLedgerComplete: boolean;
+  hasPendingWrite: boolean;
+  cachedFallback: boolean;
+}): boolean {
+  if (!input.canExport || !input.online) return false;
+  return input.hasPendingWrite || (!input.localLedgerComplete && input.cachedFallback);
+}
+
 export type PreparedExpenseExport = {
   rows: BudgetTransaction[];
   revision: string;

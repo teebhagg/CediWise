@@ -6,6 +6,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { requestOtp, verifyOtp } from '@/utils/auth';
 import { routeAfterAuth } from '@/utils/authRouting';
 import { useAuthSunsetPhase } from '@/hooks/useAuthSunsetPhase';
+import { maskOtpPhone, otpResendError, otpVerifyError } from '@/utils/otpPresentation';
 import { router, useLocalSearchParams } from 'expo-router';
 import { InputOTP, REGEXP_ONLY_DIGITS } from 'heroui-native';
 import { useEffect, useState } from 'react';
@@ -59,7 +60,7 @@ export default function OtpScreen() {
     if (loading || resendLoading) return;
     setError(undefined);
     if (!params.phone) {
-      setError('Missing phone number');
+      setError(otpVerifyError());
       return;
     }
     if (code.length < 6) {
@@ -70,7 +71,7 @@ export default function OtpScreen() {
     const result = await verifyOtp(params.phone, code);
     setLoading(false);
     if (!result.success) {
-      setError(result.error);
+      setError(otpVerifyError());
       return;
     }
     const stored = result.stored;
@@ -92,7 +93,7 @@ export default function OtpScreen() {
       setCountdown(RESEND_COOLDOWN_SEC);
       setCode('');
     } else {
-      setError(result.error);
+      setError(otpResendError());
     }
   };
 
@@ -120,7 +121,7 @@ export default function OtpScreen() {
           <Card className="space-y-4">
             {Platform.OS !== 'ios' ? <Text className="text-white text-2xl font-bold mb-1">Enter your code</Text> : null}
             <Text className="text-muted-foreground mb-4 text-sm">
-              We sent a one-time code to {params.phone ?? 'your phone'}.
+              We sent a one-time code to {maskOtpPhone(params.phone)}. If it doesn’t work, request another.
             </Text>
 
             <InputOTP
@@ -147,7 +148,7 @@ export default function OtpScreen() {
             </InputOTP>
 
             {error ? (
-              <Text className="text-red-400 text-xs mb-2">{error}</Text>
+              <Text accessibilityRole="alert" className="text-red-400 text-xs mb-2">{error}</Text>
             ) : null}
 
             <PrimaryButton loading={loading} disabled={resendLoading} onPress={onVerify}>

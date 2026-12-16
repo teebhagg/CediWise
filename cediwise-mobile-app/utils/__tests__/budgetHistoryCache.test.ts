@@ -273,6 +273,36 @@ describe("revision-bound budget history cache", () => {
     expect(suspended.transactions).toContainEqual(expect.objectContaining({ id: transactionId, categoryId, cycleId }));
   });
 
+  it("keeps the remote setup when suspending a stage that began from an empty local cache", async () => {
+    const remoteCycle: BudgetCycle = {
+      id: CYCLE, userId: USER, startDate: "2026-04-01", endDate: "2026-04-30", paydayDay: 25,
+      needsPct: 0.5, wantsPct: 0.3, savingsPct: 0.2, rolloverFromPrevious: { needs: 0, wants: 0, savings: 0 },
+      reallocationApplied: false, reallocationReason: null,
+      createdAt: "2026-04-01T00:00:00.000Z", updatedAt: "2026-04-01T00:00:00.000Z",
+    };
+    const remoteCategory: BudgetCategory = {
+      id: "55555555-5555-4555-8555-555555555555", userId: USER, cycleId: CYCLE, bucket: "needs", name: "Food",
+      limitAmount: 99, isCustom: true, parentId: null, sortOrder: 1, suggestedLimit: null, isArchived: false,
+      manualOverride: false, createdAt: "2026-04-01T00:00:00.000Z", updatedAt: "2026-04-01T00:00:00.000Z",
+    };
+    await saveBudgetState(createEmptyBudgetState(USER), { skipEmit: true });
+    const snapshot = await loadBudgetHydrationSnapshot(USER);
+    activateBudgetHistoryGeneration(USER, 43);
+    await initializeBudgetHistoryFirstPage(
+      USER, 43, snapshot.state, snapshot.queue,
+      { ...snapshot.state, prefs: { paydayDay: 25 }, cycles: [remoteCycle], categories: [remoteCategory] },
+      "8", WINDOW,
+      { revision: "8", rows: [], nextCursor: null, hasMore: false, request: { ...request(), expectedRevision: "8" } },
+      "replace",
+    );
+
+    await suspendStagedBudgetProjection(USER);
+    const suspended = await loadBudgetState(USER);
+    expect(suspended.cycles.map((item) => item.id)).toEqual([CYCLE]);
+    expect(suspended.categories.map((item) => item.id)).toEqual([remoteCategory.id]);
+    expect(suspended.prefs.paydayDay).toBe(25);
+  });
+
   it("replays setup replacement while reusing category IDs and archiving unmatched categories", async () => {
     const cycleId = "99999999-9999-4999-8999-999999999999";
     const oldCategoryId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

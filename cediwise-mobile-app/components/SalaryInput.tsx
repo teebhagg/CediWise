@@ -1,14 +1,14 @@
 import { Pencil, X } from 'lucide-react-native';
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Text, TextInput, TextInputProps, View } from 'react-native';
 import { Pressable } from "@/components/PlatformPressable";
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { formatCurrency } from '../utils/formatCurrency';
+import { normalizeSalaryInput } from '../utils/normalizeSalaryInput';
 import { Card } from './Card';
 
-const stripFormatting = (text: string) => text.replace(/[,₵\s]/g, '');
 const formatDisplayValue = (text?: string) => {
-    const numeric = stripFormatting(text ?? '');
+    const numeric = normalizeSalaryInput(text ?? '');
     return numeric ? formatCurrency(numeric) : '';
 };
 
@@ -17,34 +17,28 @@ const AnimatedView = Animated.createAnimatedComponent(View);
 
 type SalaryInputProps = TextInputProps & {
     label?: string;
+    preserveRawText?: boolean;
 };
 
-export function SalaryInput({ label = 'Monthly Salary', value, onChangeText, onFocus, onBlur, ...rest }: SalaryInputProps) {
+export function SalaryInput({ label = 'Monthly Salary', value, onChangeText, onFocus, onBlur, preserveRawText = false, ...rest }: SalaryInputProps) {
     const focusAnim = useSharedValue(0);
     const scaleAnim = useSharedValue(1);
     const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
-    const [isEditing, setIsEditing] = useState(false);
-    const [displayValue, setDisplayValue] = useState(value ?? '');
-    useEffect(() => {
-        if (!isEditing) {
-            setDisplayValue(formatDisplayValue(value));
-        }
-    }, [value, isEditing]);
+    const [editingValue, setEditingValue] = useState<string | null>(null);
+    const displayValue = editingValue ?? (preserveRawText ? value ?? '' : formatDisplayValue(value));
 
     const handleFocus = (e: any) => {
         focusAnim.value = withTiming(1, { duration: 300 });
         scaleAnim.value = withTiming(1.02, { duration: 300 });
         onFocus?.(e);
-        setIsEditing(true);
-        setDisplayValue(stripFormatting(value ?? ''));
+        setEditingValue(preserveRawText ? value ?? '' : normalizeSalaryInput(value ?? ''));
     };
 
     const handleBlur = (e: any) => {
         focusAnim.value = withTiming(0, { duration: 300 });
         scaleAnim.value = withTiming(1, { duration: 300 });
         onBlur?.(e);
-        setIsEditing(false);
-        setDisplayValue(formatDisplayValue(value));
+        setEditingValue(null);
     };
 
     const cardAnimatedStyle = useAnimatedStyle(() => ({
@@ -68,9 +62,9 @@ export function SalaryInput({ label = 'Monthly Salary', value, onChangeText, onF
                         accessibilityHint="Enter amount in Ghana cedis"
                         value={displayValue}
                         onChangeText={(text) => {
-                            const sanitized = stripFormatting(text);
-                            setDisplayValue(sanitized);
-                            onChangeText?.(sanitized);
+                            const normalized = normalizeSalaryInput(text, preserveRawText);
+                            setEditingValue(normalized);
+                            onChangeText?.(normalized);
                         }}
                         onFocus={handleFocus}
                         onBlur={handleBlur}
@@ -85,8 +79,7 @@ export function SalaryInput({ label = 'Monthly Salary', value, onChangeText, onF
                         onPress={() => {
                             if (value && value.length > 0) {
                                 onChangeText?.('');
-                                setDisplayValue('');
-                                setIsEditing(true);
+                                setEditingValue('');
                                 inputRef.current?.focus();
                             } else {
                                 inputRef.current?.focus();

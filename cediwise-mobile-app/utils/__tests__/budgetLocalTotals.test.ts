@@ -25,6 +25,11 @@ describe("computeLocalCycleTotals", () => {
     expect(totals?.total).toBe(12);
   });
 
+  it("uses the local ledger when coverage is stale after an offline write", () => {
+    const totals = computeLocalCycleTotals([tx("a", "needs", 20)], CYCLE, { ...COMPLETE, state: "stale" });
+    expect(totals?.total).toBe(20);
+  });
+
   it("returns null when the local window does not reach the cycle start", () => {
     expect(computeLocalCycleTotals([tx("a", "needs", 1)], CYCLE, { ...COMPLETE, windowStart: "2026-12-01" })).toBeNull();
   });

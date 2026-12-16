@@ -6,6 +6,7 @@ import {
   enqueueOutboxMutations,
   importOutboxMutations,
   loadOutboxQueue,
+  outboxGeneration,
   removeOutboxDomain,
   removeOutboxMutation,
   replaceOutboxDomain,
@@ -636,10 +637,16 @@ export function restoreStagedBudgetHistoryProjection(
     ...state,
     transactions: restoreUncommittedHistoryRows(state, state, preserveIds),
     ...(previousSetup ? {
-      prefs: previousSetup.prefs,
+      prefs: Object.keys(previousSetup.prefs).length > 0 ? previousSetup.prefs : state.prefs,
       incomeSources: previousSetup.incomeSources,
-      cycles: restoreRequired(previousSetup.cycles, remoteSetup?.cycles, requiredSetup.cycleIds),
-      categories: restoreRequired(previousSetup.categories, remoteSetup?.categories, requiredSetup.categoryIds),
+      // An empty pre-hydrate baseline (e.g. after clearing the local cache) has nothing to roll back
+      // to; keep the staged server rows rather than persisting empty cycles/categories.
+      cycles: previousSetup.cycles.length > 0
+        ? restoreRequired(previousSetup.cycles, remoteSetup?.cycles, requiredSetup.cycleIds)
+        : state.cycles,
+      categories: previousSetup.categories.length > 0
+        ? restoreRequired(previousSetup.categories, remoteSetup?.categories, requiredSetup.categoryIds)
+        : state.categories,
     } : {}),
   };
 }
@@ -799,8 +806,20 @@ export async function loadBudgetStateAndQueue(userId: string): Promise<{ state: 
   return withBudgetHistoryOperationLock(userId, () => readBudgetStateAndQueueWithinOperation(userId));
 }
 
-export async function loadBudgetQueue(userId: string): Promise<BudgetQueue> {
-  return withBudgetHistoryOperationLock(userId, () => readBudgetQueue(userId));
+// Concurrent callers share one queue read only while no outbox write has happened since
+// that read was requested, so a caller never receives a snapshot older than its own commit.
+const inflightQueueReads = new Map<string, { generation: number; promise: Promise<BudgetQueue> }>();
+
+export function loadBudgetQueue(userId: string): Promise<BudgetQueue> {
+  const generation = outboxGeneration(userId);
+  const existing = inflightQueueReads.get(userId);
+  if (existing && existing.generation === generation) return existing.promise;
+  const promise: Promise<BudgetQueue> = withBudgetHistoryOperationLock(userId, () => readBudgetQueue(userId))
+    .finally(() => {
+      if (inflightQueueReads.get(userId)?.promise === promise) inflightQueueReads.delete(userId);
+    });
+  inflightQueueReads.set(userId, { generation, promise });
+  return promise;
 }
 
 /** Read the queue while the caller holds withBudgetHistoryOperationLock. */
@@ -904,18 +923,22 @@ export async function finalizeBudgetMutationProjection(userId: string, mutationI
   await withBudgetHistoryOperationLock(userId, async () => {
     const queue = await readBudgetQueue(userId);
     if (!queue.items.some((item) => item.id === mutationId)) return;
+    const payloadIds = new Set(queue.items.map((item) => {
+      const payload = item.payload && typeof item.payload === "object" ? item.payload : {};
+      return String(payload.id ?? payload.record_id ?? "");
+    }).filter(Boolean));
+    // Usually the optimistic projection already holds the acknowledged write. When replay
+    // changes nothing, skip the full-state rewrite and keep the staged history.
+    const current = await loadBudgetState(userId);
+    if (!budgetMutationProjectionChanged(current, replayWithStagedRollback(current, queue, payloadIds, false))) return;
     invalidateBudgetHistoryGeneration(userId);
-    await updateBudgetState(userId, (current) => {
-      const payloadIds = new Set(queue.items.map((item) => {
-        const payload = item.payload && typeof item.payload === "object" ? item.payload : {};
-        return String(payload.id ?? payload.record_id ?? "");
-      }).filter(Boolean));
-      const projected = replayWithStagedRollback(current, queue, payloadIds, true);
+    await updateBudgetState(userId, (state) => {
+      const projected = replayWithStagedRollback(state, queue, payloadIds, true);
       return {
         ...projected,
-        persistenceRevision: (current.persistenceRevision ?? 0) + 1,
+        persistenceRevision: (state.persistenceRevision ?? 0) + 1,
         historyStage: null,
-        historyCoverage: { ...(current.historyCoverage ?? { windowStart: "", windowEnd: "" }), state: "stale" },
+        historyCoverage: { ...(state.historyCoverage ?? { windowStart: "", windowEnd: "" }), state: "stale" },
       };
     }, { skipEmit: true });
   });

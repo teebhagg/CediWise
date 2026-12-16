@@ -19,6 +19,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import { PayeVerificationSection } from "@/components/features/salary/PayeVerificationSection";
 import { computeGhanaTax2026Monthly } from "@/utils/ghanaTax";
+import { formatCurrency } from "@/utils/formatCurrency";
+import { parsePositiveGhsAmount } from "@/utils/parsePositiveGhsAmount";
 import {
   getTaxConfigSnapshot,
   isTaxEstimateUsable,
@@ -41,6 +43,8 @@ export default function SalaryCalculatorScreen() {
   const { user } = useAuth();
   const { vitals } = useProfileVitals(user?.id);
   const [salaryOverride, setSalaryOverride] = useState<string | null>(null);
+  const [comparisonCurrentSalary, setComparisonCurrentSalary] = useState("");
+  const [comparisonOfferSalary, setComparisonOfferSalary] = useState("");
   const [estimateTaxOverride, setEstimateTaxOverride] = useState<boolean | null>(null);
   const salary = salaryOverride ?? (
     vitals?.setup_completed && (vitals.stable_salary ?? 0) > 0
@@ -71,14 +75,29 @@ export default function SalaryCalculatorScreen() {
   }, []);
 
   const gross = toNumber(salary);
+  const comparisonCurrentGross = parsePositiveGhsAmount(comparisonCurrentSalary);
+  const comparisonOfferGross = parsePositiveGhsAmount(comparisonOfferSalary);
   const taxEstimateReady = taxSnapshot !== null && (
     isTaxEstimateUsable(taxSnapshot) || taxSnapshot.source === "bundled"
   );
+  const comparisonTaxConfig = taxSnapshot && isTaxEstimateUsable(taxSnapshot)
+    ? taxSnapshot.config
+    : null;
+  const comparisonRulesReady = comparisonTaxConfig !== null;
   const breakdown =
     gross > 0 && taxEstimateReady
       ? computeGhanaTax2026Monthly(gross, taxConfig ?? undefined)
       : { ssnit: 0, nhifTransfer: 0, paye: 0, netTakeHome: 0 };
   const net = estimateTaxEnabled && taxEstimateReady ? breakdown.netTakeHome : gross;
+  const comparisonCurrentBreakdown = comparisonCurrentGross !== null && comparisonRulesReady
+    ? computeGhanaTax2026Monthly(comparisonCurrentGross, comparisonTaxConfig)
+    : null;
+  const comparisonOfferBreakdown = comparisonOfferGross !== null && comparisonRulesReady
+    ? computeGhanaTax2026Monthly(comparisonOfferGross, comparisonTaxConfig)
+    : null;
+  const comparisonMonthlyChange = comparisonCurrentBreakdown && comparisonOfferBreakdown
+    ? comparisonOfferBreakdown.netTakeHome - comparisonCurrentBreakdown.netTakeHome
+    : null;
 
   const handleToggleTax = async () => {
     if (!taxEstimateReady) return;
@@ -130,6 +149,9 @@ export default function SalaryCalculatorScreen() {
           <Text className="text-slate-400 text-sm mt-1">
             Estimate SSNIT and PAYE from your monthly gross salary.
           </Text>
+          <Text className="text-slate-500 text-xs mt-2 leading-5">
+            This estimate treats gross pay as insurable basic salary. Allowances, benefits, reliefs, bonuses, and other income can change payroll results.
+          </Text>
           {taxSnapshot && (
             <Text className="text-slate-500 text-xs mt-2">
               {taxSnapshot.source === "server" ? "Server tax rules" : taxSnapshot.source === "cache" ? "Saved tax rules" : "Built-in tax rules"}
@@ -176,6 +198,78 @@ export default function SalaryCalculatorScreen() {
               label="Monthly gross salary (GHS)"
             />
           </View>
+
+          <Card className="mt-5">
+            <Text className="text-white text-base font-semibold">Compare another offer</Text>
+            <Text className="text-slate-400 text-xs mt-1 leading-5">
+              Enter both monthly gross salaries to compare estimated take-home pay. This uses validated tax rules and excludes bonuses, allowances, reliefs, and other income.
+            </Text>
+            <View className="mt-3">
+              <SalaryInput
+                value={comparisonCurrentSalary}
+                onChangeText={setComparisonCurrentSalary}
+                placeholder="0.00"
+                label="Current monthly gross salary (GHS)"
+                preserveRawText
+              />
+            </View>
+            <View className="mt-3">
+              <SalaryInput
+                value={comparisonOfferSalary}
+                onChangeText={setComparisonOfferSalary}
+                placeholder="0.00"
+                label="Offer monthly gross salary (GHS)"
+                preserveRawText
+              />
+            </View>
+            {!!(comparisonCurrentSalary.trim() || comparisonOfferSalary.trim()) && !comparisonRulesReady && (
+              <Text className="text-amber-200 text-xs mt-3" accessibilityRole="alert">
+                Comparison needs a validated server rule or saved validated rule. The built-in fallback remains available for the main estimate.
+              </Text>
+            )}
+            {(comparisonCurrentSalary.trim() && comparisonCurrentGross === null) || (comparisonOfferSalary.trim() && comparisonOfferGross === null) ? (
+              <Text className="text-amber-200 text-xs mt-3" accessibilityRole="alert">
+                Enter a positive GHS amount with no more than two decimal places.
+              </Text>
+            ) : null}
+            {comparisonRulesReady && (!comparisonCurrentSalary.trim() || !comparisonOfferSalary.trim()) && (
+              <Text className="text-slate-300 text-xs mt-3">
+                Enter both gross salaries to see the comparison. These fields are separate from your saved salary and tax setting.
+              </Text>
+            )}
+            {comparisonCurrentBreakdown && comparisonOfferBreakdown && (
+              <View className="mt-4 border-t border-white/10 pt-3">
+                <View className="flex-row justify-between gap-3">
+                  <Text className="text-slate-300 text-sm flex-1">Current estimated take-home</Text>
+                  <Text className="text-white text-sm font-semibold">₵{formatCurrency(comparisonCurrentBreakdown.netTakeHome)} / month</Text>
+                </View>
+                <View className="flex-row justify-between gap-3 mt-2">
+                  <Text className="text-slate-300 text-sm flex-1">Offer estimated take-home</Text>
+                  <Text className="text-white text-sm font-semibold">₵{formatCurrency(comparisonOfferBreakdown.netTakeHome)} / month</Text>
+                </View>
+                <Text className="text-slate-400 text-xs mt-1">
+                  Current SSNIT ₵{formatCurrency(comparisonCurrentBreakdown.ssnit)} · PAYE ₵{formatCurrency(comparisonCurrentBreakdown.paye)}
+                </Text>
+                <Text className="text-slate-400 text-xs mt-1">
+                  Offer SSNIT ₵{formatCurrency(comparisonOfferBreakdown.ssnit)} · PAYE ₵{formatCurrency(comparisonOfferBreakdown.paye)}
+                </Text>
+                <Text className="text-emerald-300 text-xs mt-2">
+                  Monthly change: {comparisonMonthlyChange !== null && comparisonMonthlyChange >= 0 ? "+" : "−"}₵{formatCurrency(Math.abs(comparisonMonthlyChange ?? 0))}
+                </Text>
+                <View className="mt-3 border-t border-white/10 pt-3">
+                  <Text className="text-slate-300 text-sm">
+                    Annualized take-home (12 × monthly estimate)
+                  </Text>
+                  <Text className="text-white text-sm mt-1">
+                    Current ₵{formatCurrency(comparisonCurrentBreakdown.netTakeHome * 12)} · Offer ₵{formatCurrency(comparisonOfferBreakdown.netTakeHome * 12)}
+                  </Text>
+                </View>
+                <Text className="text-slate-500 text-[11px] mt-2">
+                  Both figures use the same validated tax rules. Annualized figures multiply monthly estimates by 12; they are not an annual payroll calculation.
+                </Text>
+              </View>
+            )}
+          </Card>
 
           <Pressable
             onPress={handleToggleTax}

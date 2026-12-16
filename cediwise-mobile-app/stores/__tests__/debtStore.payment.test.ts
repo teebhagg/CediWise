@@ -136,7 +136,7 @@ describe("debtStore recordPayment", () => {
       interestRateAtPayment: null,
     });
 
-    expect(trySyncMutationWithin).toHaveBeenCalledWith("user-a", expect.anything(), 15_000);
+    expect(trySyncMutationWithin).toHaveBeenCalledWith("user-a", expect.anything(), 1_500);
     expect(payment.isPending).toBe(true);
     expect(payment.syncError).toBe("Saved on this device. It will sync when the connection is back.");
     expect(useDebtStore.getState().debts[0].remainingAmount).toBe(275);

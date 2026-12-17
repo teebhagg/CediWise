@@ -15,7 +15,7 @@ function makeRequest(path = "/", token = TOKEN, method = "POST") {
 
 function createFakeAdmin(options: {
   queryError?: string;
-  updateError?: "cadence" | "momo_grace" | "grace_expiry";
+  updateError?: "cadence" | "momo_grace" | "grace_expiry" | "trial_expiry";
   writesMatch?: boolean;
   extraCadenceCandidate?: boolean;
   atCandidateLimit?: boolean;
@@ -124,9 +124,9 @@ function createFakeAdmin(options: {
         const values = value as Record<string, unknown>;
         updateStage = values.status === "grace_period"
           ? "momo_grace"
-          : values.cancel_at_period_end === false && values.pending_tier === null && "pending_tier_start_date" in values
+          : values.cancel_at_period_end === false && values.pending_tier === null && "pending_tier_start_date" in values && values.status === undefined
             ? "cancellation"
-          : values.trial_ends_at === null || values.status === "pending_payment" || (values.status === "expired" && "pending_tier" in values)
+          : values.trial_ends_at === null || values.status === "pending_payment" || (values.status === "expired" && "pending_tier" in values && filters.some(([method, column, value]) => method === "eq" && column === "status" && value === "trial"))
             ? "trial_expiry"
             : values.plan === "free"
               ? "grace_expiry"
@@ -397,11 +397,11 @@ Deno.test("trial payment review write failure keeps the expired trial retryable"
   assertEquals(body.failure_counts.trial_expiry, 1);
   assertEquals(fake.writes.some((value) => (value as Record<string, unknown>).status === "pending_payment"), false);
 });
-});
 
 Deno.test("any apply update error returns a generic failure", async () => {
   for (const stage of ["cadence", "momo_grace", "grace_expiry", "trial_expiry"] as const) {
-    const fake = createFakeAdmin({ updateError: stage });
+    // The trial stage only writes when an expired unpaid trial exists, so give it one.
+    const fake = createFakeAdmin({ updateError: stage as "cadence", unpaidStackedTrialCandidate: stage === "trial_expiry" });
     const { handler } = makeHandler({ fake });
     const response = await handler(makeRequest("/?mode=apply"));
     const body = await response.json();

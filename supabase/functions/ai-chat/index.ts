@@ -2,6 +2,7 @@
  * ai-chat — tier-limited conversational AI with SSE output (Groq streaming in, chunked JSON out).
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { makeStreamUnescaper, salvagePartialText } from "../_shared/ai/chatStreamText.ts";
 import {
   assembleUserContext,
 } from "../_shared/ai/aiContextAssembly.ts";
@@ -83,6 +84,8 @@ async function readGroqStreamToText(
 
   // Better state machine for streaming JSON content
   let isStreamingText = false;
+  // Once the "text" value has closed, later matches of "text" must not restart streaming (that re-sent the whole reply).
+  let textDone = false;
 
   try {
     for (;;) {
@@ -110,7 +113,7 @@ async function readGroqStreamToText(
             full += piece;
 
             if (onToken) {
-              if (!isStreamingText) {
+              if (!isStreamingText && !textDone) {
                 // If we see "text":" start streaming
                 const match = full.match(/"text"\s*:\s*"/);
                 if (match) {
@@ -129,6 +132,7 @@ async function readGroqStreamToText(
                   if (unescapedQuoteIdx !== -1) {
                     onToken(initialPiece.slice(0, unescapedQuoteIdx));
                     isStreamingText = false;
+                    textDone = true;
                   } else if (initialPiece) {
                     onToken(initialPiece);
                   }
@@ -145,6 +149,7 @@ async function readGroqStreamToText(
                 if (unescapedQuoteIdx !== -1) {
                    onToken(piece.slice(0, unescapedQuoteIdx));
                    isStreamingText = false;
+                   textDone = true;
                 } else {
                    onToken(piece);
                 }
@@ -517,10 +522,11 @@ Deno.serve(async (req) => {
       let inputTokens: number;
       let outputTokens: number;
       try {
+        const emitText = makeStreamUnescaper((text) => {
+          controller.enqueue(enc.encode(sseLine({ type: "token", text })));
+        });
         ({ text: rawCompletion, inputTokens, outputTokens } =
-          await readGroqStreamToText(groqRes.body, (token) => {
-            controller.enqueue(enc.encode(sseLine({ type: "token", text: token })));
-          }));
+          await readGroqStreamToText(groqRes.body, emitText));
       } catch (error) {
         await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
         await settleAICost(admin, {
@@ -578,9 +584,11 @@ Deno.serve(async (req) => {
       try {
         parsed = JSON.parse(stripJsonFence(rawCompletion));
       } catch {
+        // Keep the text that already streamed when the JSON was cut off; only fall back when there is none.
+        const salvaged = salvagePartialText(rawCompletion);
         parsed = {
           type: "text",
-          text: "I had a little trouble with that one. Could you try rephrasing your question? I'm here to help.",
+          text: salvaged ?? "I had a little trouble with that one. Could you try rephrasing your question? I'm here to help.",
         };
       }
 

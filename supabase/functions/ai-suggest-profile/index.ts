@@ -14,6 +14,8 @@ import { stripJsonFence, profileSuggestionSchema } from "../_shared/ai/aiRespons
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
+import { getAITier } from "../_shared/ai/aiEntitlement.ts";
+import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
 import type { GroqCompletionResult } from "../_shared/ai/groqClient.ts";
 
@@ -152,12 +154,17 @@ Deno.serve(async (req) => {
     const userPrompt = formatSuggestProfileUserPrompt(promptInput);
     promptCharacters = SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length;
 
-    reservedUsd = estimateMaximumGroqCostUsd(SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length, 1500, [groqModel, groqFallback]);
+    reservedUsd = estimateMaximumGroqCostUsd(SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length, 3000, [groqModel, groqFallback]);
+    const aiTier = await getAITier(admin, userId);
+    if (aiTier.unavailable) {
+      return new Response(JSON.stringify({ error: "ai_plan_unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const reservation = await reserveAICost(
       admin,
       userId,
       requestId,
       reservedUsd,
+      monthlyCostCapUsd(aiTier.tier),
     );
     if (reservation.unavailable || !reservation.allowed) {
       return new Response(JSON.stringify({ error: reservation.unavailable ? "ai_cost_budget_unavailable" : "ai_monthly_cost_limit_reached" }), {
@@ -180,7 +187,7 @@ Deno.serve(async (req) => {
       },
       stream: false,
       jsonMode: true,
-      maxTokens: 1500,
+      maxTokens: 3000,
       messages: [
         { role: "system", content: SUGGEST_PROFILE_SYSTEM_PROMPT },
         { role: "user", content: userPrompt },
@@ -220,7 +227,7 @@ Deno.serve(async (req) => {
       groqResult.inputTokens,
       groqResult.outputTokens,
       SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length,
-      1500,
+      3000,
     );
     await settleAICost(admin, {
       requestId,
@@ -270,7 +277,7 @@ Deno.serve(async (req) => {
               providerResult.inputTokens,
               providerResult.outputTokens,
               promptCharacters,
-              1500,
+              3000,
             ),
             responseTimeMs: elapsed,
             status: "error",

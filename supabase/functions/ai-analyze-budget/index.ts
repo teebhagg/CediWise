@@ -10,6 +10,8 @@ import {
   stripJsonFence,
 } from "../_shared/ai/aiResponseValidation.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
+import { getAITier } from "../_shared/ai/aiEntitlement.ts";
+import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { sha256Hex } from "../_shared/ai/hash.ts";
 import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
@@ -135,11 +137,19 @@ Deno.serve(async (req) => {
       1200,
       [groqModel, groqFallback],
     );
+    const aiTier = await getAITier(admin, userId);
+    if (aiTier.unavailable) {
+      return new Response(JSON.stringify({ error: "ai_plan_unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    if (aiTier.tier === "free") {
+      return new Response(JSON.stringify({ error: "ai_plan_required" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const reservation = await reserveAICost(
       admin,
       userId,
       requestId,
       reservedUsd,
+      monthlyCostCapUsd(aiTier.tier),
     );
     if (reservation.unavailable) {
       return new Response(JSON.stringify({ error: "ai_cost_budget_unavailable" }), {

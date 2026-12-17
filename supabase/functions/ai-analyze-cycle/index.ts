@@ -4,6 +4,8 @@
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/ai/cors.ts";
+import { getAITier } from "../_shared/ai/aiEntitlement.ts";
+import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
@@ -210,11 +212,19 @@ ${dataString}`;
 
     requestId = crypto.randomUUID();
     reservedUsd = estimateMaximumGroqCostUsd(prompt.length, 150, [groqModel]);
+    const aiTier = await getAITier(admin, user_id);
+    if (aiTier.unavailable) {
+      return new Response(JSON.stringify({ error: "ai_plan_unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+    if (aiTier.tier === "free") {
+      return new Response(JSON.stringify({ error: "ai_plan_required" }), { status: 403, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const reservation = await reserveAICost(
       admin,
       user_id,
       requestId,
       reservedUsd,
+      monthlyCostCapUsd(aiTier.tier),
     );
     if (reservation.unavailable || !reservation.allowed) {
       return new Response(JSON.stringify({ error: reservation.unavailable ? "ai_cost_budget_unavailable" : "ai_monthly_cost_limit_reached" }), {

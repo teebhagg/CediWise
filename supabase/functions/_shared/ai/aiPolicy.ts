@@ -1,5 +1,12 @@
 export const AI_CONSENT_POLICY_VERSION = "2026-12-11-v1";
 export const AI_MONTHLY_COST_CAP_USD = 0.10;
+
+/** Per-person monthly provider-cost ceiling by plan (USD). */
+const MONTHLY_COST_CAP_USD_BY_TIER = { free: 0.10, budget: 0.50, sme: 1.00 } as const;
+
+export function monthlyCostCapUsd(tier: keyof typeof MONTHLY_COST_CAP_USD_BY_TIER): number {
+  return MONTHLY_COST_CAP_USD_BY_TIER[tier];
+}
 export const AI_PRIVATE_DATA_RETENTION_DAYS = 90;
 export const AI_PROVIDER_RELIABILITY_RETENTION_DAYS = 30;
 export const PUSH_DAILY_CAP = 2;

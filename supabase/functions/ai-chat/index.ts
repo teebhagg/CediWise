@@ -15,18 +15,17 @@ import {
   MEMORY_EXTRACTION_PROMPT,
 } from "../_shared/ai/aiPromptTemplates.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
+import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import {
   calendarDateInTimeZone,
 } from "../_shared/ai/aiTimezone.ts";
 import {
   chatLimitForTier,
-  effectiveTierFromSubscription,
 } from "../_shared/ai/aiTierLimits.ts";
-import { findVerifiedTrialStackPayment, type SubscriptionPaymentEvidence } from "../_shared/subscriptionPaymentEvidence.ts";
 import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
-import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
+import { AI_CONSENT_POLICY_VERSION, monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
 
 type GroqStreamDelta = {
@@ -291,11 +290,9 @@ Deno.serve(async (req) => {
   const usageDate = calendarDateInTimeZone(new Date(), tz);
 
   const [
-    subRes,
     historyRes,
     assembledCtx,
   ] = await Promise.all([
-    admin.from("subscriptions").select("plan, status, trial_ends_at, current_period_start, current_period_end, billing_cycle, grace_period_end, pending_tier, payment_preference").eq("user_id", userId).maybeSingle(),
     admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).gte("created_at", new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).order("created_at", { ascending: true }).limit(24),
     assembleUserContext(admin, userId).catch(e => ({ error: e })),
   ]);
@@ -310,44 +307,16 @@ Deno.serve(async (req) => {
 
   const contextText = assembledCtx.text || "";
 
-  const sub = subRes.data;
+  const aiTier = await getAITier(admin, userId);
+  if (aiTier.unavailable) {
+    return new Response(JSON.stringify({ error: "ai_plan_unavailable" }), {
+      status: 503,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+  const effective = aiTier.tier;
   const historyRows = historyRes.data;
   const memoryRow = ('memoryRow' in assembledCtx) ? assembledCtx.memoryRow : null;
-
-  let verifiedTrialPaidPeriodEnd: string | null = null;
-  if (sub?.status === "trial" && sub.trial_ends_at && Date.parse(sub.trial_ends_at) <= Date.now() &&
-    (sub.pending_tier === "budget" || sub.pending_tier === "sme")) {
-    const { data: paymentEvents, error: paymentEventsError } = await admin
-      .from("subscription_paid_periods")
-      .select("plan_key,billing_cycle,period_start,period_end")
-      .eq("user_id", userId)
-      .order("verified_at", { ascending: false })
-      .limit(20);
-    if (paymentEventsError) {
-      console.warn("AI trial stack payment evidence unavailable; using free entitlement");
-    } else {
-      const paymentEvidence = findVerifiedTrialStackPayment({
-        pendingTier: sub.pending_tier,
-        billingCycle: sub.billing_cycle,
-        trialEndsAt: sub.trial_ends_at,
-        payments: (paymentEvents ?? []) as SubscriptionPaymentEvidence[],
-      });
-      verifiedTrialPaidPeriodEnd = paymentEvidence?.period_end ?? null;
-    }
-  }
-
-  const effective = effectiveTierFromSubscription(
-    sub?.plan ?? "free",
-    sub?.trial_ends_at ?? null,
-    sub?.status ?? null,
-    sub?.current_period_end ?? null,
-    sub?.grace_period_end ?? null,
-    sub?.pending_tier ?? null,
-    sub?.payment_preference ?? null,
-    sub?.billing_cycle ?? null,
-    sub?.current_period_start ?? null,
-    verifiedTrialPaidPeriodEnd,
-  );
   const limit = chatLimitForTier(effective);
   const reservationId = crypto.randomUUID();
   const { data: reservationResult, error: reservationError } = await admin.rpc(
@@ -439,6 +408,7 @@ Deno.serve(async (req) => {
     userId,
     costRequestId,
     reservedUsd,
+    monthlyCostCapUsd(effective),
   );
   if (costReservation.unavailable || !costReservation.allowed) {
     await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
@@ -480,6 +450,7 @@ Deno.serve(async (req) => {
         stream: true,
         max_tokens: dynamicMaxTokens,
         temperature: 0.45,
+        ...(model.includes("gpt-oss") ? { reasoning_effort: "low" } : {}),
         response_format: { type: "json_object" },
         stream_options: { include_usage: true },
       }),
@@ -658,6 +629,7 @@ Deno.serve(async (req) => {
               userId,
               extractionRequestId,
               extractionReservedUsd,
+              monthlyCostCapUsd(effective),
             );
             if (!extractionReservation.unavailable && extractionReservation.allowed) {
             const extractionConsent = await checkAIConsent(admin, userId);

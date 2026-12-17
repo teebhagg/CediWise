@@ -56,6 +56,7 @@ export async function reserveAICost(
   userId: string,
   requestId: string,
   estimatedUsd: number,
+  monthlyCapUsd: number = AI_MONTHLY_COST_CAP_USD,
   now = new Date(),
 ): Promise<{ allowed: boolean; unavailable: boolean; usedUsd: number }> {
   const usageMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1))
@@ -66,7 +67,7 @@ export async function reserveAICost(
     p_request_id: requestId,
     p_usage_month: usageMonth,
     p_reserved_usd: estimatedUsd,
-    p_monthly_cap_usd: AI_MONTHLY_COST_CAP_USD,
+    p_monthly_cap_usd: monthlyCapUsd,
   });
   if (error || !Array.isArray(data) || !data[0]) {
     return { allowed: false, unavailable: true, usedUsd: 0 };

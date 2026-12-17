@@ -11,6 +11,7 @@ import { resolveSMETransactionDefaults, resolveSMETransactionEditState } from "@
 import type { DraftSMETransaction, PaymentMethod, TransactionType } from "@/types/sme";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
 import { parseSMEAmountText } from "@/utils/smeMoMoTextImport";
+import { parseSmePrefill } from "@/utils/smeSuggestionPrefill";
 import { isUnchangedSMELegacyAmount } from "@/utils/smeLegacyEdit";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { calculateVAT, extractVAT } from "@/utils/vatEngine";
@@ -30,6 +31,7 @@ import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Switch, Text, Tex
 import { Pressable } from "@/components/PlatformPressable";
 import { NativeDateSelection } from "@/components/common/NativeDateSelection";
 import { PaymentMethodSelect } from "@/components/features/sme/PaymentMethodSelect";
+import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
@@ -47,7 +49,14 @@ export default function SMEBatchTransactionScreen() {
     type?: string;
     editId?: string;
     draftId?: string;
+    prefillType?: string;
+    prefillDescription?: string;
+    prefillCategory?: string;
+    prefillAmount?: string;
+    prefillPaymentMethod?: string;
   }>();
+  // Pre-fill from a task suggestion. Only applies to a new entry.
+  const prefill = params.editId || params.draftId ? {} : parseSmePrefill(params);
   const editingDraft = params.draftId
     ? draftItems.find((draft) => draft.tempId === params.draftId) ?? null
     : null;
@@ -63,16 +72,17 @@ export default function SMEBatchTransactionScreen() {
   } = resolveSMETransactionDefaults({
     isEditing: Boolean(params.editId),
     editingType: editTransaction?.type,
-    routeType: params.type,
+    routeType: params.type ?? prefill.type,
     lastUsedType: lastUsedDefaults.lastUsedType,
   });
 
   const [txType, setTxType] = useState<TransactionType>(editingDraft?.type ?? initialTxType);
-  const [amount, setAmount] = useState(editTransaction ? String(editTransaction.amount) : editingDraft ? String(editingDraft.amount) : "");
-  const [description, setDescription] = useState(editTransaction?.description ?? editingDraft?.description ?? "");
+  const [amount, setAmount] = useState(editTransaction ? String(editTransaction.amount) : editingDraft ? String(editingDraft.amount) : prefill.amount ?? "");
+  const [description, setDescription] = useState(editTransaction?.description ?? editingDraft?.description ?? prefill.description ?? "");
   const [category, setCategory] = useState(
     editTransaction?.category ??
       editingDraft?.category ??
+      prefill.category ??
       (shouldUseLastUsedDefaults ? lastUsedDefaults.lastUsedCategory : null) ??
       "",
   );
@@ -82,6 +92,7 @@ export default function SMEBatchTransactionScreen() {
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(
     editTransaction?.paymentMethod ??
       editingDraft?.paymentMethod ??
+      prefill.paymentMethod ??
       (shouldUseLastUsedDefaults ? lastUsedDefaults.lastUsedPaymentMethod : null) ??
       null,
   );
@@ -501,8 +512,11 @@ export default function SMEBatchTransactionScreen() {
             onPress={handleSaveAll}
             hitSlop={12}
             disabled={isSaving || (isEditing && !editTransaction && !editingDraft)}
+            accessibilityRole="button"
+            accessibilityLabel="Save transactions"
+            className={`w-11 h-11 rounded-full items-center justify-center ${isSaving ? "bg-slate-700" : "bg-emerald-500"}`}
           >
-            <Check color={isSaving ? "#6B7280" : "#10B981"} size={24} />
+            <Check color={isSaving ? "#94A3B8" : "#020617"} size={22} strokeWidth={2.5} />
           </Pressable>,
         ]}
       />
@@ -513,6 +527,13 @@ export default function SMEBatchTransactionScreen() {
         keyboardShouldPersistTaps="handled" {...headerScrollIndicator}
       >
         <View style={{ height: insets.top + (DEFAULT_STANDARD_HEIGHT || 64) }} />
+
+        {/* Hidden once the form was opened from a suggestion: the user has already acted on it. */}
+        {!isEditing && Object.keys(prefill).length === 0 ? (
+          <View style={{ paddingHorizontal: 20, marginBottom: 8 }}>
+            <SmeTaskSuggestion type={txType} excludeDescription={description} />
+          </View>
+        ) : null}
 
         {isEditing && !editTransaction && !editingDraft ? (
           <View accessibilityRole="alert" style={styles.editUnavailable}>

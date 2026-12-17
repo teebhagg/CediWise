@@ -1,4 +1,4 @@
-export const AI_CONSENT_POLICY_VERSION = "2026-12-11-v1";
+export const AI_CONSENT_POLICY_VERSION = "2026-12-17-v1";
 export const AI_MONTHLY_COST_CAP_USD = 0.10;
 
 /** Per-person monthly provider-cost ceiling by plan (USD). */

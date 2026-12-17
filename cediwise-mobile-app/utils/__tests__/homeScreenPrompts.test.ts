@@ -47,6 +47,9 @@ jest.mock("@/components/header/useHeaderScrollIndicator", () => ({ useHeaderScro
 jest.mock("@/utils/screenHeaderInsets", () => ({ getExpandedHeaderNativeScrollPaddingTop: () => 0, getNativeExpandedHeaderSnapProps: () => ({}), getNativeHeaderScrollInsetAdjustmentBehavior: () => "never", usesIOS26NativeHeader: () => false }));
 jest.mock("@/components/BatchTransactionModal", () => mockModule(["BatchTransactionModal"]));
 jest.mock("@/components/features/home/DiscoveryHeroCard", () => mockModule(["DiscoveryHeroCard"]));
+jest.mock("@/components/features/finance/FinanceHeaderStrip", () => ({ ...mockModule(["FinanceHeaderStrip"]), FINANCE_STRIP_HEIGHT: 0 }));
+jest.mock("@/hooks/useFinanceSuggestion", () => ({ useFinanceSuggestion: () => ({ suggestion: null }) }));
+jest.mock("@/hooks/useAutoSyncOnFocus", () => ({ useAutoSyncOnFocus: () => undefined }));
 jest.mock("@/components/features/home/MonthlyActivitiesCard", () => mockModule(["MonthlyActivitiesCard"]));
 jest.mock("@/components/features/home/VaultHeroCard", () => mockModule(["VaultHeroCard"]));
 jest.mock("@/components/features/home/VitalHeroCard", () => mockModule(["VitalHeroCard"]));

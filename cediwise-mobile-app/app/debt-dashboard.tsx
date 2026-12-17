@@ -1,4 +1,7 @@
+import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
+import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
@@ -27,7 +30,7 @@ import { AppTextField } from "@/components/AppTextField";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { StandardHeader } from "@/components/CediWiseHeader";
-import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -55,6 +58,8 @@ export default function DebtDashboardScreen() {
   const tierGateLoading = authLoading || tierLoading;
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const finance = useFinanceSuggestion("debt");
+  useAutoSyncOnFocus(() => refresh());
 
   const { showSuccess, showError, showInfo } = useAppToast();
   const budget = useBudget(user?.id);
@@ -316,7 +321,7 @@ export default function DebtDashboardScreen() {
         {paymentHistoryError ? (
           <Card style={styles.historyErrorCard}>
             <Text style={styles.paymentHistoryErrorText}>
-              Payment history may be out of date. Pull to refresh to try again.
+              Updating payment history. It will refresh on its own.
             </Text>
           </Card>
         ) : null}
@@ -528,7 +533,14 @@ export default function DebtDashboardScreen() {
 
   return (
     <View style={styles.container}>
-      <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />]} />
+      <StandardHeader
+        title="Debt Dashboard"
+        leading={<BackButton />}
+        centered
+        actions={[<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />]}
+        bottom={finance.suggestion ? <FinanceHeaderStrip finance={finance} /> : undefined}
+        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
+      />
       <FeatureIntroSheet intro={FEATURE_INTROS.debt} isOpen={debtIntro.isOpen} onOpenChange={debtIntro.onOpenChange} />
 
       <FlashList
@@ -541,7 +553,7 @@ export default function DebtDashboardScreen() {
         </>}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
+          { paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top, { bottomHeight: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }) },
         ]}
         onScroll={onPullScroll}
         scrollEventThrottle={16}

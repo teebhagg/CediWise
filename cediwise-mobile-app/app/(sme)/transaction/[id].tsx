@@ -11,7 +11,8 @@ import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
 import * as Haptics from "expo-haptics";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import { ArrowDownRight, ArrowUpRight, Pencil } from "lucide-react-native";
+import { ArrowDownRight, ArrowUpRight, Pencil, Repeat } from "lucide-react-native";
+import { logAgainRouteParams } from "@/utils/smeSuggestionPrefill";
 import { useCallback, useMemo, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -273,6 +274,23 @@ export default function TransactionDetailScreen() {
             <Text style={styles.editLabel}>Edit transaction</Text>
           </View>
         </PrimaryButton>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Log ${tx.description} again`}
+          accessibilityHint="Opens a new entry filled in from this one. Nothing is saved until you confirm."
+          onPress={() => {
+            void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            router.push({
+              pathname: "/(sme)/batch-transaction",
+              params: logAgainRouteParams(tx),
+            });
+          }}
+          style={styles.logAgain}
+        >
+          <Repeat color="#6EE7B7" size={18} />
+          <Text style={styles.logAgainText}>Log {tx.description} again</Text>
+        </Pressable>
       </ScrollView>
     </View>
   );
@@ -537,6 +555,24 @@ const styles = StyleSheet.create({
   },
   editCta: {
     marginTop: 4,
+  },
+  logAgain: {
+    marginTop: 12,
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(52, 211, 153, 0.3)",
+    backgroundColor: "rgba(16, 185, 129, 0.08)",
+    paddingHorizontal: 16,
+  },
+  logAgainText: {
+    fontSize: 15,
+    fontWeight: "400",
+    color: "#A7F3D0",
   },
   editRow: {
     flexDirection: "row",

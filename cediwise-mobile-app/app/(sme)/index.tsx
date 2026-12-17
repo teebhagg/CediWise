@@ -1,3 +1,4 @@
+import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
@@ -126,7 +127,7 @@ export default function SMEDashboardScreen() {
       accessibilityLabel={`View ${sme.transactions.length} business transactions`}
       accessibilityHint="Opens the business transaction list."
       hitSlop={8}
-      className="w-10 h-10 items-center justify-center rounded-full bg-white/5"
+      className="w-11 h-11 items-center justify-center rounded-full bg-white/5"
     >
       <FileText color="#9CA3AF" size={20} />
     </Pressable>
@@ -235,6 +236,7 @@ export default function SMEDashboardScreen() {
         collapsedTitle="Business"
         subtitle={businessHeaderSubtitle}
         expandedCentered={false}
+        iosSeparateActions
         actions={[<FeatureIntroButton key="intro" title="Business Ledger" onPress={smeLedger.open} />, connectivityIndicator, listAction]}
       />
 
@@ -333,6 +335,8 @@ export default function SMEDashboardScreen() {
               </View>
             </Card>
           </Pressable>
+
+          <SmeTaskSuggestion />
 
           {/* Summary Cards */}
           <View className={stackSummaryCards ? "gap-3" : "flex-row gap-3"}>
@@ -495,6 +499,14 @@ export default function SMEDashboardScreen() {
           </Card>
 
           {/* Navigation/Action Grid */}
+          <Pressable
+            onPress={() => router.push("/(sme)/ai-chat")}
+            accessibilityRole="button"
+            accessibilityLabel="Ask AI about your business"
+            className="flex-row items-center justify-between rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3.5 mt-2">
+            <Text className="text-emerald-300 font-semibold">Ask AI about your business</Text>
+            <Text className="text-emerald-400 text-base">›</Text>
+          </Pressable>
           <View className="flex-row gap-3 mt-2">
             <SMEQuickAction
               type="income"

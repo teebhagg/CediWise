@@ -95,7 +95,7 @@ export interface AIUnifiedChatPanelProps {
   categories: BudgetCategory[];
   activeCycleId: string | null;
   healthScore?: { score: number } | null;
-  contextType?: "budget" | "debt";
+  contextType?: "budget" | "debt" | "sme";
   // Budget Actions
   addTransaction: (params: {
     bucket: BudgetBucket;
@@ -146,11 +146,16 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   const insets = useSafeAreaInsets();
   const abortRef = useRef<AbortController | null>(null);
 
-  const sessionId = useAIChatShellStore((s) => s.sessionId);
+  const budgetSessionId = useAIChatShellStore((s) => s.sessionId);
+  const smeSessionId = useAIChatShellStore((s) => s.smeSessionId);
+  const smeSessionIds = useAIChatShellStore((s) => s.smeSessionIds);
+  // SME and budget chats keep separate conversations.
+  const sessionId = contextType === "sme" ? smeSessionId : budgetSessionId;
   const remainingChats = useAIChatShellStore((s) => s.remainingChats);
   const chatLimit = useAIChatShellStore((s) => s.chatLimit);
   const setUsageMeta = useAIChatShellStore((s) => s.setUsageMeta);
   const resetSession = useAIChatShellStore((s) => s.resetSession);
+  const resetSmeSession = useAIChatShellStore((s) => s.resetSmeSession);
 
   const supabaseUrl = process.env.EXPO_PUBLIC_SUPABASE_URL ?? "";
   const anonKey = supabasePublicKey ?? "";
@@ -266,6 +271,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
       }
       loadingRef.current = true;
       setBusy(true);
+      if (contextType === "sme") useAIChatShellStore.getState().markSmeSession(sessionId);
       abortRef.current?.abort();
       abortRef.current = new AbortController();
       const reqStartedAt = Date.now();
@@ -678,7 +684,8 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   // One quota per user per day, shared by every session, so a new chat does not reset it.
   const startNewChat = () => {
     setSuppressWelcomeHistorySpinner(true);
-    resetSession();
+    if (contextType === "sme") resetSmeSession();
+    else resetSession();
     setMessages([]);
   };
 
@@ -698,7 +705,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   return (
     <>
       <StandardHeader
-        title={contextType === "debt" ? "Debt Assistant" : "CediWise AI"}
+        title={contextType === "debt" ? "Debt Assistant" : contextType === "sme" ? "SME Assistant" : "CediWise AI"}
         centered
         centeredSideWidth={CHAT_HEADER_SIDE_WIDTH}
         leading={
@@ -747,7 +754,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           topChromeHeight={topChromeHeight}
           chipOptions={[]}
           welcomeTitle="CediWise AI"
-          welcomeSubtitle={contextType === 'debt' ? "Ask about paying off debt faster." : "Ask about your budget or spending."}
+          welcomeSubtitle={contextType === 'debt' ? "Ask about paying off debt faster." : contextType === 'sme' ? "Ask about your sales, expenses, profit or VAT." : "Ask about your budget or spending."}
           onSendPlain={(t) => {
             void runSend(t);
           }}
@@ -780,9 +787,9 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
             historyLoading && !suppressWelcomeHistorySpinner
           }
           composerDisabled={composerDisabled}
-          composerPlaceholder={contextType === 'debt' ? "Ask about your debts..." : "Ask about your budget..."}
+          composerPlaceholder={contextType === 'debt' ? "Ask about your debts..." : contextType === 'sme' ? "Ask about your business..." : "Ask about your budget..."}
           initialDraft={editDraft ?? initialDraft}
-          headerTitle={contextType === 'debt' ? "Debt Assistant" : "CediWise AI"}
+          headerTitle={contextType === 'debt' ? "Debt Assistant" : contextType === 'sme' ? "SME Assistant" : "CediWise AI"}
           headerSubtitle={headerSubtitle}
           onClose={() => {
             abortRef.current?.abort();
@@ -799,9 +806,14 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
         currentSessionId={sessionId}
         isOpen={historyOpen}
         onOpenChange={setHistoryOpen}
+        include={(sid) =>
+          contextType === "sme" ? smeSessionIds.includes(sid) : !smeSessionIds.includes(sid)
+        }
         onSelectSession={(sid) => {
           setSuppressWelcomeHistorySpinner(false);
-          useAIChatShellStore.setState({ sessionId: sid });
+          useAIChatShellStore.setState(
+            contextType === "sme" ? { smeSessionId: sid } : { sessionId: sid },
+          );
         }}
       />
       <ChatMessageActionSheet

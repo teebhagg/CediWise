@@ -84,6 +84,7 @@ export interface UseHomeScreenStateReturn {
   // Refresh
   refreshing: boolean;
   handleRefresh: () => Promise<void>;
+  silentRefresh: () => Promise<void>;
 
   // Expense modal
   showExpenseModal: boolean;
@@ -247,6 +248,19 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     }
   }, [syncNow, hydrateFromRemote, profileVitals, reload]);
 
+  /** Same sync as the pull gesture, without the loader. Used when the screen regains focus. */
+  const silentRefresh = useCallback(async () => {
+    try {
+      await syncNow();
+      await hydrateFromRemote({ force: true });
+      await profileVitals.refresh({ force: true });
+      await reload();
+      await useVaultStore.getState().refreshFromRemote();
+    } catch {
+      // Silent: the screen keeps its last loaded state.
+    }
+  }, [syncNow, hydrateFromRemote, profileVitals, reload]);
+
   const handleProfilePress = useCallback(async () => {
     try {
       await Haptics.selectionAsync();
@@ -304,6 +318,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     vitalsSnapshot: profileVitals.vitals,
     refreshing,
     handleRefresh,
+    silentRefresh,
     showExpenseModal,
     setShowExpenseModal,
   };

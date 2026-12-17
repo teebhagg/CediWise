@@ -7,7 +7,7 @@ import {
 import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd } from "./aiCostTracker.ts";
 
 Deno.test("AI policy has the approved current version and monthly ceiling", () => {
-  if (AI_CONSENT_POLICY_VERSION !== "2026-12-11-v1" || AI_MONTHLY_COST_CAP_USD !== 0.1) {
+  if (AI_CONSENT_POLICY_VERSION !== "2026-12-17-v1" || AI_MONTHLY_COST_CAP_USD !== 0.1) {
     throw new Error("Unexpected AI policy constants");
   }
 });

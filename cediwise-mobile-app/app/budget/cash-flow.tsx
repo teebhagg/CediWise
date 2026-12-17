@@ -16,6 +16,8 @@ import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
 import { usePostHog } from "posthog-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
+import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
+import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { useAnimatedScrollHandler, useSharedValue } from "react-native-reanimated";
@@ -29,6 +31,7 @@ export default function BudgetCashFlowScreen() {
   const posthog = usePostHog();
   const forecastDayKey = useCashFlowDayKey();
   const insets = useSafeAreaInsets();
+  const finance = useFinanceSuggestion("budget");
   const { user } = useAuth();
   const { canAccessBudget } = useTierContext();
   const { derived, budget, router } = useBudgetScreenState();
@@ -109,8 +112,15 @@ export default function BudgetCashFlowScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: "black" }}>
-      <ExpandedHeader scrollY={scrollY} title="Survive the Month" collapsedTitle="Cash flow" expandedHeight={150} leading={<BackButton />} />
+      <ExpandedHeader
+        scrollY={scrollY}
+        title="Survive the Month"
+        collapsedTitle="Cash flow"
+        expandedHeight={150}
+        leading={<BackButton />}
+      />
       <Animated.ScrollView showsVerticalScrollIndicator={false} onScroll={scrollHandler} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 20, paddingTop: headerPad }}>
+        <FinanceHeaderStrip finance={finance} inset={false} />
         {!user?.id ? (
           <Text className="text-slate-400 text-center mt-8">Sign in to view cash flow.</Text>
         ) : isLoading || recurringLoading ? (

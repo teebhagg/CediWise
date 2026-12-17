@@ -1,3 +1,4 @@
+import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
 import { useRouter, useFocusEffect, useIsFocused } from "expo-router";
 import { useAnnouncementInboxStore } from "@/stores/notificationsStore";
@@ -8,6 +9,8 @@ import { Bell, MessageSquareText, Plus, RefreshCw, Smartphone, WifiOff } from "l
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
+import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
+import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { Pressable } from "@/components/PlatformPressable";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -34,7 +37,7 @@ import { VitalHeroSkeleton } from "@/components/features/home/VitalHeroSkeleton"
 import { WhatsNewGuideCard } from "@/components/features/home/WhatsNewGuideCard";
 import { useHomeScreenState } from "@/components/features/home/useHomeScreenState";
 import { MoMoImportStatusCard } from "@/components/features/momo/MoMoImportStatusCard";
-import { areasDueForRetry, refreshStaleSyncAreas, staleSyncAreas, syncNoticeCopy, type SyncArea } from "@/utils/homeSyncNotice";
+import { areasDueForRetry, refreshStaleSyncAreas, staleSyncAreas, type SyncArea } from "@/utils/homeSyncNotice";
 import { NotificationOptInCard } from "@/components/features/home/NotificationOptInCard";
 import { AuthRecoveryReminder } from "@/components/features/auth/AuthRecoveryReminder";
 import { Card } from "@/components/Card";
@@ -166,22 +169,11 @@ const styles = StyleSheet.create({
   },
 });
 
-function StatusCard({ title, detail, onRetry, label }: { title: string; detail: string; onRetry: () => void; label: string }) {
-  return (
-    <Card tone="warning" padding="sm" className="gap-2">
-      <Text className="text-amber-100 font-semibold">{title}</Text>
-      <Text className="text-slate-300 text-sm">{detail}</Text>
-      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onRetry}  hitSlop={12} className="self-start min-h-[44px] px-2 py-2">
-        <Text className="text-emerald-400 font-semibold">Try again</Text>
-      </Pressable>
-    </Card>
-  );
-}
-
 export default function DashboardScreen() {
   const headerScrollIndicator = useHeaderScrollIndicator();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const finance = useFinanceSuggestion();
   const { showError, showSuccess } = useAppToast();
   const { check: checkForUpdate, canUseApp } = useUpdateCheckContext();
   const { isConnected } = useConnectivity();
@@ -225,6 +217,7 @@ export default function DashboardScreen() {
     incomeTaxSummary,
     refreshing,
     handleRefresh,
+    silentRefresh,
     showExpenseModal,
     setShowExpenseModal,
   } = useHomeScreenState();
@@ -292,6 +285,8 @@ export default function DashboardScreen() {
     await handleRefresh();
     void checkForUpdate();
   }, [handleRefresh, checkForUpdate]);
+
+  useAutoSyncOnFocus(() => silentRefresh());
 
   const tourZonesReady = canUseApp && !isHomeLoading && !profileUnavailable && onboardingLoaded;
 
@@ -412,20 +407,8 @@ export default function DashboardScreen() {
     setup: personalizationSyncPending,
     choice: vitalsSkipSyncPending,
   });
-  const staleCopy = syncNoticeCopy(staleAreas);
-  // One Try again refreshes and uploads everything that is waiting.
-  const refreshStale = () => refreshStaleSyncAreas(staleAreas, {
-    budget: () => handleRefresh(),
-    profile: () => useProfileVitalsStore.getState().refresh(),
-    vault: () => useVaultStore.getState().refreshFromRemote(),
-    updates: () => (userId ? useAnnouncementInboxStore.getState().refresh(userId) : Promise.resolve()),
-    setup: () => retryPersonalizationSync(),
-    choice: () => retryVitalsSkipSync(),
-  });
-
   // Retry by itself first; the card is only for what still fails while online.
   const lastAutoRetry = useRef<Partial<Record<SyncArea, number>>>({});
-  const [autoRetrying, setAutoRetrying] = useState(false);
   const staleKey = staleAreas.join();
   useEffect(() => {
     if (isConnected === false) {
@@ -436,7 +419,6 @@ export default function DashboardScreen() {
     const due = areasDueForRetry(staleAreas, lastAutoRetry.current, now);
     if (!userId || due.length === 0) return;
     for (const area of due) lastAutoRetry.current[area] = now;
-    setAutoRetrying(true);
     // Same refreshers as "Try again", without its success and failure toasts.
     void refreshStaleSyncAreas(due, {
       budget: () => handleRefresh(),
@@ -451,10 +433,10 @@ export default function DashboardScreen() {
       choice: async () => {
         if (await retryPendingVitalsSkipSync(userId)) setVitalsSkipSyncPending(false);
       },
-    }).finally(() => setAutoRetrying(false));
+    });
     // staleKey stands in for staleAreas, which is a new array on every render.
   }, [staleKey, isConnected, userId]);
-  const showSyncNotice = staleAreas.length > 0 && !autoRetrying && isConnected !== false;
+  // No manual card: stale sources retry on their own (see above) and keep their last values meanwhile.
 
   const enableNotifications = useCallback(async () => {
     if (!userId || enablingNotifications) return;
@@ -651,6 +633,7 @@ export default function DashboardScreen() {
         showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <PullRefreshRow pullY={pullY} refreshing={refreshing} />
         <View className="bg-background gap-4">
+          <FinanceHeaderStrip finance={finance} inset={false} />
           <AuthRecoveryReminder onVisibleChange={setRecoveryReminderVisible} />
           {cycleEnded ? (
             <Card tone="accent" padding="sm" className="gap-2">
@@ -685,14 +668,6 @@ export default function DashboardScreen() {
               </Pressable>
             </Card>
           )}
-          {showSyncNotice ? (
-            <StatusCard
-              title={staleCopy.title}
-              detail={staleCopy.detail}
-              onRetry={() => { void refreshStale(); }}
-              label="Retry out-of-date data"
-            />
-          ) : null}
           {isHomeLoading ? (
             <VitalHeroSkeleton />
           ) : profileUnavailable ? null : budgetLoadError && !budgetState ? null : !setupCompleted ? (

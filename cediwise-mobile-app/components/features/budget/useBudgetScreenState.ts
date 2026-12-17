@@ -766,6 +766,19 @@ export function useBudgetScreenState() {
     [],
   );
 
+  /** Same sync as the pull gesture, without the loader. Used when the screen regains focus. */
+  const silentRefresh = async () => {
+    try {
+      await syncNow();
+      await hydrateFromRemote({ force: true });
+      await profileVitals.refresh();
+      await reload();
+      await recalculateBudget();
+    } catch {
+      // Silent: the screen keeps its last loaded state.
+    }
+  };
+
   const onRefresh = async () => {
     setRefreshing(true);
     const start = Date.now();
@@ -1397,6 +1410,7 @@ export function useBudgetScreenState() {
     },
     refreshing,
     onRefresh,
+    silentRefresh,
     form: {
       paydayDay,
       setPaydayDay,

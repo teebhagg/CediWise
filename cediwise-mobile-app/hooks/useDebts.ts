@@ -104,6 +104,28 @@ export function useDebts(monthlyIncome?: number): UseDebtsReturn {
     await useDebtStore.getState().loadDebts();
   }, []);
 
+  // Stale history heals itself: retry in the background with backoff, so the user never has to pull to refresh.
+  const historyStale = Boolean(paymentHistoryError);
+  useEffect(() => {
+    if (!historyStale) return;
+    const delays = [4_000, 12_000, 30_000, 60_000];
+    let attempt = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (attempt >= delays.length) return;
+      timer = setTimeout(() => {
+        attempt += 1;
+        void useDebtStore.getState().loadDebts().finally(() => {
+          if (useDebtStore.getState().paymentHistoryError) schedule();
+        });
+      }, delays[attempt]);
+    };
+    schedule();
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [historyStale]);
+
   return {
     debts,
     payments,

@@ -19,7 +19,7 @@ export interface SendAiChatArgs {
   accessToken: string;
   sessionId: string;
   message: string;
-  context_type?: "budget" | "debt";
+  context_type?: "budget" | "debt" | "sme";
   ianaTimezone: string;
   signal: AbortSignal;
   onToken: (t: string) => void;

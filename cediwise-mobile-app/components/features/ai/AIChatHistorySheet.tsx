@@ -13,6 +13,8 @@ export interface AIChatHistorySheetProps {
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
   onSelectSession: (sessionId: string) => void;
+  /** Keeps only the sessions that belong to this chat (budget or SME). */
+  include?: (sessionId: string) => boolean;
 }
 
 function formatDate(date: Date) {
@@ -35,9 +37,11 @@ export function AIChatHistorySheet({
   isOpen,
   onOpenChange,
   onSelectSession,
+  include,
 }: AIChatHistorySheetProps) {
-  const [sessions, setSessions] = useState<AIChatSession[]>([]);
+  const [allSessions, setSessions] = useState<AIChatSession[]>([]);
   const [loading, setLoading] = useState(false);
+  const sessions = include ? allSessions.filter((s) => include(s.id)) : allSessions;
 
   useEffect(() => {
     if (!isOpen || !userId) return;

@@ -18,7 +18,7 @@ import { useAIChatShellStore } from "@/stores/aiChatShellStore";
 import { cancelAIGeneratedExpenseReminders } from "@/services/notifications";
 import { clearChatCache } from "@/utils/aiChatCache";
 
-const POLICY_VERSION = "2026-12-11-v1";
+const POLICY_VERSION = "2026-12-17-v1";
 
 export default function AIPrivacyScreen() {
   const insets = useSafeAreaInsets();
@@ -111,7 +111,7 @@ export default function AIPrivacyScreen() {
             <Text className="text-emerald-100 font-semibold">Your choice controls AI processing</Text>
           </View>
           <Text className="text-slate-200 text-sm leading-6">
-            AI uses your budget and recent transactions. It may send them to Groq.
+            AI uses your budget and recent transactions. On the SME plan, the business assistant also uses your business ledger: sales, expenses, and VAT entries, and your business profile. This data may be sent to Groq.
           </Text>
           <Text className="text-slate-300 text-sm leading-6">
             Turning it off deletes your AI chat history and memory.

@@ -1,3 +1,4 @@
+import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 import { AddDebtModal } from "@/components/AddDebtModal";
 import {
   BudgetLoadingSkeleton,
@@ -25,6 +26,8 @@ import { BudgetSetupCycleCard } from "@/components/features/budget/BudgetSetupCy
 import { MoMoImportStatusCard } from "@/components/features/momo/MoMoImportStatusCard";
 
 import { BudgetToolsCard } from "@/components/features/budget/BudgetToolsCard";
+import { FinanceHeaderStrip } from "@/components/features/finance/FinanceHeaderStrip";
+import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { CashFlowWidget } from "@/components/features/budget/CashFlowWidget";
 import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
 import { StartNewCycleCard } from "@/components/features/budget/StartNewCycleCard";
@@ -97,6 +100,7 @@ export default function BudgetScreen() {
     budget,
     refreshing,
     onRefresh,
+    silentRefresh,
     form,
     derived,
     ui,
@@ -156,6 +160,7 @@ export default function BudgetScreen() {
   const chatRemaining = useAIChatShellStore((s) => s.remainingChats);
 
   const insets = useSafeAreaInsets();
+  const finance = useFinanceSuggestion("budget");
   const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } =
     useExpandedHeaderScroll();
   const [pullHintActive, setPullHintActive] = useState(false);
@@ -171,6 +176,9 @@ export default function BudgetScreen() {
   } = useTourContext();
   const { scrollViewRef } = useTour();
   const { isConnected } = useConnectivity();
+  useAutoSyncOnFocus(() => {
+    if (isConnected !== false) return silentRefresh();
+  });
   // Reconnect: send pending budget writes as soon as the backend is reachable again.
   const prevConnectedRef = useRef<boolean | null>(null);
   useEffect(() => {
@@ -610,8 +618,8 @@ export default function BudgetScreen() {
               </View>
             )}
 
-            {/* Survive the Month / cash-flow widget — gated until product story vs Savings Vault is finalized (see featureFlags). */}
-            {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED && !!user && !budget.isLoading && (
+            {/* Survive the Month: an estimate of spending room until payday. It needs an active budget cycle to mean anything, so it stays hidden without one. */}
+            {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED && !!user && !budget.isLoading && !!derived.activeCycleId && (
               <CashFlowWidget
                 visible
                 canAccessBudget={canAccessBudget}
@@ -731,6 +739,8 @@ export default function BudgetScreen() {
                     </Pressable>
                   </Card>
                 ) : null}
+
+                <FinanceHeaderStrip finance={finance} inset={false} />
 
                 <BudgetReallocationBanner
                   visible={

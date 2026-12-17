@@ -6,6 +6,7 @@ import { makeStreamUnescaper, salvagePartialText } from "../_shared/ai/chatStrea
 import {
   assembleUserContext,
 } from "../_shared/ai/aiContextAssembly.ts";
+import { assembleSmeContext } from "../_shared/ai/smeContext.ts";
 import {
   chatResponseSchema,
   stripJsonFence,
@@ -253,8 +254,9 @@ Deno.serve(async (req) => {
   const body = bodyParsed as {
     session_id?: string;
     message?: string;
-    context_type?: "budget" | "debt";
+    context_type?: "budget" | "debt" | "sme";
   };
+  const isSmeChat = body.context_type === "sme";
 
   const sessionId = typeof body.session_id === "string"
     ? body.session_id
@@ -299,7 +301,7 @@ Deno.serve(async (req) => {
     assembledCtx,
   ] = await Promise.all([
     admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).gte("created_at", new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).order("created_at", { ascending: true }).limit(24),
-    assembleUserContext(admin, userId).catch(e => ({ error: e })),
+    (isSmeChat ? assembleSmeContext(admin, userId) : assembleUserContext(admin, userId)).catch(e => ({ error: e })),
   ]);
 
   if ('error' in assembledCtx && assembledCtx.error) {
@@ -320,6 +322,13 @@ Deno.serve(async (req) => {
     });
   }
   const effective = aiTier.tier;
+  // Business ledger data is only offered to the SME plan.
+  if (isSmeChat && effective !== "sme") {
+    return new Response(JSON.stringify({ error: "sme_plan_required" }), {
+      status: 403,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
   const historyRows = historyRes.data;
   const memoryRow = ('memoryRow' in assembledCtx) ? assembledCtx.memoryRow : null;
   const limit = chatLimitForTier(effective);
@@ -355,7 +364,7 @@ Deno.serve(async (req) => {
     );
   }
 
-  const contextType = body.context_type === "debt" ? "debt" : "budget";
+  const contextType = body.context_type === "debt" ? "debt" : isSmeChat ? "sme" : "budget";
   const memoryBlock = ""; // MEMORY.md is already part of the context
 
   const historyMessages =

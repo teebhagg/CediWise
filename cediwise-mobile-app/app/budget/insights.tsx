@@ -34,6 +34,8 @@ import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Receipt } from 'lucide-react-native';
 import { Platform, Text, View } from 'react-native';
+import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
+import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
@@ -56,6 +58,7 @@ export default function BudgetInsightsScreen() {
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const finance = useFinanceSuggestion("budget");
   const { canAccessBudget } = useTierContext();
   const { derived, budget, modals, ui, router } = useBudgetScreenState();
   const aiHistoryComplete = hasCompleteBudgetCycleHistory(
@@ -338,6 +341,7 @@ export default function BudgetInsightsScreen() {
         contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
         ListHeaderComponent={
           <View className="px-5">
+            <FinanceHeaderStrip finance={finance} inset={false} />
             {presentation.status !== 'exact' ? (
               <Text className="text-amber-300 text-sm mt-3">
                 {getSpendingInsightsStatusCopy(presentation.status, range)}

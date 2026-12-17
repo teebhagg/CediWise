@@ -150,7 +150,11 @@ const HEADER_SYSTEM_IMAGES = {
 const HEADER_ICON_COMPONENTS = {
   Bell: "bell",
   Clock: "clock",
+  ClipboardPaste: "doc.on.clipboard",
+  ListFilter: "line.3.horizontal.decrease",
   Plus: "plus",
+  ScanLine: "viewfinder",
+  Share2: "square.and.arrow.up",
   BookOpen: "book.closed",
   Calendar: "calendar",
   CalendarDays: "calendar",

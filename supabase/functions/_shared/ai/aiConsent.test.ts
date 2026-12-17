@@ -11,7 +11,7 @@ function fakeSupabase(result: { data: unknown; error: unknown }) {
 
 Deno.test("AI consent accepts only an explicit current-version grant", async () => {
   const currentGrant = await checkAIConsent(fakeSupabase({
-    data: { policy_version: "2026-12-11-v1", consented: true, event_id: "event-a" }, error: null,
+    data: { policy_version: "2026-12-17-v1", consented: true, event_id: "event-a" }, error: null,
   }), "user-1");
   if (!currentGrant.consented || currentGrant.unavailable || currentGrant.eventId !== "event-a") throw new Error("Current grant was not accepted");
   if (!isSameAIConsentEvent(currentGrant, "event-a") || isSameAIConsentEvent(currentGrant, "event-b")) {

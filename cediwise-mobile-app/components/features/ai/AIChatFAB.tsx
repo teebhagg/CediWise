@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -45,7 +46,7 @@ export function AIChatFAB({
     <View
       pointerEvents="box-none"
       className="absolute right-5 z-20"
-      style={{ bottom: insets.bottom + 88 }}>
+      style={{ bottom: Math.max(insets.bottom, 10) + (Platform.OS === "ios" ? 56 : 72) }}>
       <View
         ref={shellRef}
         collapsable={false}

@@ -1,37 +1,36 @@
-import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
+import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 /**
  * SME Ledger - Transaction List
- * Filtering, date range, CSV export.
+ * Filtering, date range, CSV export, and AI actions grounded in the business context.
  */
 
 import { BackButton } from "@/components/BackButton";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
+import { NativeDateSelection } from "@/components/common/NativeDateSelection";
 import { Card } from "@/components/Card";
-import {
-  CediCalendarPickerModal,
-} from "@/components/CediCalendarPickerModal";
-import {
-  ExpandedHeader,
-} from "@/components/CediWiseHeader";
+import { CediCalendarPickerModal } from "@/components/CediCalendarPickerModal";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { SmeAddMenu } from "@/components/features/sme/SmeAddMenu";
+import { SegmentedControl, type SegmentOption } from "@/components/common/SegmentedControl";
+import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
+import { Pressable } from "@/components/PlatformPressable";
 import {
   type DatePreset,
   SME_TRANSACTION_SORT_DEFAULT,
   type SMETransactionSortId,
-  useSMETransactionFilters
+  useSMETransactionFilters,
 } from "@/hooks/useSMETransactionFilters";
 import { useSmeLedger } from "@/hooks/useSmeLedger";
+import { useSmeTaskSuggestion } from "@/hooks/useSmeTaskSuggestion";
+import { SuggestionStrip } from "@/components/common/SuggestionStrip";
+import { suggestionButtonLabel } from "@/utils/smeSuggestionCopy";
+import { suggestionRouteParams } from "@/utils/smeSuggestionPrefill";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import type { PaymentMethod, SMETransaction } from "@/types/sme";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
 import { exportSMETransactionsCSV } from "@/utils/smeExport";
+import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { waitWhile } from "@/utils/waitWhile";
-import {
-  getExpandedHeaderNativeScrollPaddingTop,
-  getNativeExpandedHeaderSnapProps,
-  getNativeHeaderScrollInsetAdjustmentBehavior,
-  usesIOS26NativeHeader,
-} from "@/utils/screenHeaderInsets";
-import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { InputGroup } from "heroui-native";
@@ -43,20 +42,18 @@ import {
   Banknote,
   Building2,
   CalendarCheck2,
-  ClipboardPaste,
-  ScanLine,
   CalendarClock,
   CalendarDays,
   Calendar as CalendarIcon,
   CalendarRange,
   Check,
+  ChevronDown,
   ChevronLeft,
   CreditCard,
   FileText,
   LayoutGrid,
   ListFilter,
   PencilLine,
-  Plus,
   Search,
   Share2,
   Smartphone,
@@ -66,35 +63,27 @@ import {
   TrendingUp,
   Wallet,
   X,
+  type LucideIcon,
 } from "lucide-react-native";
 import moment, { type Moment } from "moment";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Modal, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Pressable } from "@/components/PlatformPressable";
-import { NativeDateSelection } from "@/components/common/NativeDateSelection";
-import Animated from "react-native-reanimated";
+import {
+  Alert,
+  FlatList,
+  Modal,
+  Platform,
+  RefreshControl,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
-import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
-
-/**
- * ExpandedHeader bottom slot: search + active filter pills row.
- */
-const SME_TX_FILTERS_SEARCH_H = 48;
-const SME_TX_FILTERS_GAP = 16;
-const SME_TX_FILTERS_PILLS_ROW_H = 40;
-const SME_TX_FILTERS_BOTTOM_BUFFER = 24;
-
-const SME_TX_HEADER_BOTTOM_HEIGHT =
-  SME_TX_FILTERS_SEARCH_H +
-  SME_TX_FILTERS_GAP +
-  SME_TX_FILTERS_PILLS_ROW_H +
-  SME_TX_FILTERS_BOTTOM_BUFFER;
 
 const ICON_MUTED = "#64748B";
 const ICON_ACTIVE = "#6EE7B7";
-
-/** Lucide icon component (shared props: size, color, strokeWidth). */
-type TxIcon = typeof LayoutGrid;
+const TX_HEADER_SIDE_WIDTH = 128;
+const TASK_STRIP_HEIGHT = 64;
 
 const PAYMENT_METHOD_ORDER: PaymentMethod[] = [
   "cash",
@@ -105,7 +94,7 @@ const PAYMENT_METHOD_ORDER: PaymentMethod[] = [
   "other",
 ];
 
-const PAYMENT_METHOD_ICONS: Record<PaymentMethod, TxIcon> = {
+const PAYMENT_METHOD_ICONS: Record<PaymentMethod, LucideIcon> = {
   cash: Banknote,
   momo: Smartphone,
   bank: Building2,
@@ -117,77 +106,35 @@ const PAYMENT_METHOD_ICONS: Record<PaymentMethod, TxIcon> = {
 const SME_SORT_OPTIONS: {
   id: SMETransactionSortId;
   label: string;
-  Icon: TxIcon;
+  Icon: LucideIcon;
 }[] = [
-    { id: "date_desc", label: "Newest first", Icon: ArrowDownWideNarrow },
-    { id: "date_asc", label: "Oldest first", Icon: ArrowUpWideNarrow },
-    { id: "amount_desc", label: "Highest amount", Icon: TrendingDown },
-    { id: "amount_asc", label: "Lowest amount", Icon: TrendingUp },
-  ];
+  { id: "date_desc", label: "Newest first", Icon: ArrowDownWideNarrow },
+  { id: "date_asc", label: "Oldest first", Icon: ArrowUpWideNarrow },
+  { id: "amount_desc", label: "Highest amount", Icon: TrendingDown },
+  { id: "amount_asc", label: "Lowest amount", Icon: TrendingUp },
+];
 
-function sortPillLabel(id: SMETransactionSortId): string {
+function sortChipLabel(id: SMETransactionSortId): string {
   return SME_SORT_OPTIONS.find((o) => o.id === id)?.label ?? "Sort";
 }
 
 const DATE_PRESET_META: {
   key: DatePreset | "custom";
   label: string;
-  Icon: TxIcon;
+  Icon: LucideIcon;
 }[] = [
-    { key: "all", label: "Any time", Icon: CalendarIcon },
-    { key: "today", label: "Today", Icon: CalendarCheck2 },
-    { key: "week", label: "This week", Icon: CalendarRange },
-    { key: "month", label: "Month (so far)", Icon: CalendarDays },
-    { key: "last_month", label: "Last month", Icon: CalendarClock },
-    { key: "custom", label: "Custom range…", Icon: PencilLine },
-  ];
-
-type HeaderPill = {
-  key: string;
-  kind: "sort" | "type" | "date" | "category" | "payment";
-  label: string;
-  onRemove: () => void;
-  filterType?: "income" | "expense";
-  paymentMethod?: PaymentMethod;
-};
-
-function TxFilterPillGlyph({
-  pill,
-  sortBy,
-}: {
-  pill: HeaderPill;
-  sortBy: SMETransactionSortId;
-}) {
-  const size = 17;
-  switch (pill.kind) {
-    case "sort": {
-      const I =
-        SME_SORT_OPTIONS.find((o) => o.id === sortBy)?.Icon ?? ListFilter;
-      return <I size={size} color={ICON_ACTIVE} strokeWidth={2.2} />;
-    }
-    case "type":
-      return pill.filterType === "income" ? (
-        <ArrowUpRight size={size} color="#34D399" strokeWidth={2.2} />
-      ) : (
-        <ArrowDownRight size={size} color="#FB7185" strokeWidth={2.2} />
-      );
-    case "date":
-      return <CalendarIcon size={size} color={ICON_ACTIVE} strokeWidth={2.2} />;
-    case "category":
-      return <Tag size={size} color={ICON_ACTIVE} strokeWidth={2.2} />;
-    case "payment": {
-      const I = pill.paymentMethod
-        ? PAYMENT_METHOD_ICONS[pill.paymentMethod]
-        : Wallet;
-      return <I size={size} color={ICON_ACTIVE} strokeWidth={2.2} />;
-    }
-  }
-}
+  { key: "all", label: "Any time", Icon: CalendarIcon },
+  { key: "today", label: "Today", Icon: CalendarCheck2 },
+  { key: "week", label: "This week", Icon: CalendarRange },
+  { key: "month", label: "Month (so far)", Icon: CalendarDays },
+  { key: "last_month", label: "Last month", Icon: CalendarClock },
+  { key: "custom", label: "Custom range…", Icon: PencilLine },
+];
 
 function dateChipLabel(
   preset: DatePreset,
   dateFrom: string | null,
-  dateTo: string | null
+  dateTo: string | null,
 ): string {
   switch (preset) {
     case "all":
@@ -212,17 +159,48 @@ function dateChipLabel(
   }
 }
 
+/** Filter chip: solid emerald when a value is set, quiet outline when it is the default. */
+function FilterChip({
+  Icon,
+  label,
+  active,
+  onPress,
+  accessibilityLabel,
+}: {
+  Icon: LucideIcon;
+  label: string;
+  active: boolean;
+  onPress: () => void;
+  accessibilityLabel: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
+      accessibilityState={{ selected: active }}
+      style={[styles.chip, active ? styles.chipOn : styles.chipOff]}
+    >
+      <Icon size={15} color={active ? "#6EE7B7" : "#94A3B8"} strokeWidth={2.2} />
+      <Text style={[styles.chipText, active ? styles.chipTextOn : styles.chipTextOff]} numberOfLines={1}>
+        {label}
+      </Text>
+      <ChevronDown size={14} color={active ? "#6EE7B7" : "#64748B"} strokeWidth={2.2} />
+    </Pressable>
+  );
+}
+
 export default function TransactionsScreen() {
-  const headerScrollIndicator = useHeaderScrollIndicator(SME_TX_HEADER_BOTTOM_HEIGHT);
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sme = useSmeLedger();
   const { transactions, categories, profile, hydrate } = sme;
+  useAutoSyncOnFocus(() => hydrate());
 
   const filters = useSMETransactionFilters(transactions, categories);
+  const taskTypeFilter = filters.filterType === "all" ? undefined : filters.filterType;
+  const { pattern: taskPattern, dismiss: taskDismiss } = useSmeTaskSuggestion({ type: taskTypeFilter });
   const filteredTransactions = filters.filteredTransactions;
-
-  const headerBottomHeight = SME_TX_HEADER_BOTTOM_HEIGHT;
 
   const [refreshing, setRefreshing] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -233,17 +211,6 @@ export default function TransactionsScreen() {
   >("presets");
   const [draftRangeDate, setDraftRangeDate] = useState<string | null>(null);
   const [pendingRangeFrom, setPendingRangeFrom] = useState<string | null>(null);
-
-  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
-
-  const listPaddingTop = useMemo(
-    () => getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-        expandedHeight,
-        bottomHeight: headerBottomHeight,
-        contentGap: 28,
-      }),
-    [headerInsetTop, expandedHeight, headerBottomHeight]
-  );
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -310,7 +277,7 @@ export default function TransactionsScreen() {
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
       closeDateModal();
     },
-    [closeDateModal, filters]
+    [closeDateModal, filters],
   );
 
   const handleCalendarDraftChange = useCallback((date: Moment) => {
@@ -325,7 +292,7 @@ export default function TransactionsScreen() {
     setDraftRangeDate(
       moment(d, "YYYY-MM-DD").isAfter(moment())
         ? moment().format("YYYY-MM-DD")
-        : d
+        : d,
     );
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
   }, [draftRangeDate]);
@@ -373,7 +340,7 @@ export default function TransactionsScreen() {
       filters.setDatePreset(p);
       void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     },
-    [filters, resetDateModal]
+    [filters, resetDateModal],
   );
 
   const csvFilterSummaryLines = useMemo(() => {
@@ -395,7 +362,7 @@ export default function TransactionsScreen() {
       `Category: ${filters.selectedCategory ?? "All categories"}`,
       `Payment method: ${paymentLabel}`,
       `Search text: ${searchLabel}`,
-      `Sort order: ${sortPillLabel(filters.sortBy)}`,
+      `Sort order: ${sortChipLabel(filters.sortBy)}`,
     ];
   }, [
     filters.filterType,
@@ -438,7 +405,7 @@ export default function TransactionsScreen() {
         minimumFractionDigits: 2,
         maximumFractionDigits: 2,
       })}`,
-    []
+    [],
   );
 
   const formatDate = (dateStr: string) => {
@@ -450,125 +417,68 @@ export default function TransactionsScreen() {
     });
   };
 
-  const activePills = useMemo((): HeaderPill[] => {
-    const pills: HeaderPill[] = [
-      {
-        key: "sort",
-        kind: "sort",
-        label: sortPillLabel(filters.sortBy),
-        onRemove: () => filters.setSortBy(SME_TRANSACTION_SORT_DEFAULT),
-      },
-    ];
-
-    if (filters.filterType !== "all") {
-      pills.push({
-        key: "type",
-        kind: "type",
-        filterType: filters.filterType,
-        label: filters.filterType === "income" ? "Sales" : "Expenses",
-        onRemove: () => filters.setFilterType("all"),
-      });
-    }
-
-    if (filters.datePreset !== "all") {
-      pills.push({
-        key: "date",
-        kind: "date",
-        label: dateChipLabel(
-          filters.datePreset,
-          filters.dateFrom,
-          filters.dateTo
-        ),
-        onRemove: () => filters.setDatePreset("all"),
-      });
-    }
-
-    if (filters.selectedCategory) {
-      pills.push({
-        key: "category",
-        kind: "category",
-        label: filters.selectedCategory,
-        onRemove: () => filters.setSelectedCategory(null),
-      });
-    }
-
-    if (filters.selectedPaymentMethod) {
-      pills.push({
-        key: "payment",
-        kind: "payment",
-        paymentMethod: filters.selectedPaymentMethod,
-        label: PAYMENT_METHOD_LABELS[filters.selectedPaymentMethod],
-        onRemove: () => filters.setSelectedPaymentMethod(null),
-      });
-    }
-
-    return pills;
-  }, [filters]);
-
   const renderTransaction = useCallback(
     ({ item }: { item: SMETransaction }) => (
-      <Animated.View>
-        <Pressable
-          onPress={() =>
-            router.push({
-              pathname: "/(sme)/transaction/[id]",
-              params: { id: item.id },
-            })
-          }
-          accessibilityRole="button"
-          accessibilityLabel={`${item.type === "income" ? "Income" : "Expense"}: ${item.description}, ${formatGHS(item.amount)}, ${item.category}, ${formatDate(item.transactionDate)}. View transaction details.`}
-        >
-          <Card style={styles.txCard} className="flex-row items-center gap-3">
-            <View
-              className={`w-11 h-11 rounded-2xl items-center justify-center ${item.type === "income"
-                ? "bg-emerald-500/10"
-                : "bg-rose-500/10"
+      <Pressable
+        onPress={() =>
+          router.push({
+            pathname: "/(sme)/transaction/[id]",
+            params: { id: item.id },
+          })
+        }
+        accessibilityRole="button"
+        accessibilityLabel={`${item.type === "income" ? "Income" : "Expense"}: ${item.description}, ${formatGHS(item.amount)}, ${item.category}, ${formatDate(item.transactionDate)}. View transaction details.`}
+      >
+        <Card style={styles.txCard} className="flex-row items-center gap-3">
+          <View
+            className={`w-11 h-11 rounded-2xl items-center justify-center ${item.type === "income"
+              ? "bg-emerald-500/10"
+              : "bg-rose-500/10"
+              }`}
+          >
+            {item.type === "income" ? (
+              <ArrowUpRight color="#10B981" size={20} />
+            ) : (
+              <ArrowDownRight color="#EF4444" size={20} />
+            )}
+          </View>
+
+          <View className="flex-1">
+            <Text
+              className="text-white font-semibold text-sm"
+              numberOfLines={1}
+            >
+              {item.description}
+            </Text>
+            <View className="flex-row items-center gap-1.5 mt-0.5">
+              <Text className="text-slate-500 text-[11px] font-medium uppercase tracking-wider">
+                {item.category}
+              </Text>
+              <Text className="text-slate-700 text-[11px]">•</Text>
+              <Text className="text-slate-500 text-[11px] font-medium">
+                {formatDate(item.transactionDate)}
+              </Text>
+            </View>
+          </View>
+
+          <View className="items-end">
+            <Text
+              className={`font-bold text-base ${item.type === "income" ? "text-emerald-400" : "text-rose-400"
                 }`}
             >
-              {item.type === "income" ? (
-                <ArrowUpRight color="#10B981" size={20} />
-              ) : (
-                <ArrowDownRight color="#EF4444" size={20} />
-              )}
-            </View>
-
-            <View className="flex-1">
-              <Text
-                className="text-white font-semibold text-sm"
-                numberOfLines={1}
-              >
-                {item.description}
+              {item.type === "income" ? "+" : "-"}
+              {formatGHS(item.amount)}
+            </Text>
+            {item.vatApplicable && item.vatAmount > 0 && (
+              <Text className="text-amber-500/80 text-[10px] font-bold mt-0.5 uppercase tracking-tighter">
+                VAT: {formatGHS(item.vatAmount)}
               </Text>
-              <View className="flex-row items-center gap-1.5 mt-0.5">
-                <Text className="text-slate-500 text-[11px] font-medium uppercase tracking-wider">
-                  {item.category}
-                </Text>
-                <Text className="text-slate-700 text-[11px]">•</Text>
-                <Text className="text-slate-500 text-[11px] font-medium">
-                  {formatDate(item.transactionDate)}
-                </Text>
-              </View>
-            </View>
-
-            <View className="items-end">
-              <Text
-                className={`font-bold text-base ${item.type === "income" ? "text-emerald-400" : "text-rose-400"
-                  }`}
-              >
-                {item.type === "income" ? "+" : "-"}
-                {formatGHS(item.amount)}
-              </Text>
-              {item.vatApplicable && item.vatAmount > 0 && (
-                <Text className="text-amber-500/80 text-[10px] font-bold mt-0.5 uppercase tracking-tighter">
-                  VAT: {formatGHS(item.vatAmount)}
-                </Text>
-              )}
-            </View>
-          </Card>
-        </Pressable>
-      </Animated.View>
+            )}
+          </View>
+        </Card>
+      </Pressable>
     ),
-    [formatGHS, router]
+    [formatGHS, router],
   );
 
   const presetChipsRow = (
@@ -655,475 +565,382 @@ export default function TransactionsScreen() {
         : "Transactions on or before this day.";
 
   const renderFilterSheetBody = () => (
-          <ScrollView
-            style={filterSheet.scroll}
-            contentContainerStyle={filterSheet.scrollContent}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-          >
-            <Text style={[filterSheet.sectionLabel, { marginTop: 6 }]}>
-              Sort
-            </Text>
-            <View style={filterSheet.pillRowWrap}>
-              {SME_SORT_OPTIONS.map((opt) => {
-                const on = filters.sortBy === opt.id;
-                const Icon = opt.Icon;
-                return (
-                  <Pressable
-                    key={opt.id}
-                    onPress={() => {
-                      filters.setSortBy(opt.id);
-                      void Haptics.impactAsync(
-                        Haptics.ImpactFeedbackStyle.Light
-                      );
-                    }}
-                    style={[
-                      filterSheet.selectorPill,
-                      on && filterSheet.selectorPillSelected,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Icon
-                      size={18}
-                      color={on ? ICON_ACTIVE : ICON_MUTED}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[
-                        filterSheet.selectorPillLabel,
-                        on && filterSheet.selectorPillLabelSelected,
-                      ]}
-                    >
-                      {opt.label}
-                    </Text>
-                    {on ? (
-                      <Check
-                        color={ICON_ACTIVE}
-                        size={17}
-                        strokeWidth={2.5}
-                      />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Text style={filterSheet.sectionLabel}>Transaction type</Text>
-            <View style={filterSheet.pillRowWrap}>
-              {(
-                [
-                  ["all", "All", LayoutGrid] as const,
-                  ["income", "Sales", ArrowUpRight] as const,
-                  ["expense", "Expenses", ArrowDownRight] as const,
-                ] as const
-              ).map(([value, label, Icon]) => {
-                const on = filters.filterType === value;
-                const iconColor =
-                  on && value === "income"
-                    ? "#34D399"
-                    : on && value === "expense"
-                      ? "#FB7185"
-                      : on
-                        ? ICON_ACTIVE
-                        : ICON_MUTED;
-                return (
-                  <Pressable
-                    key={value}
-                    onPress={() => {
-                      filters.setFilterType(value);
-                      void Haptics.impactAsync(
-                        Haptics.ImpactFeedbackStyle.Light
-                      );
-                    }}
-                    style={[
-                      filterSheet.selectorPill,
-                      on && filterSheet.selectorPillSelected,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Icon
-                      size={18}
-                      color={iconColor}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[
-                        filterSheet.selectorPillLabel,
-                        on && filterSheet.selectorPillLabelSelected,
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                    {on ? (
-                      <Check
-                        color={ICON_ACTIVE}
-                        size={17}
-                        strokeWidth={2.5}
-                      />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            <Text style={filterSheet.sectionLabel}>Date range</Text>
-            <View style={filterSheet.pillRowWrap}>
-              {DATE_PRESET_META.map(({ key, label, Icon }) => {
-                const on =
-                  key === "custom"
-                    ? filters.datePreset === "custom"
-                    : filters.datePreset === key;
-                return (
-                  <Pressable
-                    key={key}
-                    onPress={() =>
-                      key === "custom"
-                        ? handleFilterSheetDatePreset("custom")
-                        : handleFilterSheetDatePreset(key)
-                    }
-                    style={[
-                      filterSheet.selectorPill,
-                      on && filterSheet.selectorPillSelected,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <Icon
-                      size={18}
-                      color={on ? ICON_ACTIVE : ICON_MUTED}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[
-                        filterSheet.selectorPillLabel,
-                        on && filterSheet.selectorPillLabelSelected,
-                      ]}
-                    >
-                      {label}
-                    </Text>
-                    {on ? (
-                      <Check
-                        color={ICON_ACTIVE}
-                        size={17}
-                        strokeWidth={2.5}
-                      />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </View>
-
-            {filters.filterType !== "all" &&
-              filters.availableCategories.length > 0 ? (
-              <>
-                <Text style={filterSheet.sectionLabel}>Category</Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={filterSheet.chipsRow}
-                >
-                  {filters.availableCategories.map((cat) => {
-                    const on = filters.selectedCategory === cat;
-                    return (
-                      <Pressable
-                        key={cat}
-                        onPress={() => {
-                          filters.setSelectedCategory(on ? null : cat);
-                          void Haptics.impactAsync(
-                            Haptics.ImpactFeedbackStyle.Light
-                          );
-                        }}
-                        style={[
-                          filterSheet.chip,
-                          on ? filterSheet.chipOn : filterSheet.chipOff,
-                        ]}
-                        accessibilityRole="button"
-                        accessibilityState={{ selected: on }}
-                      >
-                        <Tag
-                          size={16}
-                          color={on ? ICON_ACTIVE : ICON_MUTED}
-                          strokeWidth={2.2}
-                        />
-                        <Text
-                          style={[
-                            filterSheet.chipText,
-                            on
-                              ? filterSheet.chipTextOn
-                              : filterSheet.chipTextOff,
-                          ]}
-                          numberOfLines={1}
-                        >
-                          {cat}
-                        </Text>
-                        {on ? (
-                          <Check
-                            color={ICON_ACTIVE}
-                            size={16}
-                            strokeWidth={2.5}
-                          />
-                        ) : null}
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </>
-            ) : null}
-
-            <Text style={filterSheet.sectionLabel}>Payment method</Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={filterSheet.chipsRow}
-            >
-              {PAYMENT_METHOD_ORDER.map((m) => {
-                const on = filters.selectedPaymentMethod === m;
-                const G = PAYMENT_METHOD_ICONS[m];
-                return (
-                  <Pressable
-                    key={m}
-                    onPress={() => {
-                      filters.setSelectedPaymentMethod(on ? null : m);
-                      void Haptics.impactAsync(
-                        Haptics.ImpactFeedbackStyle.Light
-                      );
-                    }}
-                    style={[
-                      filterSheet.chip,
-                      on ? filterSheet.chipOn : filterSheet.chipOff,
-                    ]}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected: on }}
-                  >
-                    <G
-                      size={16}
-                      color={on ? ICON_ACTIVE : ICON_MUTED}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[
-                        filterSheet.chipText,
-                        on
-                          ? filterSheet.chipTextOn
-                          : filterSheet.chipTextOff,
-                      ]}
-                      numberOfLines={1}
-                    >
-                      {PAYMENT_METHOD_LABELS[m]}
-                    </Text>
-                    {on ? (
-                      <Check
-                        color={ICON_ACTIVE}
-                        size={16}
-                        strokeWidth={2.5}
-                      />
-                    ) : null}
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
-
+    <ScrollView
+      style={filterSheet.scroll}
+      contentContainerStyle={filterSheet.scrollContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+    >
+      <Text style={[filterSheet.sectionLabel, { marginTop: 6 }]}>
+        Sort
+      </Text>
+      <View style={filterSheet.pillRowWrap}>
+        {SME_SORT_OPTIONS.map((opt) => {
+          const on = filters.sortBy === opt.id;
+          const Icon = opt.Icon;
+          return (
             <Pressable
-              style={filterSheet.clearAll}
+              key={opt.id}
               onPress={() => {
-                filters.clearAllFilters();
-                void Haptics.notificationAsync(
-                  Haptics.NotificationFeedbackType.Success
-                );
+                filters.setSortBy(opt.id);
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               }}
+              style={[
+                filterSheet.selectorPill,
+                on && filterSheet.selectorPillSelected,
+              ]}
               accessibilityRole="button"
-              accessibilityLabel="Clear all filters and reset sort"
+              accessibilityState={{ selected: on }}
             >
-              <Trash2 color="#FCA5A5" size={18} strokeWidth={2.2} />
-              <Text style={filterSheet.clearAllText}>Clear all</Text>
+              <Icon size={18} color={on ? ICON_ACTIVE : ICON_MUTED} strokeWidth={2.2} />
+              <Text
+                style={[
+                  filterSheet.selectorPillLabel,
+                  on && filterSheet.selectorPillLabelSelected,
+                ]}
+              >
+                {opt.label}
+              </Text>
+              {on ? <Check color={ICON_ACTIVE} size={17} strokeWidth={2.5} /> : null}
             </Pressable>
+          );
+        })}
+      </View>
+
+      <Text style={filterSheet.sectionLabel}>Transaction type</Text>
+      <View style={filterSheet.pillRowWrap}>
+        {(
+          [
+            ["all", "All", LayoutGrid] as const,
+            ["income", "Sales", ArrowUpRight] as const,
+            ["expense", "Expenses", ArrowDownRight] as const,
+          ] as const
+        ).map(([value, label, Icon]) => {
+          const on = filters.filterType === value;
+          const iconColor =
+            on && value === "income"
+              ? "#34D399"
+              : on && value === "expense"
+                ? "#FB7185"
+                : on
+                  ? ICON_ACTIVE
+                  : ICON_MUTED;
+          return (
+            <Pressable
+              key={value}
+              onPress={() => {
+                filters.setFilterType(value);
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              style={[
+                filterSheet.selectorPill,
+                on && filterSheet.selectorPillSelected,
+              ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+            >
+              <Icon size={18} color={iconColor} strokeWidth={2.2} />
+              <Text
+                style={[
+                  filterSheet.selectorPillLabel,
+                  on && filterSheet.selectorPillLabelSelected,
+                ]}
+              >
+                {label}
+              </Text>
+              {on ? <Check color={ICON_ACTIVE} size={17} strokeWidth={2.5} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+
+      <Text style={filterSheet.sectionLabel}>Date range</Text>
+      <View style={filterSheet.pillRowWrap}>
+        {DATE_PRESET_META.map(({ key, label, Icon }) => {
+          const on =
+            key === "custom"
+              ? filters.datePreset === "custom"
+              : filters.datePreset === key;
+          return (
+            <Pressable
+              key={key}
+              onPress={() => handleFilterSheetDatePreset(key as DatePreset)}
+              style={[
+                filterSheet.selectorPill,
+                on && filterSheet.selectorPillSelected,
+              ]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+            >
+              <Icon size={18} color={on ? ICON_ACTIVE : ICON_MUTED} strokeWidth={2.2} />
+              <Text
+                style={[
+                  filterSheet.selectorPillLabel,
+                  on && filterSheet.selectorPillLabelSelected,
+                ]}
+              >
+                {label}
+              </Text>
+              {on ? <Check color={ICON_ACTIVE} size={17} strokeWidth={2.5} /> : null}
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {filters.filterType !== "all" && filters.availableCategories.length > 0 ? (
+        <>
+          <Text style={filterSheet.sectionLabel}>Category</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={filterSheet.chipsRow}
+          >
+            {filters.availableCategories.map((cat) => {
+              const on = filters.selectedCategory === cat;
+              return (
+                <Pressable
+                  key={cat}
+                  onPress={() => {
+                    filters.setSelectedCategory(on ? null : cat);
+                    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+                  }}
+                  style={[filterSheet.chip, on ? filterSheet.chipOn : filterSheet.chipOff]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: on }}
+                >
+                  <Tag size={16} color={on ? ICON_ACTIVE : ICON_MUTED} strokeWidth={2.2} />
+                  <Text
+                    style={[
+                      filterSheet.chipText,
+                      on ? filterSheet.chipTextOn : filterSheet.chipTextOff,
+                    ]}
+                    numberOfLines={1}
+                  >
+                    {cat}
+                  </Text>
+                  {on ? <Check color={ICON_ACTIVE} size={16} strokeWidth={2.5} /> : null}
+                </Pressable>
+              );
+            })}
           </ScrollView>
+        </>
+      ) : null}
+
+      <Text style={filterSheet.sectionLabel}>Payment method</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={filterSheet.chipsRow}
+      >
+        {PAYMENT_METHOD_ORDER.map((m) => {
+          const on = filters.selectedPaymentMethod === m;
+          const G = PAYMENT_METHOD_ICONS[m];
+          return (
+            <Pressable
+              key={m}
+              onPress={() => {
+                filters.setSelectedPaymentMethod(on ? null : m);
+                void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+              }}
+              style={[filterSheet.chip, on ? filterSheet.chipOn : filterSheet.chipOff]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: on }}
+            >
+              <G size={16} color={on ? ICON_ACTIVE : ICON_MUTED} strokeWidth={2.2} />
+              <Text
+                style={[
+                  filterSheet.chipText,
+                  on ? filterSheet.chipTextOn : filterSheet.chipTextOff,
+                ]}
+                numberOfLines={1}
+              >
+                {PAYMENT_METHOD_LABELS[m]}
+              </Text>
+              {on ? <Check color={ICON_ACTIVE} size={16} strokeWidth={2.5} /> : null}
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      <Pressable
+        style={filterSheet.clearAll}
+        onPress={() => {
+          filters.clearAllFilters();
+          void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Clear all filters and reset sort"
+      >
+        <Trash2 color="#FCA5A5" size={18} strokeWidth={2.2} />
+        <Text style={filterSheet.clearAllText}>Clear all</Text>
+      </Pressable>
+    </ScrollView>
+  );
+
+  const typeOptions: SegmentOption<"all" | "income" | "expense">[] = [
+    { value: "all", label: "All", Icon: LayoutGrid },
+    { value: "income", label: "Sales", Icon: ArrowUpRight },
+    { value: "expense", label: "Expenses", Icon: ArrowDownRight },
+  ];
+
+  const categoryActive = filters.selectedCategory !== null;
+  const paymentActive = filters.selectedPaymentMethod !== null;
+  const dateActive = filters.datePreset !== "all";
+  const sortActive = filters.sortBy !== SME_TRANSACTION_SORT_DEFAULT;
+
+  const listHeader = (
+    <View style={styles.listHeader}>
+      <InputGroup className="bg-slate-900/40 border-slate-700 h-[48px] rounded-[14px]">
+        <InputGroup.Prefix className="pl-3">
+          <Search color="#64748b" size={18} />
+        </InputGroup.Prefix>
+        <InputGroup.Input
+          value={filters.searchQuery}
+          onChangeText={filters.setSearchQuery}
+          placeholder="Search transactions..."
+          placeholderTextColor="rgba(148, 163, 184, 0.4)"
+          className="flex-1 text-white text-sm"
+          style={{ fontSize: 14, lineHeight: 18 }}
+          // @ts-ignore
+          showSoftInputOnFocus={true}
+        />
+        {filters.searchQuery.length > 0 && (
+          <InputGroup.Suffix className="pr-3">
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Clear transaction search"
+              onPress={() => filters.setSearchQuery("")}
+              hitSlop={10}
+            >
+              <X color="#64748b" size={16} />
+            </Pressable>
+          </InputGroup.Suffix>
+        )}
+      </InputGroup>
+
+      <SegmentedControl
+        accessibilityLabel="Transaction type"
+        options={typeOptions}
+        value={filters.filterType}
+        onChange={filters.setFilterType}
+      />
+
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipRow}
+      >
+        <FilterChip
+          Icon={CalendarIcon}
+          label={dateChipLabel(filters.datePreset, filters.dateFrom, filters.dateTo)}
+          active={dateActive}
+          onPress={openFiltersSheet}
+          accessibilityLabel="Filter by date range"
+        />
+        <FilterChip
+          Icon={Tag}
+          label={filters.selectedCategory ?? "All categories"}
+          active={categoryActive}
+          onPress={openFiltersSheet}
+          accessibilityLabel="Filter by category"
+        />
+        <FilterChip
+          Icon={Wallet}
+          label={filters.selectedPaymentMethod ? PAYMENT_METHOD_LABELS[filters.selectedPaymentMethod] : "All methods"}
+          active={paymentActive}
+          onPress={openFiltersSheet}
+          accessibilityLabel="Filter by payment method"
+        />
+        <FilterChip
+          Icon={SME_SORT_OPTIONS.find((o) => o.id === filters.sortBy)?.Icon ?? ListFilter}
+          label={sortChipLabel(filters.sortBy)}
+          active={sortActive}
+          onPress={openFiltersSheet}
+          accessibilityLabel="Change sort order"
+        />
+        {filters.activeFilterCount > 0 ? (
+          <Pressable
+            onPress={filters.clearAllFilters}
+            accessibilityRole="button"
+            accessibilityLabel="Clear all transaction filters"
+            style={styles.clearChip}
+          >
+            <X size={14} color="#FCA5A5" strokeWidth={2.4} />
+            <Text style={styles.clearChipText}>Clear</Text>
+          </Pressable>
+        ) : null}
+      </ScrollView>
+
+    </View>
   );
 
   return (
-    <View
-      collapsable={usesIOS26NativeHeader() ? false : undefined}
-      style={styles.container}>
-      <ExpandedHeader
-        scrollY={scrollY}
+    <View style={styles.container}>
+      <StandardHeader
         title="Transactions"
-        subtitle="Manage your business cash flow"
+        centered
+        centeredSideWidth={TX_HEADER_SIDE_WIDTH}
         leading={<BackButton />}
+        bottom={
+          taskPattern ? (
+            <View style={styles.headerStrip}>
+              <SuggestionStrip
+                title={taskPattern.description}
+                subtitle={`${taskPattern.count}× in ${taskPattern.windowDays} days · about ${formatGHS(taskPattern.medianAmount)} each`}
+                actionLabel={suggestionButtonLabel(taskPattern)}
+                onAct={() => router.push({ pathname: "/(sme)/batch-transaction", params: suggestionRouteParams(taskPattern) })}
+                onDismiss={taskDismiss}
+              />
+            </View>
+          ) : undefined
+        }
+        bottomHeight={taskPattern ? TASK_STRIP_HEIGHT : undefined}
         actions={[
           <Pressable
             key="filters"
             accessibilityRole="button"
             accessibilityLabel="Filters and sort"
             accessibilityHint="Transaction type, date range, category, payment method, and sort order"
-            hitSlop={12}
+            hitSlop={8}
             onPress={openFiltersSheet}
+            style={styles.headerAction}
           >
-            <View className="w-11 h-11 items-center justify-center">
-              <ListFilter
-                color={
-                  filters.activeFilterCount > 0 ? ICON_ACTIVE : ICON_MUTED
-                }
-                size={22}
-              />
-              {filters.activeFilterCount > 0 ? (
-                <View className="absolute top-1 right-1 bg-emerald-500/25 border border-emerald-500/40 px-1 min-w-[18px] h-[18px] rounded-full items-center justify-center">
-                  <Text className="text-emerald-300 text-[10px] font-bold leading-none">
-                    {filters.activeFilterCount > 99
-                      ? "99+"
-                      : filters.activeFilterCount}
-                  </Text>
-                </View>
-              ) : null}
-            </View>
+            <ListFilter
+              color={filters.activeFilterCount > 0 ? ICON_ACTIVE : "#94A3B8"}
+              size={20}
+            />
           </Pressable>,
-          <Pressable
-            key="paste-momo"
-            accessibilityRole="button"
-            accessibilityLabel="Import pasted MoMo transaction messages"
-            accessibilityHint="Opens an on-device parser that creates drafts for review"
-            hitSlop={12}
-            onPress={() => router.push("/(sme)/import-momo-text")}
-          >
-            <ClipboardPaste color="#6EE7B7" size={22} />
-          </Pressable>,
-          <Pressable
-            key="scan-receipt"
-            accessibilityRole="button"
-            accessibilityLabel="Scan receipt with OCR.space"
-            accessibilityHint="Opens receipt scanning and asks before sending an image to OCR.space"
-            hitSlop={12}
-            onPress={() => router.push("/(sme)/scan-receipt")}
-          >
-            <ScanLine color="#6EE7B7" size={22} />
-          </Pressable>,
-          ...(filteredTransactions.length > 0
-            ? [
-              <Pressable
-                key="csv"
-                accessibilityRole="button"
-                accessibilityLabel={isExporting ? "Preparing CSV export" : "Export filtered transactions as CSV"}
-                accessibilityState={{ disabled: isExporting, busy: isExporting }}
-                accessibilityLiveRegion="polite"
-                disabled={isExporting}
-                hitSlop={12}
-                onPress={() => void onExportCsv()}
-              >
-                {isExporting ? <Text className="text-emerald-300 text-xs">Preparing…</Text> : <Share2 color="#6EE7B7" size={22} />}
-              </Pressable>,
-            ]
-            : []),
+          <SmeAddMenu
+            key="add"
+            onAddEntries={() => router.push("/(sme)/batch-transaction")}
+            onPasteMomo={() => router.push("/(sme)/import-momo-text")}
+            onScanReceipt={() => router.push("/(sme)/scan-receipt")}
+          />,
         ]}
-        bottom={
-          <View className="gap-3 px-5 flex-1 justify-center">
-            <InputGroup className="bg-slate-900/40 border-slate-700 h-[48px] rounded-[14px]">
-              <InputGroup.Prefix className="pl-3">
-                <Search color="#64748b" size={18} />
-              </InputGroup.Prefix>
-              <InputGroup.Input
-                value={filters.searchQuery}
-                onChangeText={filters.setSearchQuery}
-                placeholder="Search transactions..."
-                placeholderTextColor="rgba(148, 163, 184, 0.4)"
-                className="flex-1 text-white text-sm"
-                style={{ fontSize: 14, lineHeight: 18 }}
-                // @ts-ignore
-                showSoftInputOnFocus={true}
-              />
-              {filters.searchQuery.length > 0 && (
-                <InputGroup.Suffix className="pr-3">
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear transaction search"
-                    onPress={() => filters.setSearchQuery("")}
-                    hitSlop={10}
-                  >
-                    <X color="#64748b" size={16} />
-                  </Pressable>
-                </InputGroup.Suffix>
-              )}
-            </InputGroup>
-
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.pillsScrollContent}
-            >
-              {activePills.map((pill) => {
-                const showRemove =
-                  pill.kind !== "sort" ||
-                  filters.sortBy !== SME_TRANSACTION_SORT_DEFAULT;
-                return (
-                  <View
-                    key={pill.key}
-                    className="flex-row items-center rounded-full border border-white/12 bg-slate-900/55 max-w-[300px]"
-                  >
-                    <View className="w-10 h-10 rounded-full bg-white/10 items-center justify-center ml-1 my-1">
-                      <TxFilterPillGlyph pill={pill} sortBy={filters.sortBy} />
-                    </View>
-                    <Text
-                      className="text-slate-200 text-xs font-semibold px-2.5 flex-shrink"
-                      numberOfLines={1}
-                      style={{ maxWidth: 200 }}
-                    >
-                      {pill.label}
-                    </Text>
-                    {showRemove ? (
-                      <Pressable
-                        onPress={() => {
-                          void Haptics.impactAsync(
-                            Haptics.ImpactFeedbackStyle.Light
-                          );
-                          pill.onRemove();
-                        }}
-                        hitSlop={10}
-                        accessibilityRole="button"
-                        accessibilityLabel={`Remove ${pill.label}`}
-                        className="w-10 h-10 rounded-full items-center justify-center mr-0.5 bg-white/5"
-                      >
-                        <X color="#94A3B8" size={15} strokeWidth={2.5} />
-                      </Pressable>
-                    ) : (
-                      <View className="w-2" />
-                    )}
-                  </View>
-                );
-              })}
-            </ScrollView>
-          </View>
-        }
-        bottomHeight={headerBottomHeight}
       />
 
-      <Animated.FlatList
+      <FlatList
         data={filteredTransactions}
         keyExtractor={(item) => item.id}
         renderItem={renderTransaction}
-        onScroll={scrollHandler}
-        scrollEventThrottle={16}
-        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
-        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
-        removeClippedSubviews={Platform.OS === "android"}
         contentContainerStyle={{
-          paddingTop: listPaddingTop,
+          paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top, { bottomHeight: taskPattern ? TASK_STRIP_HEIGHT : 0 }),
           paddingHorizontal: 20,
-          paddingBottom: insets.bottom + 100,
+          paddingBottom: insets.bottom + 120,
           gap: 12,
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <PullRefreshControl
-            pullY={pullY} scrollY={scrollY}
+          <RefreshControl
             refreshing={refreshing}
             onRefresh={onRefresh}
+            tintColor="#10B981"
+            colors={["#10B981"]}
           />
         }
-        ListHeaderComponent={
-          <PullRefreshRow pullY={pullY} refreshing={refreshing} />
-        }
+        ListHeaderComponent={listHeader}
         ListEmptyComponent={
-          <View className="items-center justify-center pt-20 gap-4 px-4" accessibilityLiveRegion="polite">
+          <View className="items-center justify-center pt-16 gap-4 px-4" accessibilityLiveRegion="polite">
             <View className="w-20 h-20 rounded-full bg-white/5 items-center justify-center">
               <CalendarIcon color="#334155" size={40} />
             </View>
@@ -1134,33 +951,36 @@ export default function TransactionsScreen() {
               {sme.error ? (
                 <Text accessibilityRole="alert" className="text-rose-300 text-sm text-center">{sme.error}</Text>
               ) : filters.activeFilterCount > 0 ? (
-                <>
-                  <Text className="text-slate-500 text-sm text-center">
-                    {filters.activeFilterCount} filter
-                    {filters.activeFilterCount !== 1 ? "s" : ""} applied — try
-                    clearing filters.
-                  </Text>
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear all transaction filters"
-                    onPress={filters.clearAllFilters}
-                    className="mt-1 px-5 py-3 rounded-full bg-emerald-500/15 border border-emerald-500/40"
-                  >
-                    <Text className="text-emerald-400 font-bold text-sm">
-                      Clear filters
-                    </Text>
-                  </Pressable>
-                </>
+                <Text className="text-slate-500 text-sm text-center">
+                  {filters.activeFilterCount} filter
+                  {filters.activeFilterCount !== 1 ? "s" : ""} applied. Try clearing them.
+                </Text>
               ) : (
                 <Text className="text-slate-600 text-sm text-center px-6">
-                  Try adjusting your search or add your first business
-                  transaction.
+                  Try adjusting your search or add your first business transaction.
                 </Text>
               )}
             </View>
           </View>
-        } {...headerScrollIndicator}
+        }
       />
+
+      {filteredTransactions.length > 0 ? (
+        <View style={[styles.exportFooter, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={isExporting ? "Preparing CSV export" : "Export filtered transactions as CSV"}
+            accessibilityState={{ disabled: isExporting, busy: isExporting }}
+            accessibilityLiveRegion="polite"
+            disabled={isExporting}
+            onPress={() => void onExportCsv()}
+            style={[styles.exportButton, isExporting && styles.exportButtonBusy]}
+          >
+            <Share2 color="#020617" size={18} strokeWidth={2.2} />
+            <Text style={styles.exportButtonText}>{isExporting ? "Preparing CSV…" : "Export CSV"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {Platform.OS === "ios" ? (
         <CustomBottomSheet
@@ -1236,20 +1056,6 @@ export default function TransactionsScreen() {
           />
         )}
       </CediCalendarPickerModal>
-
-      <View
-        style={{ position: "absolute", bottom: insets.bottom + 20, right: 20 }}
-      >
-        <Pressable
-          style={[styles.fab]}
-          accessibilityRole="button"
-          accessibilityLabel="Add business transactions"
-          accessibilityHint="Opens the transaction entry form."
-          onPress={() => router.push("/(sme)/batch-transaction")}
-        >
-          <Plus color="white" size={28} />
-        </Pressable>
-      </View>
     </View>
   );
 }
@@ -1402,13 +1208,6 @@ const modalFooter = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "space-between",
   },
-  btn: {
-    flex: 1,
-    paddingVertical: 14,
-    borderRadius: 999,
-    alignItems: "center",
-    minWidth: 120,
-  },
   btnGhost: {
     backgroundColor: "rgba(148, 163, 184, 0.12)",
     borderWidth: 1,
@@ -1452,27 +1251,100 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#000",
   },
-  pillsScrollContent: {
+  headerAction: {
+    minWidth: 44,
+    minHeight: 44,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  listHeader: {
+    gap: 14,
+    marginBottom: 6,
+  },
+  chipRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    minHeight: SME_TX_FILTERS_PILLS_ROW_H,
+    paddingRight: 4,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 7,
+    height: 40,
+    paddingLeft: 12,
+    paddingRight: 10,
+    borderRadius: 20,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  chipOn: {
+    backgroundColor: "rgba(16, 185, 129, 0.16)",
+    borderColor: "rgba(52, 211, 153, 0.55)",
+  },
+  chipOff: {
+    backgroundColor: "rgba(255, 255, 255, 0.04)",
+    borderColor: "rgba(148, 163, 184, 0.18)",
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: "400",
+    maxWidth: 150,
+  },
+  chipTextOn: {
+    color: "#A7F3D0",
+  },
+  chipTextOff: {
+    color: "#CBD5E1",
+  },
+  clearChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    height: 38,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: "rgba(248, 113, 113, 0.35)",
+    backgroundColor: "rgba(248, 113, 113, 0.08)",
+  },
+  clearChipText: {
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#FCA5A5",
+  },
+  headerStrip: {
+    paddingHorizontal: 20,
+    paddingTop: 4,
+    paddingBottom: 6,
   },
   txCard: {
     padding: 16,
     borderRadius: 24,
   },
-  fab: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    backgroundColor: "#10B981",
-    justifyContent: "center",
+  exportFooter: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    backgroundColor: "rgba(0, 0, 0, 0.92)",
+  },
+  exportButton: {
+    flexDirection: "row",
     alignItems: "center",
-    elevation: 4,
-    shadowColor: "#10B981",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
+    justifyContent: "center",
+    gap: 8,
+    height: 52,
+    borderRadius: 999,
+    backgroundColor: "#10B981",
+  },
+  exportButtonBusy: {
+    opacity: 0.6,
+  },
+  exportButtonText: {
+    fontSize: 16,
+    fontWeight: "400",
+    color: "#020617",
   },
 });

@@ -22,7 +22,7 @@ export function coerceTransportToNeeds(
   return { ...raw, categories, recurringExpenses };
 }
 
-function isWantsOthers(name: string, bucket: string): boolean {
+export function isWantsOthers(name: string, bucket: string): boolean {
   return (
     bucket === "wants" &&
     name.trim().toLowerCase() === WANTS_OTHERS_CATEGORY_NAME.toLowerCase()

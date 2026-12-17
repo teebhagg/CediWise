@@ -38,7 +38,7 @@ export async function groqChatCompletion(opts: {
         Authorization: `Bearer ${opts.apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ ...bodyBase, model }),
+      body: JSON.stringify({ ...bodyBase, model, ...(model.includes("gpt-oss") ? { reasoning_effort: "low" } : {}) }),
       signal: AbortSignal.timeout(Math.max(1, opts.timeoutMs ?? 30_000)),
     });
     // Keep the request timeout active while the body is consumed, and let

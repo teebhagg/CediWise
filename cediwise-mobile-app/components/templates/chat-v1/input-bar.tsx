@@ -15,6 +15,8 @@ interface InputBarProps {
   maxLength?: number;
   initialValue?: string;
   autoFocus?: boolean;
+  busy?: boolean;
+  onStop?: () => void;
 }
 
 export const InputBar: React.FC<InputBarProps> = ({
@@ -24,6 +26,8 @@ export const InputBar: React.FC<InputBarProps> = ({
   maxLength = 2000,
   initialValue = "",
   autoFocus = false,
+  busy = false,
+  onStop,
 }: InputBarProps) => {
   const screen = useResponsive();
 
@@ -105,6 +109,13 @@ export const InputBar: React.FC<InputBarProps> = ({
 
         <View style={styles.bottomRow}>
           <View style={styles.rightIcons}>
+              {busy && onStop ? (
+                <Pressable onPress={onStop} accessibilityRole="button" accessibilityLabel="Stop response">
+                  <View style={[styles.voiceCircle, { width: circleSize, height: circleSize, borderRadius: circleSize / 2, backgroundColor: "#334155" }]}>
+                    <Ionicons name="stop" size={iconSize} color="#F8FAFC" />
+                  </View>
+                </Pressable>
+              ) : (
               <Pressable
                 onPress={handleOnPress}
                 disabled={disabled || !value.trim()}
@@ -128,6 +139,7 @@ export const InputBar: React.FC<InputBarProps> = ({
                   />
                 </LinearGradient>
               </Pressable>
+              )}
           </View>
         </View>
       </View>

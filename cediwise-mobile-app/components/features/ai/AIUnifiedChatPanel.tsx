@@ -1,5 +1,7 @@
+import { getCachedChat, loadStoredChat, saveChat } from "@/utils/aiChatCache";
 import { AIActionCard } from "@/components/features/ai/AIActionCard";
 import { AIChatHistoryPopover } from "@/components/features/ai/AIChatHistoryPopover";
+import { ChatMessageActionSheet } from "@/components/features/ai/ChatMessageActionSheet";
 import { BackButton } from "@/components/BackButton";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import {
@@ -35,6 +37,7 @@ import * as Haptics from "expo-haptics";
 import { useFocusEffect } from "expo-router";
 import React, {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -46,9 +49,11 @@ import {
   Platform,
   Share,
   View,
+  Text,
   type ViewStyle,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+import { Pressable } from "@/components/PlatformPressable";
 import {
   Bubble,
   GiftedChat,
@@ -146,6 +151,8 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   const [messages, setMessages] = useState<BudgetGiftedMessage[]>([]);
   const loadingRef = useRef(false);
   const [busy, setBusy] = useState(false);
+  const [editDraft, setEditDraft] = useState<string | undefined>(undefined);
+  const [actionTarget, setActionTarget] = useState<IMessage | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
   /** Hide welcome spinner while loading history after "New chat" (empty session). */
   const [suppressWelcomeHistorySpinner, setSuppressWelcomeHistorySpinner] =
@@ -153,29 +160,48 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
   const [limitMsg, setLimitMsg] = useState<string | null>(null);
   const [historyOpen, setHistoryOpen] = useState(false);
 
+  // Read by the focus effect without making a usage update re-run it.
+  const remainingRef = useRef(remainingChats);
+  remainingRef.current = remainingChats;
+
   useFocusEffect(
     useCallback(() => {
       analytics.aiChatSessionOpened({
         remaining:
-          typeof remainingChats === "number" ? String(remainingChats) : "",
+          typeof remainingRef.current === "number" ? String(remainingRef.current) : "",
         context: contextType,
       });
 
       const load = async () => {
         if (!userId || !sessionId) return;
-        setHistoryLoading(true);
-        setMessages([]);
-        try {
-          const [history, usage] = await Promise.all([
-            fetchChatHistory(userId, sessionId),
-            fetchChatUsage(userId),
-          ]);
-
-          if (history.length > 0) {
-            setMessages(history);
+        // Re-focusing a session that is already live must not replace its messages with an older copy.
+        let needsServer = false;
+        if (loadedSessionRef.current !== sessionId) {
+          const cached = getCachedChat(userId, sessionId) ?? (await loadStoredChat(userId, sessionId));
+          loadedSessionRef.current = sessionId;
+          if (cached) {
+            setMessages(cached);
+          } else {
+            needsServer = true;
+            setHistoryLoading(true);
+            setMessages([]);
           }
-          if (usage) {
-            setUsageMeta(usage.remaining, usage.limit);
+        }
+        try {
+          if (needsServer) {
+            const [history, usage] = await Promise.all([
+              fetchChatHistory(userId, sessionId),
+              fetchChatUsage(userId),
+            ]);
+            if (loadedSessionRef.current !== sessionId) return;
+            if (history.length > 0) {
+              setMessages(history);
+              saveChat(userId, sessionId, history);
+            }
+            if (usage) setUsageMeta(usage.remaining, usage.limit);
+          } else {
+            const usage = await fetchChatUsage(userId);
+            if (usage) setUsageMeta(usage.remaining, usage.limit);
           }
         } catch (e) {
           console.error("Failed to load AI history/usage:", e);
@@ -189,8 +215,17 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
       return () => {
         abortRef.current?.abort();
       };
-    }, [userId, sessionId, contextType, remainingChats, setUsageMeta]),
+    }, [userId, sessionId, contextType, setUsageMeta]),
   );
+
+  // Save after messages settle (debounced, so streaming tokens do not write to storage each time).
+  const loadedSessionRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!userId || !sessionId || messages.length === 0) return;
+    if (loadedSessionRef.current !== sessionId) return;
+    const timer = setTimeout(() => saveChat(userId, sessionId, messages), 800);
+    return () => clearTimeout(timer);
+  }, [messages, userId, sessionId]);
 
   const giftedUser = useMemo(
     () => ({
@@ -270,6 +305,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
 
       let streamed = "";
 
+      try {
       await sendAiChatTurn({
         supabaseUrl,
         anonKey,
@@ -326,13 +362,14 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
         },
         onHttpError: (status, body) => {
           const consentRequired = status === 403 && body.includes("ai_consent_required");
+          const stopped = body.includes("aborted by user");
           setMessages((prev) =>
             prev.map((m) =>
               m._id === assistantId
                 ? {
                   ...m,
                   text:
-                    streamed || (consentRequired
+                    streamed || (stopped ? "Stopped." : consentRequired
                       ? "AI assistance is off. Open Profile → AI privacy and choose whether to enable it."
                       : `I'm having trouble connecting right now. Please try again in a moment.`),
                 }
@@ -341,9 +378,11 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           );
         },
       });
-
-      loadingRef.current = false;
-      setBusy(false);
+      } finally {
+        // Always unlock the composer, even if the request threw or timed out.
+        loadingRef.current = false;
+        setBusy(false);
+      }
     },
     [
       activeCycleId,
@@ -374,27 +413,19 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
     }
   }, [historyLoading, messages.length, initialMessage, runSend]);
 
+  // Edit re-opens a sent message in the composer and drops it with the replies after it.
+  const editMessage = useCallback((message: IMessage) => {
+    const text = String(message.text);
+    setMessages((prev) => {
+      const idx = prev.findIndex((m) => m._id === message._id);
+      return idx < 0 ? prev : prev.slice(0, idx);
+    });
+    setEditDraft(text);
+  }, []);
+
   const handleBubbleLongPress = useCallback((_context: any, message: IMessage) => {
     if (!message.text) return;
-    Alert.alert(
-      "Message Actions",
-      undefined,
-      [
-        {
-          text: "Copy Text",
-          onPress: () => Clipboard.setStringAsync(message.text),
-        },
-        {
-          text: "Share",
-          onPress: () => Share.share({ message: message.text }),
-        },
-        {
-          text: "Cancel",
-          style: "cancel",
-        },
-      ],
-      { cancelable: true },
-    );
+    setActionTarget(message);
   }, []);
 
   const renderBubble = useCallback(
@@ -547,7 +578,6 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
         <View style={{ marginBottom: chatTheme.messageRowGap, flexShrink: 1 }}>
           <Bubble
             {...(bubbleProps as unknown as React.ComponentProps<typeof Bubble>)}
-            onLongPress={handleBubbleLongPress}
             containerStyle={{
               right: { paddingRight: 14, paddingLeft: 14, marginTop: 0 },
               left: { paddingLeft: 0, paddingRight: 14, marginTop: 0 },
@@ -636,8 +666,14 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
 
   const headerSubtitle =
     remainingChats != null && chatLimit != null
-      ? `${remainingChats}/${chatLimit} chats left today`
+      ? `${remainingChats} of ${chatLimit} chats left today`
       : undefined;
+  // One quota per user per day, shared by every session, so a new chat does not reset it.
+  const startNewChat = () => {
+    setSuppressWelcomeHistorySpinner(true);
+    resetSession();
+    setMessages([]);
+  };
 
   const topChromeHeight = insets.top + (Platform.OS === "ios" ? 64 : 76);
   const composerDisabled = busy || !!limitMsg;
@@ -667,8 +703,16 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           }
           nativeActions={[
             {
+              id: "chat-new",
+              systemImage: "square.and.pencil",
+              label: "New chat",
+              accessibilityLabel: "Start a new chat",
+              onPress: startNewChat,
+            },
+            {
               id: "chat-history",
               systemImage: "clock",
+              label: "History",
               accessibilityLabel: "Chat history",
               onPress: () => setHistoryOpen(true),
             },
@@ -687,11 +731,12 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
         keyboardVerticalOffset={0}>
         <BudgetChatV1
           messages={messages}
+          onLongPressMessage={handleBubbleLongPress}
           giftedUser={giftedUser as IMessage["user"]}
           topChromeHeight={topChromeHeight}
           chipOptions={[]}
           welcomeTitle="CediWise AI"
-          welcomeSubtitle={contextType === 'debt' ? "Your debt-free journey starts here. Ask about repayment strategies, progress, or how to clear your debts faster." : "Your personal finance advisor. Ask me anything about your budget, spending, or how to save more."}
+          welcomeSubtitle={contextType === 'debt' ? "Ask about paying off debt faster." : "Ask about your budget or spending."}
           onSendPlain={(t) => {
             void runSend(t);
           }}
@@ -717,12 +762,15 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
             )
           }
           limitBanner={limitMsg}
+          quotaLabel={headerSubtitle ?? null}
+          busy={busy}
+          onStop={() => abortRef.current?.abort()}
           welcomeLoading={
             historyLoading && !suppressWelcomeHistorySpinner
           }
           composerDisabled={composerDisabled}
           composerPlaceholder={contextType === 'debt' ? "Ask about your debts..." : "Ask about your budget..."}
-          initialDraft={initialDraft}
+          initialDraft={editDraft ?? initialDraft}
           headerTitle={contextType === 'debt' ? "Debt Assistant" : "CediWise AI"}
           headerSubtitle={headerSubtitle}
           onClose={() => {
@@ -731,27 +779,41 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           }}
           onRegenerate={handleRegenerate}
           renderHeaderActions={() => (
+            <>
+              {Platform.OS !== "ios" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Start a new chat"
+                  onPress={startNewChat}
+                  style={{ paddingHorizontal: 12, paddingVertical: 6, marginRight: 8, borderRadius: 999, borderWidth: 1, borderColor: "rgba(16,185,129,0.3)" }}>
+                  <Text style={{ color: "#A7F3D0", fontSize: 13 }}>New chat</Text>
+                </Pressable>
+              ) : null}
             <AIChatHistoryPopover
               userId={userId}
               currentSessionId={sessionId}
               open={Platform.OS === "ios" ? historyOpen : undefined}
               onOpenChange={Platform.OS === "ios" ? setHistoryOpen : undefined}
               renderTrigger={Platform.OS !== "ios"}
-              onNewChat={() => {
-                setSuppressWelcomeHistorySpinner(true);
-                resetSession();
-                setMessages([]);
-              }}
+              onNewChat={startNewChat}
               onSelectSession={(sid) => {
                 setSuppressWelcomeHistorySpinner(false);
                 useAIChatShellStore.setState({ sessionId: sid });
               }}
             />
+            </>
           )}
           renderBubble={renderBubble}
         />
       </KeyboardAvoidingView>
       </View>
+      <ChatMessageActionSheet
+        message={actionTarget ? { text: String(actionTarget.text), isUser: actionTarget.user._id === USER_ID } : null}
+        onClose={() => setActionTarget(null)}
+        onCopy={() => { if (actionTarget) void Clipboard.setStringAsync(String(actionTarget.text)); }}
+        onShare={() => { if (actionTarget) void Share.share({ message: String(actionTarget.text) }); }}
+        onEdit={() => { if (actionTarget) editMessage(actionTarget); }}
+      />
     </>
   );
 }

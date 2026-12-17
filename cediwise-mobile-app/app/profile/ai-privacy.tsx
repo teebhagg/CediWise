@@ -16,6 +16,7 @@ import { supabase } from "@/utils/supabase";
 import { useAIAnalysisStore } from "@/stores/aiAnalysisStore";
 import { useAIChatShellStore } from "@/stores/aiChatShellStore";
 import { cancelAIGeneratedExpenseReminders } from "@/services/notifications";
+import { clearChatCache } from "@/utils/aiChatCache";
 
 const POLICY_VERSION = "2026-12-11-v1";
 
@@ -79,6 +80,7 @@ export default function AIPrivacyScreen() {
       await AsyncStorage.removeItem(`cediwise_ai_analysis_${user.id}`).catch(() => undefined);
       useAIAnalysisStore.getState().clear();
       useAIChatShellStore.getState().resetForLogout();
+      await clearChatCache();
       localRemindersCancelled = await cancelAIGeneratedExpenseReminders();
     }
     setSaving(false);
@@ -109,13 +111,13 @@ export default function AIPrivacyScreen() {
             <Text className="text-emerald-100 font-semibold">Your choice controls AI processing</Text>
           </View>
           <Text className="text-slate-200 text-sm leading-6">
-            When enabled, the financial context needed for a request, such as budget categories, totals, recent transactions, or the text you send to AI chat, may be sent to Groq. This includes background AI budget nudges and weekly reminders when those notifications are enabled. Groq may retain or access inference data for reliability and abuse monitoring for up to 30 days. CediWise retains AI chat history, generated memory, and related context for up to 90 days.
+            AI uses your budget and recent transactions. It may send them to Groq.
           </Text>
           <Text className="text-slate-300 text-sm leading-6">
-            AI responses are educational decision support. Review them before acting; they are not financial, investment, or tax determinations. You can withdraw consent here at any time. Withdrawal deletes stored AI chat history, memory, cached analysis, and daily AI usage records, and removes identifying links from retained AI cost records.
+            Turning it off deletes your AI chat history and memory.
           </Text>
           <Text className="text-slate-400 text-xs leading-5">
-            A minimal record of your consent choice and policy version is kept for accountability until your account is deleted. The month-to-date AI provider-cost total may remain linked to your account through the end of the current calendar month so withdrawing and re-enabling cannot reset the monthly usage ceiling; it is then deleted.
+            Groq keeps data up to 30 days. CediWise keeps AI chat up to 90 days.
           </Text>
         </Card>
 

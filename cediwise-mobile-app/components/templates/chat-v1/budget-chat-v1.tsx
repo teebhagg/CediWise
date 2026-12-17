@@ -61,8 +61,10 @@ export type BudgetChatV1Props = {
   /** Shown above the expanding composer (e.g. horizontal quick prompts). */
   renderAboveComposer?: React.ReactNode;
   limitBanner?: string | null;
-  /** Always-visible quota line, e.g. "3 of 5 chats left today". */
-  quotaLabel?: string | null;
+  /** Always-visible daily chat quota shown above the conversation. */
+  quota?: { remaining: number; limit: number } | null;
+  /** Reserves the top band for a shared StandardHeader rendered by the caller. */
+  headerSpacerHeight?: number;
   /** Request in flight: the send button becomes Stop. */
   busy?: boolean;
   onStop?: () => void;
@@ -92,7 +94,8 @@ export function BudgetChatV1({
   onLongPressMessage,
   renderAboveComposer,
   limitBanner,
-  quotaLabel,
+  quota,
+  headerSpacerHeight,
   busy,
   onStop,
   welcomeLoading,
@@ -166,12 +169,12 @@ export function BudgetChatV1({
       layoutHeight.current = nativeEvent.layout.height;
     },
     contentContainerStyle: {
-      // Clears the quota pill so the first message is not drawn under it.
+      // Clears the quota meter so the first message is not drawn under it.
       paddingTop: screen.rv({
         compact: 8,
         medium: 24,
         expanded: 32,
-      }) + (quotaLabel ? 52 : 0),
+      }) + (quota ? 56 : 0),
       paddingBottom: screen.rv({
         compact: 12,
         medium: 20,
@@ -298,21 +301,21 @@ export function BudgetChatV1({
         end={{ x: 1, y: 1 }}
         style={StyleSheet.absoluteFill}
       />
-      <ChatHeader
-        mode="sheet"
-        unifiedHeader
-        title={headerTitle}
-        subtitle={headerSubtitle}
-        onClosePress={onClose}
-        backgroundColor={surfaceColor}
-        renderActions={renderHeaderActions}
-      />
+      {headerSpacerHeight != null ? (
+        <View style={{ height: headerSpacerHeight }} />
+      ) : (
+        <ChatHeader
+          mode="sheet"
+          unifiedHeader
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          onClosePress={onClose}
+          backgroundColor={surfaceColor}
+          renderActions={renderHeaderActions}
+        />
+      )}
 
-      {quotaLabel ? (
-        <View style={styles.quotaPill}>
-          <Text style={styles.quotaText}>{quotaLabel}</Text>
-        </View>
-      ) : null}
+      {quota ? <QuotaMeter remaining={quota.remaining} limit={quota.limit} /> : null}
 
       {limitBanner ? (
         <View style={styles.limitPill}>
@@ -462,21 +465,41 @@ export function BudgetChatV1({
   );
 }
 
+/** Daily chat quota: count left plus a bar; turns amber when few are left. */
+function QuotaMeter({ remaining, limit }: { remaining: number; limit: number }) {
+  const ratio = limit > 0 ? Math.min(1, Math.max(0, remaining / limit)) : 0;
+  const low = remaining <= 3;
+  const tone = low ? "#FBBF24" : "#34D399";
+  return (
+    <View style={styles.quotaMeter} accessibilityRole="text" accessibilityLabel={`${remaining} of ${limit} chats left today`}>
+      <View style={styles.quotaRow}>
+        <Text style={styles.quotaLabel}>Chats left today</Text>
+        <Text style={[styles.quotaCount, { color: tone }]}>{remaining} of {limit}</Text>
+      </View>
+      <View style={styles.quotaTrack}>
+        <View style={[styles.quotaFill, { width: `${ratio * 100}%`, backgroundColor: tone }]} />
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  quotaPill: {
-    alignSelf: "center",
+  quotaMeter: {
+    marginHorizontal: 20,
     marginTop: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 999,
-    borderWidth: 1,
-    borderColor: "rgba(16,185,129,0.3)",
-    backgroundColor: "rgba(16,185,129,0.12)",
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(148,163,184,0.16)",
+    backgroundColor: "#0F172A",
+    gap: 8,
   },
-  quotaText: {
-    color: "#A7F3D0",
-    fontSize: 12,
-  },
+  quotaRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  quotaLabel: { color: "#CBD5E1", fontSize: 13, fontFamily: "Figtree-Medium" },
+  quotaCount: { color: "#34D399", fontSize: 13, fontVariant: ["tabular-nums"], fontFamily: "Figtree-Bold" },
+  quotaTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(148,163,184,0.18)", overflow: "hidden" },
+  quotaFill: { height: "100%", borderRadius: 2 },
   container: {
     flex: 1,
     overflow: "hidden",

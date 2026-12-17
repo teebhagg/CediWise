@@ -149,6 +149,8 @@ const HEADER_SYSTEM_IMAGES = {
 
 const HEADER_ICON_COMPONENTS = {
   Bell: "bell",
+  Clock: "clock",
+  Plus: "plus",
   BookOpen: "book.closed",
   Calendar: "calendar",
   CalendarDays: "calendar",

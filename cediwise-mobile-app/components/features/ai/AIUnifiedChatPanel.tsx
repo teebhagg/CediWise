@@ -1,6 +1,6 @@
 import { getCachedChat, loadStoredChat, saveChat } from "@/utils/aiChatCache";
 import { AIActionCard } from "@/components/features/ai/AIActionCard";
-import { AIChatHistoryPopover } from "@/components/features/ai/AIChatHistoryPopover";
+import { AIChatHistorySheet } from "@/components/features/ai/AIChatHistorySheet";
 import { ChatMessageActionSheet } from "@/components/features/ai/ChatMessageActionSheet";
 import { BackButton } from "@/components/BackButton";
 import { StandardHeader } from "@/components/CediWiseHeader";
@@ -54,6 +54,8 @@ import {
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Pressable } from "@/components/PlatformPressable";
+import { Clock, Plus } from "lucide-react-native";
+import { StyleSheet } from "react-native";
 import {
   Bubble,
   GiftedChat,
@@ -64,6 +66,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const USER_ID = AI_CHAT_USER_ID;
 const AI_ID = AI_CHAT_ASSISTANT_ID;
+/** Same side width and action style as the expenses header, so the two screens match. */
+const CHAT_HEADER_SIDE_WIDTH = 128;
+const chatHeaderStyles = StyleSheet.create({
+  actionTrigger: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
+});
 
 const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
@@ -675,7 +682,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
     setMessages([]);
   };
 
-  const topChromeHeight = insets.top + (Platform.OS === "ios" ? 64 : 76);
+  const topChromeHeight = insets.top + 64;
   const composerDisabled = busy || !!limitMsg;
 
   const lastAssistantMsgWithChips = useMemo(() => {
@@ -690,35 +697,39 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
 
   return (
     <>
-      {Platform.OS === "ios" ? (
-        <StandardHeader
-          title={contextType === "debt" ? "Debt Assistant" : "CediWise AI"}
-          leading={
-            <BackButton
-              onPress={() => {
-                abortRef.current?.abort();
-                onClose();
-              }}
-            />
-          }
-          nativeActions={[
-            {
-              id: "chat-new",
-              systemImage: "square.and.pencil",
-              label: "New chat",
-              accessibilityLabel: "Start a new chat",
-              onPress: startNewChat,
-            },
-            {
-              id: "chat-history",
-              systemImage: "clock",
-              label: "History",
-              accessibilityLabel: "Chat history",
-              onPress: () => setHistoryOpen(true),
-            },
-          ]}
-        />
-      ) : null}
+      <StandardHeader
+        title={contextType === "debt" ? "Debt Assistant" : "CediWise AI"}
+        centered
+        centeredSideWidth={CHAT_HEADER_SIDE_WIDTH}
+        leading={
+          <BackButton
+            onPress={() => {
+              abortRef.current?.abort();
+              onClose();
+            }}
+          />
+        }
+        actions={[
+          <Pressable
+            key="new-chat"
+            {...({ variant: "primary" } as object)}
+            onPress={startNewChat}
+            style={chatHeaderStyles.actionTrigger}
+            className="rounded-full bg-emerald-500"
+            accessibilityLabel="Start a new chat"
+            accessibilityRole="button">
+            <Plus size={20} color="#020617" />
+          </Pressable>,
+          <Pressable
+            key="history"
+            onPress={() => setHistoryOpen(true)}
+            style={chatHeaderStyles.actionTrigger}
+            accessibilityLabel="Chat history"
+            accessibilityRole="button">
+            <Clock size={20} color="#94a3b8" />
+          </Pressable>,
+        ]}
+      />
       <View
         style={{
           flex: 1,
@@ -762,7 +773,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
             )
           }
           limitBanner={limitMsg}
-          quotaLabel={headerSubtitle ?? null}
+          quota={remainingChats != null && chatLimit != null ? { remaining: remainingChats, limit: chatLimit } : null}
           busy={busy}
           onStop={() => abortRef.current?.abort()}
           welcomeLoading={
@@ -778,35 +789,21 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
             onClose();
           }}
           onRegenerate={handleRegenerate}
-          renderHeaderActions={() => (
-            <>
-              {Platform.OS !== "ios" ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Start a new chat"
-                  onPress={startNewChat}
-                  style={{ paddingHorizontal: 12, paddingVertical: 6, marginRight: 8, borderRadius: 999, borderWidth: 1, borderColor: "rgba(16,185,129,0.3)" }}>
-                  <Text style={{ color: "#A7F3D0", fontSize: 13 }}>New chat</Text>
-                </Pressable>
-              ) : null}
-            <AIChatHistoryPopover
-              userId={userId}
-              currentSessionId={sessionId}
-              open={Platform.OS === "ios" ? historyOpen : undefined}
-              onOpenChange={Platform.OS === "ios" ? setHistoryOpen : undefined}
-              renderTrigger={Platform.OS !== "ios"}
-              onNewChat={startNewChat}
-              onSelectSession={(sid) => {
-                setSuppressWelcomeHistorySpinner(false);
-                useAIChatShellStore.setState({ sessionId: sid });
-              }}
-            />
-            </>
-          )}
+          headerSpacerHeight={insets.top + 64}
           renderBubble={renderBubble}
         />
       </KeyboardAvoidingView>
       </View>
+      <AIChatHistorySheet
+        userId={userId}
+        currentSessionId={sessionId}
+        isOpen={historyOpen}
+        onOpenChange={setHistoryOpen}
+        onSelectSession={(sid) => {
+          setSuppressWelcomeHistorySpinner(false);
+          useAIChatShellStore.setState({ sessionId: sid });
+        }}
+      />
       <ChatMessageActionSheet
         message={actionTarget ? { text: String(actionTarget.text), isUser: actionTarget.user._id === USER_ID } : null}
         onClose={() => setActionTarget(null)}

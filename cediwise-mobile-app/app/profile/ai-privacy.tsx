@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
-import { useRouter } from "expo-router";
-import { ArrowLeft, ShieldCheck } from "lucide-react-native";
+import { ShieldCheck } from "lucide-react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BackButton } from "@/components/BackButton";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { Pressable } from "@/components/PlatformPressable";
 import { Card } from "@/components/Card";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -16,7 +19,7 @@ import { cancelAIGeneratedExpenseReminders } from "@/services/notifications";
 const POLICY_VERSION = "2026-12-11-v1";
 
 export default function AIPrivacyScreen() {
-  const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { showError, showSuccess } = useAppToast();
   const [loading, setLoading] = useState(true);
@@ -92,13 +95,8 @@ export default function AIPrivacyScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <View className="h-14 px-4 flex-row items-center border-b border-slate-800">
-        <Pressable onPress={() => router.back()} accessibilityRole="button" accessibilityLabel="Back to profile" className="mr-3 min-h-11 min-w-11 items-center justify-center">
-          <ArrowLeft size={22} color="#F8FAFC" />
-        </Pressable>
-        <Text accessibilityRole="header" className="text-white text-lg font-semibold">AI privacy</Text>
-      </View>
-      <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 40 }}>
+      <StandardHeader title="AI privacy" leading={<BackButton />} centered />
+      <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingTop: getStandardHeaderBodyOffsetTop(insets.top, DEFAULT_STANDARD_HEIGHT), paddingBottom: insets.bottom + 40 }}>
         <Card tone="accent" padding="md" className="gap-3">
           <View className="flex-row items-center gap-2">
             <ShieldCheck color="#34D399" size={21} />

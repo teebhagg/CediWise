@@ -2,8 +2,7 @@ import { AISuggestionsScreen } from "@/components/features/vitals/AISuggestionsS
 import type { AppliedAISelections } from "@/components/features/vitals/types";
 import { usePendingAISelections } from "@/utils/aiSelections";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import React from "react";
-import { Text } from "react-native";
+import React, { useEffect } from "react";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 export default function AISuggestionsRoute() {
@@ -13,19 +12,15 @@ export default function AISuggestionsRoute() {
 
   const suggestions = rawSuggestions;
   const monthlyIncome = parseFloat(params.monthlyIncomeStr ?? "");
+  const hasData = !!suggestions && !isNaN(monthlyIncome);
 
-  if (!suggestions || isNaN(monthlyIncome)) {
-    return (
-      <SafeAreaView
-        style={{
-          flex: 1,
-          backgroundColor: "#000",
-          alignItems: "center",
-          justifyContent: "center",
-        }}>
-        <Text style={{ color: "#EF4444" }}>Missing or invalid suggestion data.</Text>
-      </SafeAreaView>
-    );
+  // Suggestions live in memory only, so a deep link or app restart has nothing to show. Send the user back to set up again.
+  useEffect(() => {
+    if (!hasData) router.replace("/vitals");
+  }, [hasData, router]);
+
+  if (!hasData) {
+    return <SafeAreaView style={{ flex: 1, backgroundColor: "#000" }} />;
   }
 
   const handleApply = (selections: AppliedAISelections) => {

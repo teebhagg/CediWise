@@ -1,0 +1,6 @@
+• AI advice now uses your own budget figures and goals.
+• You choose whether AI is on, and can see what it remembers.
+• Import MoMo messages by pasting or scanning, then review before saving.
+• Compare ways to pay off your debts.
+• Home now retries syncing on its own.
+• Fixes for budget, cash flow, salary and sign-in.

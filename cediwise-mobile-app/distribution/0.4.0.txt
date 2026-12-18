@@ -1,6 +1,9 @@
-• AI advice now uses your own budget figures and goals.
-• You choose whether AI is on, and can see what it remembers.
-• Import MoMo messages by pasting or scanning, then review before saving.
-• Compare ways to pay off your debts.
-• Home now retries syncing on its own.
-• Fixes for budget, cash flow, salary and sign-in.
+CediWise 0.4.0
+
+• Budget score: see whether your money will last until payday.
+• Simpler budget settings. Your automation choice is saved to your account.
+• AI assistant: smoother replies, and your chats are saved on your phone.
+• A quicker tour, with short guides on your first visit to Budget, Debt, Vault and SME.
+• Easier MoMo import. Automatic MoMo capture stays off by default.
+• Task suggestions and quick prompts for your business.
+• Fixes and stability improvements.

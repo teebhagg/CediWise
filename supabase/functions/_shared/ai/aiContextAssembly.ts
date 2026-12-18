@@ -4,6 +4,31 @@ import { buildMemoryMarkdown, MEMORY_PROFILE_COLUMNS } from "./aiUserMemory.ts";
 import { FALLBACK_TAX_RULES, monthlyRecurring, monthlyTakeHome, type TaxRules } from "./aiMoney.ts";
 import { freshAIMemoryEntries, freshAIMemorySummary, memoryEntryText } from "./aiMemoryRetention.ts";
 
+const CYCLE_TX_PAGE_SIZE = 1000; // PostgREST returns at most max_rows (1000) per request.
+const CYCLE_TX_MAX_PAGES = 50;
+
+/** Reads every transaction in the cycle, newest first, so totals are never built from a truncated set. */
+async function fetchCycleTransactionRows(supabase: SupabaseClient, userId: string, cycleId: string): Promise<TxRow[]> {
+  const rows: TxRow[] = [];
+  for (let page = 0; page < CYCLE_TX_MAX_PAGES; page += 1) {
+    const from = page * CYCLE_TX_PAGE_SIZE;
+    const { data, error } = await supabase
+      .from("budget_transactions")
+      .select("amount, bucket, category_id, occurred_at")
+      .eq("user_id", userId)
+      .eq("cycle_id", cycleId)
+      .order("occurred_at", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + CYCLE_TX_PAGE_SIZE - 1);
+    if (error) throw error;
+    const batch = (data ?? []) as TxRow[];
+    rows.push(...batch);
+    if (batch.length < CYCLE_TX_PAGE_SIZE) return rows;
+  }
+  throw new Error("Budget cycle has too many transactions for an accurate summary.");
+}
+
+
 type CycleRow = {
   id: string;
   start_date: string;
@@ -114,15 +139,14 @@ export async function assembleBudgetContext(
   let recentTxList: string[] = [];
 
   if (cycle) {
-    const [catRes, txRes] = await Promise.all([
+    const [catRes, txRows] = await Promise.all([
       supabase.from("budget_categories").select("id, name, bucket, limit_amount, is_archived").eq("user_id", userId).eq("cycle_id", cycle.id),
-      supabase.from("budget_transactions").select("amount, bucket, category_id, occurred_at").eq("user_id", userId).eq("cycle_id", cycle.id).order("occurred_at", { ascending: false }).limit(1000) // R8 limit increased to 1000 for accurate sum
+      fetchCycleTransactionRows(supabase, userId, cycle.id),
     ]);
     
     activeCats = ((catRes.data ?? []) as CatRow[]).filter((c) => !c.is_archived);
     activeCats.forEach(c => catName.set(c.id, c.name));
 
-    const txRows = (txRes.data ?? []) as TxRow[];
     let txCount = 0;
     for (const t of txRows) {
       const amt = Math.max(0, Number(t.amount) || 0);

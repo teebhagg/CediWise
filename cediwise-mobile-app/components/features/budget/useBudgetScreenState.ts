@@ -12,7 +12,6 @@ import {
   withTiming,
 } from "react-native-reanimated";
 import {
-  computeBudgetHealthScore,
   generateAdvisorRecommendations,
 } from "../../../calculators/budget-advisor";
 import { useAuth } from "../../../hooks/useAuth";
@@ -67,6 +66,7 @@ import {
   getSpendingInsights,
   type SpendingInsight,
 } from "../../../utils/spendingPatterns";
+import { computeBudgetScore } from "../../../utils/budgetScore";
 import {
   getActiveTaxConfig,
   subscribeTaxConfig,
@@ -206,10 +206,6 @@ export function useBudgetScreenState() {
   const [advisorRecommendations, setAdvisorRecommendations] = useState<
     import("../../../calculators/budget-advisor").AdvisorRecommendation[] | null
   >(null);
-  const [budgetHealthScore, setBudgetHealthScore] = useState<{
-    score: number;
-    summary: string;
-  } | null>(null);
   const [taxConfig, setTaxConfig] = useState<TaxConfig | null>(null);
   const recurringExpenses = useRecurringExpensesStore(
     (s) => s.recurringExpenses,
@@ -574,7 +570,6 @@ export function useBudgetScreenState() {
     ) {
       setSpendingInsights(null);
       setAdvisorRecommendations(null);
-      setBudgetHealthScore(null);
       return;
     }
     const aggregate = cycleAggregates[activeCycleId];
@@ -582,7 +577,6 @@ export function useBudgetScreenState() {
         aggregate.revision !== state?.historyCoverage?.revision) {
       setSpendingInsights(null);
       setAdvisorRecommendations(null);
-      setBudgetHealthScore(null);
       setSpendingInsightsLoading(false);
       return;
     }
@@ -641,79 +635,6 @@ export function useBudgetScreenState() {
             { cycleEndDate: activeCycle?.endDate },
           );
           setAdvisorRecommendations(recs);
-          if (exactTotals) {
-            const overCount = insights.filter(
-              (i) => i.spent > i.limit && i.limit > 0,
-            ).length;
-            const overDetails = insights
-              .filter((i) => i.spent > i.limit && i.limit > 0)
-              .map((i) => ({
-                categoryName: i.categoryName,
-                overAmount: i.spent - i.limit,
-              }));
-            const overTrends = overDetails.length
-              ? insights.filter((i) => i.spent > i.limit).map((i) => i.trend)
-              : [];
-            const overspendTrend = overTrends.includes("increasing")
-              ? "increasing"
-              : overTrends.includes("decreasing")
-                ? "decreasing"
-                : undefined;
-            const savingsInsights = insights.filter((i) =>
-              catById.get(i.categoryId)
-                ? catById.get(i.categoryId)!.bucket === "savings"
-                : false,
-            );
-            const savingsTrend = savingsInsights.some(
-              (i) => i.trend === "increasing",
-            )
-              ? "increasing"
-              : savingsInsights.some((i) => i.trend === "decreasing")
-                ? "decreasing"
-                : undefined;
-            const savingsConsistent =
-              exactTotals.savingsLimit > 0 &&
-              exactTotals.spentByBucket.savings! >= exactTotals.savingsLimit * 0.8;
-
-            const health = computeBudgetHealthScore({
-              needsSpent: exactTotals.spentByBucket.needs!,
-              wantsSpent: exactTotals.spentByBucket.wants!,
-              savingsSpent: exactTotals.spentByBucket.savings!,
-              needsLimit: exactTotals.needsLimit,
-              wantsLimit: exactTotals.wantsLimit,
-              savingsLimit: exactTotals.savingsLimit,
-              categoriesOver: overCount,
-              categoriesTotal: insights.length,
-              categoryOverDetails:
-                overDetails.length > 0 ? overDetails : undefined,
-              overspendTrend,
-              savingsTrend,
-              savingsConsistent,
-            });
-            const allocationHints: string[] = [];
-            if (activeCycle && exactTotals.monthlyNetIncome > 0) {
-              if (activeCycle.savingsPct < 0.05) {
-                allocationHints.push(
-                  "Savings is below 5%. Consider increasing to build an emergency fund.",
-                );
-              }
-              const totalAllocated =
-                exactTotals.needsLimit + exactTotals.wantsLimit + exactTotals.savingsLimit;
-              const flexBase = exactTotals.disposableIncome;
-              if (flexBase > 0 && totalAllocated > flexBase * 1.05) {
-                allocationHints.push(
-                  "Category limits exceed your net income envelope. Review allocations or turn off auto-allocate on recurring bills.",
-                );
-              }
-            }
-            const summary =
-              allocationHints.length > 0
-                ? `${health.summary} ${allocationHints.join(" ")}`
-                : health.summary;
-            setBudgetHealthScore({ score: health.score, summary });
-          } else {
-            setBudgetHealthScore(null);
-          }
         }
       })
       .catch(() => {
@@ -728,6 +649,20 @@ export function useBudgetScreenState() {
     // The effect reads the latest values of this render; it re-runs only when insightKey changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [insightKey]);
+
+  // From data on the phone, so it works offline and updates as soon as an expense is saved.
+  const budgetHealthScore = useMemo(() => {
+    const coverage = state?.historyCoverage;
+    if (!activeCycle || !totals || coverage?.state !== "complete" || !(coverage.windowStart <= activeCycle.startDate)) return null;
+    return computeBudgetScore({
+      needsLimit: totals.needsLimit,
+      wantsLimit: totals.wantsLimit,
+      savingsLimit: totals.savingsLimit,
+      transactions: (state?.transactions ?? []).filter((t) => t.cycleId === activeCycle.id),
+      cycleStartDate: activeCycle.startDate,
+      cycleEndDate: activeCycle.endDate,
+    });
+  }, [activeCycle, totals, state?.historyCoverage, state?.transactions]);
 
   const needsOverLimitFor = useMemo(() => {
     if (!state || !activeCycleId) return () => false;

@@ -110,7 +110,7 @@ export async function assembleSmeContext(
   supabase: SupabaseClient,
   userId: string,
   now: Date = new Date(),
-): Promise<{ text: string; cycleId: null; healthApprox: number; memoryRow: null }> {
+): Promise<{ text: string; cycleId: null; memoryRow: null }> {
   const today = now.toISOString().slice(0, 10);
   const since = dayOffset(today, WINDOW_DAYS * 2);
   const [profileRes, txRes] = await Promise.all([
@@ -133,7 +133,6 @@ export async function assembleSmeContext(
     ),
     // Same shape as assembleBudgetContext so ai-chat can treat both results alike.
     cycleId: null,
-    healthApprox: 50,
     memoryRow: null,
   };
 }

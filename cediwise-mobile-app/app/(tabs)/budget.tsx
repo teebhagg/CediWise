@@ -628,7 +628,8 @@ export default function BudgetScreen() {
                 canAccessBudget={canAccessBudget}
                 paydayDay={budget.state?.prefs?.paydayDay ?? null}
                 atRisk={spendingMayRunOut({
-                  categories: derived.cycleCategories,
+                  needsLimit: budget.totals?.needsLimit ?? 0,
+                  wantsLimit: budget.totals?.wantsLimit ?? 0,
                   transactions: (budget.state?.transactions ?? []).filter((t) => t.cycleId === derived.activeCycleId),
                   cycleStartDate: derived.activeCycle?.startDate,
                   cycleEndDate: derived.activeCycle?.endDate,
@@ -806,13 +807,6 @@ export default function BudgetScreen() {
                       cycle={derived.activeCycle}
                       totals={budget.totals}
                       healthScore={ui.budgetHealthScore?.score ?? null}
-                      healthLabel={
-                        (ui.budgetHealthScore?.score ?? 0) >= 75
-                          ? "On track"
-                          : (ui.budgetHealthScore?.score ?? 0) >= 50
-                            ? "Needs attention"
-                            : "At risk"
-                      }
                       healthSummary={ui.budgetHealthScore?.summary}
                       canAccessBudget={canAccessBudget}
                       aiSummary={aiBudget.analysis?.summary ?? null}

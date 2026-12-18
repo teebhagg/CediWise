@@ -45,29 +45,6 @@ function daysUntilEnd(endDate: string): number {
   );
 }
 
-function approximateHealthScore(opts: {
-  needsSpent: number;
-  wantsSpent: number;
-  savingsSpent: number;
-  needsLimit: number;
-  wantsLimit: number;
-  savingsLimit: number;
-}): number {
-  const ratios: number[] = [];
-  if (opts.needsLimit > 0) ratios.push(opts.needsSpent / opts.needsLimit);
-  if (opts.wantsLimit > 0) ratios.push(opts.wantsSpent / opts.wantsLimit);
-  if (opts.savingsLimit > 0) {
-    ratios.push(
-      opts.savingsSpent > opts.savingsLimit
-        ? 1 + (opts.savingsSpent - opts.savingsLimit) / opts.savingsLimit
-        : opts.savingsSpent / opts.savingsLimit,
-    );
-  }
-  if (ratios.length === 0) return 70;
-  const avgOver = ratios.reduce((a, b) => a + Math.min(b, 2), 0) / ratios.length;
-  return Math.round(Math.max(0, Math.min(100, 100 - avgOver * 35)));
-}
-
 /**
  * Unified, token-optimized AI context assembly.
  * Combines Budget, Debt, and Pre-computed Historical Insights into one tight block.
@@ -75,14 +52,14 @@ function approximateHealthScore(opts: {
 export async function assembleUserContext(
   supabase: SupabaseClient,
   userId: string,
-): Promise<{ text: string; cycleId: string | null; healthApprox: number; memoryRow: any }> {
+): Promise<{ text: string; cycleId: string | null; memoryRow: any }> {
   return assembleBudgetContext(supabase, userId);
 }
 
 export async function assembleBudgetContext(
   supabase: SupabaseClient,
   userId: string,
-): Promise<{ text: string; cycleId: string | null; healthApprox: number; memoryRow: any }> {
+): Promise<{ text: string; cycleId: string | null; memoryRow: any }> {
   // 1. Fetch Parallel Data (R5)
   const [
     incRes,
@@ -130,7 +107,6 @@ export async function assembleBudgetContext(
   let activeCats: CatRow[] = [];
   const catName = new Map<string, string>();
   let needsSpent = 0, wantsSpent = 0, savingsSpent = 0;
-  let healthApprox = 50;
   const spentByCat = new Map<string, number>();
   let recentTxList: string[] = [];
 
@@ -160,14 +136,6 @@ export async function assembleBudgetContext(
         txCount++;
       }
     }
-
-    const disposable = Math.max(0, income);
-    healthApprox = approximateHealthScore({
-      needsSpent, wantsSpent, savingsSpent,
-      needsLimit: disposable * Number(cycle.needs_pct),
-      wantsLimit: disposable * Number(cycle.wants_pct),
-      savingsLimit: disposable * Number(cycle.savings_pct),
-    });
   }
 
   // 3. Compute Debt Projections
@@ -191,7 +159,7 @@ export async function assembleBudgetContext(
     if (loose > 0) lines.push(`Spending with no category (included in the totals above):${loose.toFixed(2)}`);
   }
   if (cycle) {
-    lines.push(`Cyc:${cycle.start_date}→${cycle.end_date}(${daysUntilEnd(cycle.end_date)}d left) | N:${Math.round(Number(cycle.needs_pct)*100)}% W:${Math.round(Number(cycle.wants_pct)*100)}% S:${Math.round(Number(cycle.savings_pct)*100)}% | HP:${healthApprox}`);
+    lines.push(`Cyc:${cycle.start_date}→${cycle.end_date}(${daysUntilEnd(cycle.end_date)}d left) | N:${Math.round(Number(cycle.needs_pct)*100)}% W:${Math.round(Number(cycle.wants_pct)*100)}% S:${Math.round(Number(cycle.savings_pct)*100)}%`);
   } else {
     lines.push(`Cyc:None`);
   }
@@ -239,5 +207,5 @@ export async function assembleBudgetContext(
     }
   }
 
-  return { text: lines.join("\n"), cycleId: cycle?.id ?? null, healthApprox, memoryRow };
+  return { text: lines.join("\n"), cycleId: cycle?.id ?? null, memoryRow };
 }

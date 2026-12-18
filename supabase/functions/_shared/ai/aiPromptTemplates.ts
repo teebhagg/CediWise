@@ -22,7 +22,6 @@ Nudge triggers:
 1. Nearing/Exceeding limits early in the cycle.
 2. Unusual spending spike in a category.
 3. Opportunity to save more based on current pace.
-4. Budget health score dropping.
 
 RULES:
 - Be encouraging and culturally aware. Use warm, friendly language. The nudge should feel like a helpful reminder from a friend, not a warning.

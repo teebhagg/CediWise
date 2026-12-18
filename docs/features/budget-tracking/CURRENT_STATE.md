@@ -34,6 +34,8 @@ Verified: cycle dates and payday determine cycle windows; category values are co
 
 Source change, 2026-12-18: the engine mode is now saved in `profiles.budget_engine_mode` (migration `20261218200000`, tested on the local database only). The migration must be applied before an app build that reads this column is released.
 
+Source change, 2026-12-18: the budget score (`utils/budgetScore.ts`) asks whether needs and wants money will last until payday. It is hidden until two weeks of spending are logged in the cycle, and savings never lower it. The AI context no longer sends a separate server-side score.
+
 ## 6. Loading, empty, success, error, offline
 
 Verified source includes cached state, optimistic local mutation, queued remote writes, retry/sync state, pending-sync UI and pull-to-sync affordance. Offline changes can be visible locally before they reach Supabase. **Confirmed owner requirement (2026-10-28):** if the same transaction is edited on two devices before sync completes, the app must show the conflict and let the user choose the version to keep. The ledger now pages online history and keeps loaded rows when a later page retry fails. Cross-device conflict choice, device offline behavior, screen-reader behavior and empty-first-run runtime remain unverified.

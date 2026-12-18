@@ -75,10 +75,10 @@ jobs:
             supabase db push --dry-run --include-all --remote 2>&1
             echo '```'
             echo '## Edge Functions'
-            # Same as the migration list: if the output is not a list of functions, print it and stop.
+            # The CLI wraps the list as {"functions": [...]}. If the shape differs, print the output and stop.
             supabase functions list --remote="$SUPABASE_PROJECT_REF" --output-format json > functions.json || { cat functions.json; exit 1; }
-            if ! jq -e 'type == "array" and all(.[]; type == "object" and has("slug"))' functions.json > /dev/null; then cat functions.json; exit 1; fi
-            jq -r '.[].slug' functions.json | sort > live.txt
+            if ! jq -e '.functions | type == "array" and all(.[]; type == "object" and has("slug"))' functions.json > /dev/null; then cat functions.json; exit 1; fi
+            jq -r '.functions[].slug' functions.json | sort > live.txt
             find supabase/functions -mindepth 2 -maxdepth 2 -name index.ts | xargs -n1 dirname | xargs -n1 basename | sort > repo.txt
             echo "New: $(comm -13 live.txt repo.txt | paste -sd' ' -)"
             echo

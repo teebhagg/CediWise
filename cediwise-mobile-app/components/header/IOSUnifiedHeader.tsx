@@ -453,6 +453,32 @@ function ExpandedHeaderTitle({
   );
 }
 
+// The resting position is plain layout and only the upward travel is animated: React can
+// reset an animated transform to its first value, which must not put the slot over the title.
+function NativeBottomOverlay({
+  scrollY,
+  collapseRange,
+  pinned,
+  reduceMotion,
+  style,
+  ...props
+}: React.ComponentProps<typeof Animated.View> & {
+  scrollY: SharedValue<number> | undefined;
+  collapseRange: number;
+  pinned: boolean;
+  reduceMotion: boolean;
+}) {
+  // Read the focused screen's scroll directly: the header's shared progress lags a tab switch.
+  const motionStyle = useAnimatedStyle(() => {
+    const progress = !pinned && scrollY && collapseRange > 0
+      ? getExpandedHeaderCollapseProgress(scrollY.value, collapseRange)
+      : 0;
+    const eased = reduceMotion ? (progress >= 0.5 ? 1 : 0) : progress;
+    return { transform: [{ translateY: -collapseRange * eased }] };
+  }, [scrollY, collapseRange, pinned, reduceMotion]);
+  return <Animated.View {...props} style={[style, { marginTop: collapseRange }, motionStyle]} />;
+}
+
 /** A persistent SwiftUI host above the route stack. Only iOS mounts this view. */
 export function IOSUnifiedHeader() {
   const insets = useSafeAreaInsets();
@@ -507,9 +533,6 @@ export function IOSUnifiedHeader() {
     };
   }, [bottomHeight, collapseProgress, expandedHeight, insets.top, standardHeight]);
 
-  const nativeBottomMotionStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: collapseRange * (1 - collapseProgress.value) }],
-  }), [collapseProgress, collapseRange]);
   if (Platform.OS !== "ios") return null;
   if (supportsProgressiveGlass) {
     if (!visible) return null;
@@ -522,7 +545,12 @@ export function IOSUnifiedHeader() {
         ]}
       >
         {config.bottom && bottomHeight > 0 ? (
-          <Animated.View
+          <NativeBottomOverlay
+            key={`glass:${config.expandedTitle}`}
+            scrollY={scrollY}
+            collapseRange={collapseRange}
+            pinned={expandedTitlePinned}
+            reduceMotion={reduceMotion}
             pointerEvents="none"
             style={[
               styles.nativeBottomOverlay,
@@ -533,14 +561,13 @@ export function IOSUnifiedHeader() {
                   (expandedHeight ?? standardHeight) - standardHeight + bottomHeight,
                 ),
               },
-              nativeBottomMotionStyle,
             ]}
           >
             <IOSProgressiveGlassBackground
               scrollY={scrollY}
               collapseRange={collapseRange}
             />
-          </Animated.View>
+          </NativeBottomOverlay>
         ) : null}
         {config?.expandedTitle && expandedHeight != null && scrollY ? (
           <SkiaCollapsingHeaderTitle
@@ -556,7 +583,12 @@ export function IOSUnifiedHeader() {
           />
         ) : null}
         {config?.bottom && bottomHeight > 0 ? (
-          <Animated.View
+          <NativeBottomOverlay
+            key={`slot:${config.expandedTitle}`}
+            scrollY={scrollY}
+            collapseRange={collapseRange}
+            pinned={expandedTitlePinned}
+            reduceMotion={reduceMotion}
             pointerEvents="box-none"
             style={[
               styles.nativeBottomOverlay,
@@ -564,11 +596,10 @@ export function IOSUnifiedHeader() {
                 top: insets.top + standardHeight,
                 height: bottomHeight,
               },
-              nativeBottomMotionStyle,
             ]}
           >
             {config.bottom}
-          </Animated.View>
+          </NativeBottomOverlay>
         ) : null}
       </Animated.View>
     );

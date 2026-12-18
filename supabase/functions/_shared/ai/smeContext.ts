@@ -19,8 +19,11 @@ export type SmeProfileRow = {
 const WINDOW_DAYS = 30;
 const RECENT_LIMIT = 8;
 const TOP_CATEGORIES = 5;
-/** Caps the rows read per request so a large ledger cannot blow up the prompt or the query. */
-export const SME_CONTEXT_ROW_LIMIT = 2000;
+/** Rows fetched per page from PostgREST, which caps each response at max_rows (1000). */
+const SME_CONTEXT_PAGE_SIZE = 1000;
+/** Upper bound on pages, so one huge ledger cannot exhaust the function. Exceeding it is an error, not a partial total. */
+const SME_CONTEXT_MAX_PAGES = 50;
+export const SME_CONTEXT_ROW_LIMIT = SME_CONTEXT_PAGE_SIZE * SME_CONTEXT_MAX_PAGES;
 
 const money = (value: number) => `₵${value.toFixed(2)}`;
 const num = (value: number | string) => Number(value) || 0;
@@ -105,6 +108,30 @@ export function buildSmeContextText(
   return lines.join("\n");
 }
 
+/** Reads the whole comparison window in pages, so totals are never built from a truncated ledger. */
+async function fetchSmeTransactionRows(
+  supabase: SupabaseClient,
+  userId: string,
+  since: string,
+): Promise<Record<string, unknown>[]> {
+  const rows: Record<string, unknown>[] = [];
+  for (let page = 0; page < SME_CONTEXT_MAX_PAGES; page += 1) {
+    const from = page * SME_CONTEXT_PAGE_SIZE;
+    const { data, error } = await supabase
+      .from("sme_transactions")
+      .select("type, amount, description, category, transaction_date, vat_applicable, vat_amount")
+      .eq("user_id", userId)
+      .gte("transaction_date", since)
+      .order("transaction_date", { ascending: false })
+      .order("id", { ascending: false })
+      .range(from, from + SME_CONTEXT_PAGE_SIZE - 1);
+    if (error) throw error;
+    rows.push(...((data ?? []) as Record<string, unknown>[]));
+    if (!data || data.length < SME_CONTEXT_PAGE_SIZE) return rows;
+  }
+  throw new Error("SME ledger exceeds the context window limit; totals would be incomplete.");
+}
+
 /** Loads the business profile and recent ledger rows for one user (RLS-scoped via admin client + user_id filter). */
 export async function assembleSmeContext(
   supabase: SupabaseClient,
@@ -113,22 +140,15 @@ export async function assembleSmeContext(
 ): Promise<{ text: string; cycleId: null; memoryRow: null }> {
   const today = now.toISOString().slice(0, 10);
   const since = dayOffset(today, WINDOW_DAYS * 2);
-  const [profileRes, txRes] = await Promise.all([
+  const [profileRes, txRows] = await Promise.all([
     supabase.from("sme_profiles").select("business_name, business_type, vat_registered").eq("user_id", userId).maybeSingle(),
-    supabase
-      .from("sme_transactions")
-      .select("type, amount, description, category, transaction_date, vat_applicable, vat_amount")
-      .eq("user_id", userId)
-      .gte("transaction_date", since)
-      .order("transaction_date", { ascending: false })
-      .limit(SME_CONTEXT_ROW_LIMIT),
+    fetchSmeTransactionRows(supabase, userId, since),
   ]);
   if (profileRes.error) throw profileRes.error;
-  if (txRes.error) throw txRes.error;
   return {
     text: buildSmeContextText(
       (profileRes.data as SmeProfileRow | null) ?? null,
-      (txRes.data ?? []) as SmeTransactionRow[],
+      txRows as SmeTransactionRow[],
       today,
     ),
     // Same shape as assembleBudgetContext so ai-chat can treat both results alike.

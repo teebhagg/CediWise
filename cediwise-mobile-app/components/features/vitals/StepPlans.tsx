@@ -21,12 +21,13 @@ type PlanRowProps = {
   price: string;
   priceNote: string;
   badge?: string;
+  highlight?: boolean;
   last?: boolean;
 };
 
-function PlanRow({ name, summary, price, priceNote, badge, last }: PlanRowProps) {
+function PlanRow({ name, summary, price, priceNote, badge, highlight, last }: PlanRowProps) {
   return (
-    <View style={[styles.row, !last && styles.rowDivider]}>
+    <View style={[styles.row, !last && styles.rowDivider, highlight && styles.rowHighlight]}>
       <View style={styles.rowText}>
         <View style={styles.nameLine}>
           <Text style={styles.rowName}>{name}</Text>
@@ -102,6 +103,8 @@ export const StepPlans = memo(function StepPlans() {
           summary="Budgeting, debt payoff plans, recurring expenses and insights."
           price={priceFor("budget", "monthly")}
           priceNote={`/ month · ${priceFor("budget", "quarterly")} / quarter`}
+          badge="Most popular"
+          highlight
         />
         <PlanRow
           name="SME Ledger"
@@ -215,6 +218,10 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: HAIRLINE,
   },
+  // Solid tint for the recommended plan, matching the pricing screen.
+  rowHighlight: {
+    backgroundColor: "#0B2A24",
+  },
   rowText: { flex: 1, gap: 4 },
   nameLine: { flexDirection: "row", alignItems: "center", gap: 8 },
   rowName: {
@@ -232,7 +239,7 @@ const styles = StyleSheet.create({
   priceValue: {
     color: "#FFFFFF",
     fontFamily: "Figtree-Bold",
-    fontSize: 17,
+    fontSize: 20,
     letterSpacing: -0.2,
   },
   priceNote: {

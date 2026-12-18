@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { quarantineCorruptValue } from "./quarantine";
 import { isUuid, uuidv4 } from "./uuid";
 
 export type OutboxMutation = {
@@ -82,22 +83,27 @@ function withQueueLock<T>(userId: string, action: () => Promise<T>): Promise<T> 
 }
 
 export async function loadOutboxQueue(userId: string): Promise<OutboxQueue> {
-  const raw = await AsyncStorage.getItem(outboxKey(userId));
+  const key = outboxKey(userId);
+  const raw = await AsyncStorage.getItem(key);
   if (!raw) return emptyOutboxQueue(userId);
+  let parsed: Partial<OutboxQueue> | null = null;
   try {
-    const parsed = JSON.parse(raw) as Partial<OutboxQueue>;
-    if (parsed.version !== 1 || parsed.userId !== userId || !Array.isArray(parsed.items)) {
-      return emptyOutboxQueue(userId);
-    }
-    return {
-      version: 1,
-      userId,
-      items: parsed.items.filter((item) => item && item.userId === userId && typeof item.id === "string"),
-      updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
-    };
+    parsed = JSON.parse(raw) as Partial<OutboxQueue>;
   } catch {
+    // Unreadable: handled with the invalid shapes below.
+  }
+  if (parsed?.version !== 1 || parsed.userId !== userId || !Array.isArray(parsed.items)) {
+    await quarantineCorruptValue(userId, key, raw);
     return emptyOutboxQueue(userId);
   }
+  const items = parsed.items.filter((item) => item && item.userId === userId && typeof item.id === "string");
+  if (items.length !== parsed.items.length) await quarantineCorruptValue(userId, key, raw);
+  return {
+    version: 1,
+    userId,
+    items,
+    updatedAt: typeof parsed.updatedAt === "string" ? parsed.updatedAt : new Date().toISOString(),
+  };
 }
 
 const outboxGenerations = new Map<string, number>();

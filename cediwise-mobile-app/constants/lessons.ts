@@ -1,5 +1,5 @@
 /**
- * Canonical lesson registry — 41 lessons across 9 modules
+ * Canonical lesson registry — 51 lessons across 9 modules
  * Phase 8: Full curriculum per FRD §30
  *
  * Lesson IDs follow pattern: mod{NN}-{topic}-{NN}
@@ -33,7 +33,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.1.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod01-budgeting-02",
@@ -53,7 +53,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.1.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod01-budgeting-03",
@@ -73,7 +73,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.1.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod01-savings-01",
@@ -88,7 +88,7 @@ export const LESSON_DEFS: LessonDef[] = [
     sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod01-savings-02",
@@ -111,6 +111,66 @@ export const LESSON_DEFS: LessonDef[] = [
     last_updated: "2026-02-17",
   },
 
+  {
+    id: "mod01-budgeting-04",
+    title: "Budgeting When Your Pay Changes",
+    module: "MOD-01",
+    difficulty: "beginner",
+    duration_minutes: 8,
+    languages: ["en"],
+    tags: ["budget", "irregular income", "traders"],
+    content_url: null,
+    calculator_id: "budget-builder-v1",
+    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
+  {
+    id: "mod01-budgeting-05",
+    title: "Family Requests Without Going Broke",
+    module: "MOD-01",
+    difficulty: "beginner",
+    duration_minutes: 7,
+    languages: ["en"],
+    tags: ["budget", "family", "funerals"],
+    content_url: null,
+    calculator_id: null,
+    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
+  {
+    id: "mod01-savings-03",
+    title: "Saving With a Susu Collector Safely",
+    module: "MOD-01",
+    difficulty: "beginner",
+    duration_minutes: 7,
+    languages: ["en"],
+    tags: ["susu", "saving", "safety"],
+    content_url: null,
+    calculator_id: "savings-goal-v1",
+    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
+  {
+    id: "mod01-savings-04",
+    title: "Saving for a Rent Advance",
+    module: "MOD-01",
+    difficulty: "beginner",
+    duration_minutes: 8,
+    languages: ["en"],
+    tags: ["rent", "saving", "housing"],
+    content_url: null,
+    calculator_id: "savings-goal-v1",
+    sources: [{ organization: "Rent Act, 1963 (Act 220), section 25", url: "https://rcd.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-02: Tax & Pension (5 lessons) ───────────────────────────────────────
   {
     id: "mod02-tax-01",
@@ -195,6 +255,21 @@ export const LESSON_DEFS: LessonDef[] = [
     last_updated: "2026-11-28",
   },
 
+  {
+    id: "mod02-tax-06",
+    title: "Read Your Payslip Line by Line",
+    module: "MOD-02",
+    difficulty: "intermediate",
+    duration_minutes: 10,
+    languages: ["en"],
+    tags: ["payslip", "PAYE", "SSNIT"],
+    content_url: null,
+    calculator_id: "paye-ssnit-v1",
+    sources: [{ organization: "Ghana Revenue Authority", url: "https://gra.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-03: Investing (6 lessons) ───────────────────────────────────────────
   {
     id: "mod03-invest-01",
@@ -209,7 +284,7 @@ export const LESSON_DEFS: LessonDef[] = [
     sources: [{ organization: "SEC Ghana", url: "https://sec.gov.gh" }],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod03-invest-02",
@@ -229,7 +304,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod03-invest-03",
@@ -299,9 +374,24 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
 
+  {
+    id: "mod03-invest-07",
+    title: "Prices Rise: What Happens to Savings",
+    module: "MOD-03",
+    difficulty: "intermediate",
+    duration_minutes: 8,
+    languages: ["en"],
+    tags: ["inflation", "saving", "returns"],
+    content_url: null,
+    calculator_id: null,
+    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-04: Mobile Money (4 lessons) ────────────────────────────────────────
   {
     id: "mod04-mobile-01",
@@ -321,7 +411,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod04-mobile-02",
@@ -336,7 +426,7 @@ export const LESSON_DEFS: LessonDef[] = [
     sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod04-mobile-03",
@@ -369,6 +459,21 @@ export const LESSON_DEFS: LessonDef[] = [
     last_updated: "2026-02-17",
   },
 
+  {
+    id: "mod04-mobile-05",
+    title: "What a MoMo Loan Really Costs",
+    module: "MOD-04",
+    difficulty: "intermediate",
+    duration_minutes: 8,
+    languages: ["en"],
+    tags: ["loan", "momo", "fees"],
+    content_url: null,
+    calculator_id: "loan-amortization-v1",
+    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-05: SME Finance (6 lessons) ─────────────────────────────────────────
   {
     id: "mod05-sme-01",
@@ -461,6 +566,21 @@ export const LESSON_DEFS: LessonDef[] = [
     last_updated: "2026-02-17",
   },
 
+  {
+    id: "mod05-sme-07",
+    title: "Is Your Stall Really Making Profit?",
+    module: "MOD-05",
+    difficulty: "beginner",
+    duration_minutes: 9,
+    languages: ["en"],
+    tags: ["profit", "trader", "records"],
+    content_url: null,
+    calculator_id: null,
+    sources: [{ organization: "Ghana Enterprises Agency", url: "https://gea.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-06: Retirement Planning (5 lessons) ──────────────────────────────────
   {
     id: "mod06-retirement-01",
@@ -475,7 +595,7 @@ export const LESSON_DEFS: LessonDef[] = [
     sources: [{ organization: "NPRA Ghana", url: "https://www.npra.gov.gh" }],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod06-retirement-02",
@@ -507,7 +627,7 @@ export const LESSON_DEFS: LessonDef[] = [
     sources: [{ organization: "NPRA Ghana", url: "https://www.npra.gov.gh" }],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod06-retirement-04",
@@ -522,7 +642,7 @@ export const LESSON_DEFS: LessonDef[] = [
     sources: [{ organization: "SEC Ghana", url: "https://sec.gov.gh" }],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod06-retirement-05",
@@ -539,7 +659,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-02-17",
+    last_updated: "2026-12-18",
   },
 
   // ── MOD-07: Consumer Protection & Fraud (3 lessons) ──────────────────────────
@@ -605,6 +725,21 @@ export const LESSON_DEFS: LessonDef[] = [
     last_updated: "2026-02-17",
   },
 
+  {
+    id: "mod07-fraud-04",
+    title: "Is This MoMo Message Real?",
+    module: "MOD-07",
+    difficulty: "beginner",
+    duration_minutes: 6,
+    languages: ["en"],
+    tags: ["fraud", "momo", "scam"],
+    content_url: null,
+    calculator_id: null,
+    sources: [{ organization: "Cyber Security Authority", url: "https://csa.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-08: Credit & Debt Management (4 lessons) ────────────────────────────
   {
     id: "mod08-credit-01",
@@ -644,7 +779,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-05-30",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod08-credit-03",
@@ -687,6 +822,21 @@ export const LESSON_DEFS: LessonDef[] = [
     last_updated: "2026-05-30",
   },
 
+  {
+    id: "mod08-credit-05",
+    title: "Before You Guarantee a Loan",
+    module: "MOD-08",
+    difficulty: "intermediate",
+    duration_minutes: 8,
+    languages: ["en"],
+    tags: ["guarantor", "credit", "debt"],
+    content_url: null,
+    calculator_id: null,
+    sources: [{ organization: "Bank of Ghana", url: "https://www.bog.gov.gh" }],
+    verified_by: null,
+    version: "1.0.0",
+    last_updated: "2026-12-18",
+  },
   // ── MOD-09: International Finance & Remittances (3 lessons) ──────────────────
   {
     id: "mod09-intl-01",
@@ -706,7 +856,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-05-30",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod09-intl-02",
@@ -726,7 +876,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-05-30",
+    last_updated: "2026-12-18",
   },
   {
     id: "mod09-intl-03",
@@ -750,7 +900,7 @@ export const LESSON_DEFS: LessonDef[] = [
     ],
     verified_by: null,
     version: "1.0.0",
-    last_updated: "2026-05-30",
+    last_updated: "2026-12-18",
   },
 ];
 

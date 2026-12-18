@@ -496,7 +496,12 @@ export default function VitalsWizard() {
       }
     } catch (e) {
       log.error("Error fetching AI suggestions", e);
-      setError(e instanceof Error ? e.message : "Failed to generate suggestions. Please try again.");
+      const code = e instanceof Error ? e.message : "";
+      setError(
+        code === "ai_consent_required"
+          ? "AI assistance is off. Turn it on in Profile → AI privacy, then try again."
+          : `Couldn't get AI suggestions (${code || "unknown error"}). Continue manually or try again.`,
+      );
     }
   }, [ai, canContinue, draft, updatePriorityExpenses, updateRawSuggestions]);
 

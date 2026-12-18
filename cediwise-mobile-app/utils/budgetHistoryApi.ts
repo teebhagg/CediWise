@@ -40,6 +40,8 @@ export type BudgetHistoryPageArgs = {
   monthStart?: string | null;
   monthEnd?: string | null;
   timeZone: string;
+  /** Read through the paid-only export RPC. Server rejects non-entitled users. */
+  forExport?: boolean;
 };
 
 export type BudgetHistorySetup = {
@@ -150,7 +152,7 @@ export function validateBudgetHistoryPageArgs(args: BudgetHistoryPageArgs): void
 export async function readBudgetHistoryPage(args: BudgetHistoryPageArgs): Promise<BudgetHistoryPage> {
   validateBudgetHistoryPageArgs(args);
   if (!supabase) throw new Error("Budget history service is unavailable");
-  const { data, error } = await supabase.rpc("read_budget_history_page", {
+  const { data, error } = await supabase.rpc(args.forExport ? "read_budget_history_export_page" : "read_budget_history_page", {
     p_expected_revision: args.expectedRevision ?? null,
     p_cursor_occurred_at: args.cursor?.value ?? null,
     p_cursor_id: args.cursor?.id ?? null,
@@ -164,7 +166,12 @@ export async function readBudgetHistoryPage(args: BudgetHistoryPageArgs): Promis
     p_month_end: args.monthEnd ?? null,
     p_time_zone: args.timeZone,
   });
-  if (error) throw error;
+  if (error) {
+    if (args.forExport && error.message === "expense_export_not_available") {
+      throw new Error("CSV export is available on paid plans. Upgrade to export your expenses.");
+    }
+    throw error;
+  }
   const record = Array.isArray(data) ? data[0] : data;
   if (!record || typeof record !== "object") throw new TypeError("Empty budget history response");
   const result = record as Record<string, unknown>;

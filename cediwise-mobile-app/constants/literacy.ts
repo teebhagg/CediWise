@@ -1,6 +1,6 @@
 import type { LessonModule, ModuleInfo } from "@/types/literacy";
 
-/** All 9 modules, 41 lessons — verified against the bundled lesson registry. */
+/** All 9 modules, 51 lessons — verified against the bundled lesson registry. */
 export const MODULES: ModuleInfo[] = [
   {
     id: "MOD-01",
@@ -10,13 +10,17 @@ export const MODULES: ModuleInfo[] = [
     icon: "wallet",
     color: "#1B6B3A",
     level: "foundational",
-    estimated_minutes: 57,
+    estimated_minutes: 87,
     lessonIds: [
       "mod01-budgeting-01",
       "mod01-budgeting-02",
       "mod01-budgeting-03",
       "mod01-savings-01",
       "mod01-savings-02",
+      "mod01-budgeting-04",
+      "mod01-budgeting-05",
+      "mod01-savings-03",
+      "mod01-savings-04",
     ],
     learning_objectives: [
       "Build and stick to a monthly household budget",
@@ -35,13 +39,14 @@ export const MODULES: ModuleInfo[] = [
     icon: "file-text",
     color: "#2D9B5A",
     level: "intermediate",
-    estimated_minutes: 75,
+    estimated_minutes: 85,
     lessonIds: [
       "mod02-tax-01",
       "mod02-tax-02",
       "mod02-tax-03",
       "mod02-tax-04",
       "mod02-tax-05",
+      "mod02-tax-06",
     ],
     learning_objectives: [
       "Register with GRA and obtain a TIN",
@@ -60,7 +65,7 @@ export const MODULES: ModuleInfo[] = [
     icon: "trending-up",
     color: "#C9A84C",
     level: "intermediate",
-    estimated_minutes: 85,
+    estimated_minutes: 93,
     lessonIds: [
       "mod03-invest-01",
       "mod03-invest-02",
@@ -68,6 +73,7 @@ export const MODULES: ModuleInfo[] = [
       "mod03-invest-04",
       "mod03-invest-05",
       "mod03-invest-06",
+      "mod03-invest-07",
     ],
     learning_objectives: [
       "Understand the risk-return spectrum",
@@ -86,12 +92,13 @@ export const MODULES: ModuleInfo[] = [
     icon: "smartphone",
     color: "#3B82F6",
     level: "foundational",
-    estimated_minutes: 45,
+    estimated_minutes: 53,
     lessonIds: [
       "mod04-mobile-01",
       "mod04-mobile-02",
       "mod04-mobile-03",
       "mod04-mobile-04",
+      "mod04-mobile-05",
     ],
     learning_objectives: [
       "Understand how mobile money works and who regulates it",
@@ -109,7 +116,7 @@ export const MODULES: ModuleInfo[] = [
     icon: "briefcase",
     color: "#8B5CF6",
     level: "intermediate",
-    estimated_minutes: 105,
+    estimated_minutes: 114,
     lessonIds: [
       "mod05-sme-01",
       "mod05-sme-02",
@@ -117,6 +124,7 @@ export const MODULES: ModuleInfo[] = [
       "mod05-sme-04",
       "mod05-sme-05",
       "mod05-sme-06",
+      "mod05-sme-07",
     ],
     learning_objectives: [
       "Separate personal and business finances",
@@ -161,8 +169,13 @@ export const MODULES: ModuleInfo[] = [
     icon: "shield",
     color: "#8B2635",
     level: "foundational",
-    estimated_minutes: 35,
-    lessonIds: ["mod07-fraud-01", "mod07-fraud-02", "mod07-fraud-03"],
+    estimated_minutes: 41,
+    lessonIds: [
+      "mod07-fraud-01",
+      "mod07-fraud-02",
+      "mod07-fraud-03",
+      "mod07-fraud-04",
+    ],
     learning_objectives: [
       "Recognise the five universal red flags of financial fraud",
       "Identify common scams targeting Ghanaians",
@@ -179,12 +192,13 @@ export const MODULES: ModuleInfo[] = [
     icon: "credit-card",
     color: "#0EA5E9",
     level: "intermediate",
-    estimated_minutes: 55,
+    estimated_minutes: 63,
     lessonIds: [
       "mod08-credit-01",
       "mod08-credit-02",
       "mod08-credit-03",
       "mod08-credit-04",
+      "mod08-credit-05",
     ],
     learning_objectives: [
       "Understand different types of credit and how loans work",

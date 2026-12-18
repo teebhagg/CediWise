@@ -41,9 +41,9 @@ export const GLOSSARY: GlossaryTerm[] = [
   },
   {
     id: "gls_airtel_tigo_money",
-    term: "AirtelTigo Money",
+    term: "AT Money (AirtelTigo)",
     definition:
-      "The mobile money wallet service operated by AirtelTigo Ghana. Like MTN MoMo and Vodafone Cash, it is regulated by the Bank of Ghana and supports deposits, withdrawals, transfers, and merchant payments.",
+      "The mobile money wallet service operated by AT (formerly AirtelTigo). Like MTN MoMo and Telecel Cash, it is regulated by the Bank of Ghana and supports deposits, withdrawals, transfers, and merchant payments.",
     tags: ["airteltigo", "mobile money", "momo", "wallet"],
     module_tags: ["MOD-03"],
     source: { label: "Bank of Ghana — PSP Registry" },
@@ -343,7 +343,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     id: "gls_interoperability",
     term: "Interoperability",
     definition:
-      "The ability to send and receive money between different mobile money networks (e.g., from MTN MoMo to Vodafone Cash) using just a phone number. Bank of Ghana mandated full interoperability in 2018, making Ghana a regional leader.",
+      "The ability to send and receive money between different mobile money networks (e.g., from MTN MoMo to Telecel Cash) using just a phone number. Bank of Ghana mandated full interoperability in 2018, making Ghana a regional leader.",
     tags: ["interoperability", "mobile money", "momo", "transfer"],
     module_tags: ["MOD-03"],
     source: { label: "Bank of Ghana" },
@@ -372,7 +372,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     id: "gls_mobile_money",
     term: "Mobile Money (MoMo)",
     definition:
-      "A digital financial service that allows users to store, send, and receive money via a mobile phone without needing a bank account. Ghana's major providers are MTN MoMo, Vodafone Cash, and AirtelTigo Money, all regulated by the Bank of Ghana.",
+      "A digital financial service that allows users to store, send, and receive money via a mobile phone without needing a bank account. Ghana's major providers are MTN MoMo, Telecel Cash, and AT Money, all regulated by the Bank of Ghana.",
     tags: [
       "mobile money",
       "momo",
@@ -649,7 +649,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     id: "gls_tier2_pension",
     term: "Tier 2 Pension",
     definition:
-      "A mandatory occupational pension scheme managed by NPRA-approved private fund trustees. Employers contribute 5% of gross salary on the employee's behalf. Lump sum can be accessed at retirement, disability, or death. Unlike Tier 1, the investment growth depends on the fund manager's performance.",
+      "A mandatory occupational pension scheme managed by NPRA-approved private fund trustees. 5% of basic salary, out of the combined 18.5% contribution, goes to this scheme. Lump sum can be accessed at retirement, disability, or death. Unlike Tier 1, the investment growth depends on the fund manager's performance.",
     tags: ["tier 2", "pension", "npra", "occupational pension", "retirement"],
     module_tags: ["MOD-01"],
     source: { label: "NPRA Ghana" },
@@ -703,7 +703,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     id: "gls_wallet",
     term: "Mobile Wallet",
     definition:
-      "A digital account linked to your mobile number that stores money electronically. In Ghana, mobile wallets (MTN MoMo, Vodafone Cash, AirtelTigo Money) are regulated by the Bank of Ghana under the Payment Systems and Services Act, 2019 (Act 987).",
+      "A digital account linked to your mobile number that stores money electronically. In Ghana, mobile wallets (MTN MoMo, Telecel Cash, AT Money) are regulated by the Bank of Ghana under the Payment Systems and Services Act, 2019 (Act 987).",
     tags: ["mobile wallet", "wallet", "mobile money", "momo", "digital"],
     module_tags: ["MOD-03"],
   },

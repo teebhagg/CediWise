@@ -293,6 +293,8 @@ export default function BudgetInsightsScreen() {
         scrollY={scrollY}
         title="Spending Insights"
         leading={<BackButton />}
+        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
+        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
         nativeActions={[
           {
             id: 'insights-chart-line',
@@ -342,7 +344,7 @@ export default function BudgetInsightsScreen() {
         contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
         ListHeaderComponent={
           <View className="px-5">
-            <FinanceHeaderStrip finance={finance} inset={false} />
+            <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
             {presentation.status !== 'exact' ? (
               <Text className="text-amber-300 text-sm mt-3">
                 {getSpendingInsightsStatusCopy(presentation.status, range)}

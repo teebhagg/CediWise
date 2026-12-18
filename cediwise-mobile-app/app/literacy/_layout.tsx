@@ -15,6 +15,7 @@ export default function LiteracyLayout() {
         <Stack.Screen name="module-complete" />
         <Stack.Screen name="glossary" />
         <Stack.Screen name="paths" />
+        <Stack.Screen name="real-or-scam" />
         <Stack.Screen name="path/[pathId]" />
       </Stack>
     </FeatureErrorBoundary>

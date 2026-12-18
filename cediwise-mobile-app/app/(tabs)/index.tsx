@@ -562,6 +562,8 @@ export default function DashboardScreen() {
         collapsedTitle={headerCollapsedTitle}
         subtitle={headerSubtitle}
         expandedCentered={false}
+        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
+        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
         actions={[
           isConnected === false && (
             <View
@@ -647,7 +649,7 @@ export default function DashboardScreen() {
         showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <PullRefreshRow pullY={pullY} refreshing={refreshing} />
         <View className="bg-background gap-4">
-          <FinanceHeaderStrip finance={finance} inset={false} />
+          <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
           <AuthRecoveryReminder onVisibleChange={setRecoveryReminderVisible} />
           {cycleEnded ? (
             <Card tone="accent" padding="sm" className="gap-2">

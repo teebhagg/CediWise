@@ -118,9 +118,11 @@ export default function BudgetCashFlowScreen() {
         collapsedTitle="Cash flow"
         expandedHeight={150}
         leading={<BackButton />}
+        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
+        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
       />
       <Animated.ScrollView showsVerticalScrollIndicator={false} onScroll={scrollHandler} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: 120, paddingHorizontal: 20, paddingTop: headerPad }}>
-        <FinanceHeaderStrip finance={finance} inset={false} />
+        <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
         {!user?.id ? (
           <Text className="text-slate-400 text-center mt-8">Sign in to view cash flow.</Text>
         ) : isLoading || recurringLoading ? (

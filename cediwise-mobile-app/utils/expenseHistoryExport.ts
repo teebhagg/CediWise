@@ -78,6 +78,7 @@ export async function loadAllExpenseExportRows(
   const seen = new Set<string>();
   do {
     const page = await readBudgetHistoryPage({
+      forExport: true,
       expectedRevision: revision,
       cursor,
       pageSize: 100,

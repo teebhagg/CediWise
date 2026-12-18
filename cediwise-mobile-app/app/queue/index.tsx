@@ -19,6 +19,7 @@ import { PrimaryButton } from '@/components/PrimaryButton';
 import { useAppToast } from '@/hooks/useAppToast';
 import { useAuth } from '@/hooks/useAuth';
 import { useBudget } from '@/hooks/useBudget';
+import { useUnreadableData } from '@/hooks/useUnreadableData';
 import type { BudgetMutation } from '@/types/budget';
 import { getPlainLanguageErrorDescription } from '@/utils/plainLanguageErrors';
 import { cancelQueuedTransactionDelete } from '@/utils/budgetSync';
@@ -144,6 +145,7 @@ export default function BudgetQueueScreen() {
   const syncQueue = useFeatureIntro("sync-queue", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
+  const unreadable = useUnreadableData(user?.id);
   const { showSuccess, showError } = useAppToast();
   const {
     queue,
@@ -179,6 +181,22 @@ export default function BudgetQueueScreen() {
   const listHeader = useMemo(
     () => (
       <View style={queueStyles.listHeaderStack}>
+        {unreadable.hasUnreadableData ? (
+          <Card>
+            <View style={queueStyles.queueItemColumn}>
+              <Text accessibilityRole="alert" className="text-amber-200 text-sm" style={queueStyles.textBase}>
+                Some changes couldn’t be read. Check your recent entries.
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                onPress={unreadable.acknowledge}
+                style={queueStyles.retryButtonBottom}
+              >
+                <Text style={queueStyles.retryButtonText}>Got it</Text>
+              </Pressable>
+            </View>
+          </Card>
+        ) : null}
         <Card>
           <View style={queueStyles.pendingCardColumn}>
             <View>
@@ -230,7 +248,7 @@ export default function BudgetQueueScreen() {
         </Card>
       </View>
     ),
-    [pendingCount, isLoading, isSyncing, showError, syncNow, reload],
+    [pendingCount, isLoading, isSyncing, showError, syncNow, reload, unreadable.hasUnreadableData, unreadable.acknowledge],
   );
 
   const listEmpty = useCallback(

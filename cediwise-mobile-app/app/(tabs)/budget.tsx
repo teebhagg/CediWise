@@ -26,7 +26,7 @@ import { BudgetSetupCycleCard } from "@/components/features/budget/BudgetSetupCy
 import { MoMoImportStatusCard } from "@/components/features/momo/MoMoImportStatusCard";
 
 import { BudgetToolsCard } from "@/components/features/budget/BudgetToolsCard";
-import { FinanceHeaderStrip } from "@/components/features/finance/FinanceHeaderStrip";
+import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
 import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { CashFlowWidget } from "@/components/features/budget/CashFlowWidget";
 import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
@@ -40,6 +40,7 @@ import { useAIBudgetAnalysis } from "@/hooks/useAIBudgetAnalysis";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { useRecurringExpenses } from "@/hooks/useRecurringExpenses";
+import { useUnreadableData } from "@/hooks/useUnreadableData";
 import { useAIChatFabTransitionStore } from "@/stores/aiChatFabTransitionStore";
 import { useAIChatShellStore } from "@/stores/aiChatShellStore";
 import { analytics } from "@/utils/analytics";
@@ -108,6 +109,7 @@ export default function BudgetScreen() {
     ui,
     modals,
   } = useBudgetScreenState();
+  const { hasUnreadableData } = useUnreadableData(user?.id);
   const budgetLoading = budget.isLoading;
   const budgetSyncing = budget.isSyncing;
   const budgetPendingCount = budget.pendingCount;
@@ -466,6 +468,8 @@ export default function BudgetScreen() {
         scrollY={scrollY}
         title="Budget"
         subtitle="Needs / Wants / Savings — payday-based."
+        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
+        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
         refreshing={refreshing}
         refreshTintColor={PULL_REFRESH_EMERALD}
         actions={[
@@ -476,6 +480,16 @@ export default function BudgetScreen() {
               <WifiOff size={12} color="#FCA5A5" />
               <Text className="text-red-300 font-medium text-[10px]">Offline</Text>
             </View>
+          ),
+          hasUnreadableData && (
+            <Pressable
+              key="unreadable"
+              accessibilityRole="button"
+              accessibilityLabel="Some changes couldn't be read. Open sync queue"
+              onPress={() => router.push("/queue")}
+              className="px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30">
+              <Text className="text-amber-200 font-medium text-[10px]">Check sync</Text>
+            </Pressable>
           ),
           budget.pendingCount > 0 && !isSyncingVisible && (
             <Pressable
@@ -622,6 +636,7 @@ export default function BudgetScreen() {
             )}
 
             {/* Survive the Month: an estimate of spending room until payday. It needs an active budget cycle to mean anything, so it stays hidden without one. */}
+            <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
             {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED && !!user && !budget.isLoading && !!derived.activeCycleId && (
               <CashFlowWidget
                 visible
@@ -749,8 +764,6 @@ export default function BudgetScreen() {
                     </Pressable>
                   </Card>
                 ) : null}
-
-                <FinanceHeaderStrip finance={finance} inset={false} />
 
                 <BudgetReallocationBanner
                   visible={

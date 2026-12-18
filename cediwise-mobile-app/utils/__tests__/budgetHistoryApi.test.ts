@@ -66,6 +66,21 @@ describe("budget history API", () => {
     expect(rpc.mock.calls[0][1]).toMatchObject({ p_search: "%_literal", p_page_size: 2, p_time_zone: "UTC" });
   });
 
+  it("reads export pages through the paid-only RPC and explains a server refusal", async () => {
+    rpc.mockResolvedValueOnce({ data: [{ revision: 3, rows: [], next_cursor: null, has_more: false }], error: null });
+    await readBudgetHistoryPage({ timeZone: "UTC", forExport: true });
+    expect(rpc.mock.calls[0][0]).toBe("read_budget_history_export_page");
+
+    rpc.mockResolvedValueOnce({ data: null, error: { message: "expense_export_not_available" } });
+    await expect(readBudgetHistoryPage({ timeZone: "UTC", forExport: true })).rejects.toThrow("available on paid plans");
+  });
+
+  it("keeps history reads on the free RPC", async () => {
+    rpc.mockResolvedValueOnce({ data: [{ revision: 3, rows: [], next_cursor: null, has_more: false }], error: null });
+    await readBudgetHistoryPage({ timeZone: "UTC" });
+    expect(rpc.mock.calls[0][0]).toBe("read_budget_history_page");
+  });
+
   it("reads cycles and categories under the returned history revision", async () => {
     rpc.mockResolvedValue({ data: [{ revision: 8, cycles: [{ id: "cycle" }], categories: [{ id: "category" }] }], error: null });
     await expect(readBudgetHistorySetup()).resolves.toEqual({

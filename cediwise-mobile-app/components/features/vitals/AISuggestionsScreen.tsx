@@ -1,8 +1,9 @@
 import { BackButton } from "@/components/BackButton";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import type { AIProfileSuggestions } from "@/types/ai";
-import { ChevronLeft, Info, Wand2, X } from "lucide-react-native";
+import { Info, Wand2, X } from "lucide-react-native";
 import React, { useMemo, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -235,59 +236,43 @@ export function AISuggestionsScreen({
 
   return (
     <View style={styles.container}>
-      {Platform.OS === "ios" ? (
-        <StandardHeader
-          title="AI Suggestions"
-          leading={<BackButton onPress={onBack} />}
-          actions={[
-            <Pressable key="skip" onPress={onSkip} accessibilityRole="button" accessibilityLabel="Skip AI suggestions">
-              <Text style={styles.skipText}>Skip</Text>
-            </Pressable>,
-          ]}
-        />
-      ) : null}
-      {/* Header */}
-      <View style={[styles.header, { paddingTop: Platform.OS === "ios" ? insets.top + DEFAULT_STANDARD_HEIGHT + 12 : Math.max(insets.top, 16) }]}>
-        {Platform.OS !== "ios" ? (
-          <View style={styles.headerTop}>
-            <Pressable onPress={onBack} hitSlop={12} style={styles.backButton}>
-              <ChevronLeft size={24} color="#F8FAFC" />
-            </Pressable>
-            <Text style={styles.headerTitle}>AI Suggestions</Text>
-            <Pressable onPress={onSkip} hitSlop={12}>
-              <Text style={styles.skipText}>Skip</Text>
-            </Pressable>
-          </View>
-        ) : null}
+      <StandardHeader
+        title="AI Suggestions"
+        leading={<BackButton onPress={onBack} />}
+        centered
+        actions={[
+          <Pressable key="skip" onPress={onSkip} accessibilityRole="button" accessibilityLabel="Skip AI suggestions">
+            <Text style={styles.skipText}>Skip</Text>
+          </Pressable>,
+        ]}
+      />
+      <View style={{ flex: 1, paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>
+      {/* Content: the budget bar (index 1) pins under the header while the rest scrolls beneath it */}
+      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} stickyHeaderIndices={[1]} {...headerScrollIndicator}>
         <Card tone="accent" padding="sm" style={styles.subtitleRow}>
           <Wand2 size={16} color="#A7F3D0" />
           <Text style={styles.subtitleText}>{suggestions.templateReason}</Text>
         </Card>
-      </View>
 
-      {/* Income Budget Bar (Sticky) */}
-      <View style={styles.budgetBarContainer}>
-        <View style={styles.budgetBarHeader}>
-          <Text style={styles.budgetBarTitle}>Monthly budget income</Text>
-          <Text style={styles.budgetBarAmount}>{formatCurrency(monthlyIncome)}</Text>
+        <View style={[styles.budgetBarContainer, styles.budgetBarSticky]}>
+          <View style={styles.budgetBarHeader}>
+            <Text style={styles.budgetBarTitle}>Monthly budget income</Text>
+            <Text style={styles.budgetBarAmount}>{formatCurrency(monthlyIncome)}</Text>
+          </View>
+
+          <View style={styles.progressBarTrack}>
+            <Animated.View style={[styles.progressBarFill, progressStyle]} />
+          </View>
+
+          <View style={styles.budgetBarFooter}>
+            <Text style={styles.budgetBarSubtext}>
+              Selected: <Text style={{ color: isOverBudget ? "#FCA5A5" : "#E2E8F0" }}>{formatCurrency(totalSelected)}</Text>
+            </Text>
+            <Text style={styles.budgetBarSubtext}>
+              Remaining: <Text style={{ color: isOverBudget ? "#FCA5A5" : "#A7F3D0" }}>{formatCurrency(remaining)}</Text>
+            </Text>
+          </View>
         </View>
-
-        <View style={styles.progressBarTrack}>
-          <Animated.View style={[styles.progressBarFill, progressStyle]} />
-        </View>
-
-        <View style={styles.budgetBarFooter}>
-          <Text style={styles.budgetBarSubtext}>
-            Selected: <Text style={{ color: isOverBudget ? "#FCA5A5" : "#E2E8F0" }}>{formatCurrency(totalSelected)}</Text>
-          </Text>
-          <Text style={styles.budgetBarSubtext}>
-            Remaining: <Text style={{ color: isOverBudget ? "#FCA5A5" : "#A7F3D0" }}>{formatCurrency(remaining)}</Text>
-          </Text>
-        </View>
-      </View>
-
-      {/* Content */}
-      <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} {...headerScrollIndicator}>
 
         {showProTip && (
           <Animated.View entering={FadeIn}><Card padding="sm" style={styles.proTipBanner}>
@@ -390,6 +375,7 @@ export function AISuggestionsScreen({
         )}
 
       </ScrollView>
+      </View>
 
       {/* Bottom Bar */}
       <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 16) }]}>
@@ -448,7 +434,9 @@ const styles = StyleSheet.create({
     fontFamily: "Figtree-Medium",
     fontSize: 15,
   },
-  subtitleRow: { flexDirection: "row", alignItems: "center", gap: 8 },
+  subtitleRow: { flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 16 },
+  // Full-width inside the padded scroll content so it pins flush to the header edges.
+  budgetBarSticky: { marginHorizontal: -20, marginBottom: 16 },
   subtitleText: {
     flex: 1,
     color: "#A7F3D0",
@@ -457,8 +445,9 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   budgetBarContainer: {
-    backgroundColor: "rgba(15, 23, 42, 0.6)",
+    backgroundColor: "#0F172A",
     padding: 16,
+    gap: 12,
     borderBottomWidth: 1,
     borderBottomColor: "rgba(148, 163, 184, 0.1)",
   },
@@ -480,10 +469,9 @@ const styles = StyleSheet.create({
   },
   progressBarTrack: {
     height: 8,
-    backgroundColor: "rgba(148, 163, 184, 0.2)",
+    backgroundColor: "#1E293B",
     borderRadius: 4,
     overflow: "hidden",
-    marginBottom: 10,
   },
   progressBarFill: {
     height: "100%",

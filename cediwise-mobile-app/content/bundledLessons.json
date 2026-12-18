@@ -113,12 +113,8 @@
         "description": "Use the Budget Builder to plan your income and expenses using the 50/30/20 rule as a starting point."
       },
       {
-        "type": "callout_stat",
-        "content": "Budgeting is the foundation of all other financial literacy skills. Users who create a budget are 3× more likely to have an emergency fund.",
-        "source": {
-          "label": "Bank of Ghana Financial Literacy Programme",
-          "url": "https://www.bog.gov.gh"
-        }
+        "type": "callout_tip",
+        "content": "Budgeting is the base for other money skills. A plan makes it easier to build an emergency fund."
       }
     ]
   },
@@ -126,12 +122,8 @@
     "schema_version": "1.0",
     "sections": [
       {
-        "type": "callout_stat",
-        "content": "Ghanaian households that follow a structured budget save an average of 22% of their income — more than double the national average savings rate of 9%.",
-        "source": {
-          "label": "Bank of Ghana Financial Stability Report 2024",
-          "url": "https://www.bog.gov.gh"
-        }
+        "type": "callout_tip",
+        "content": "A budget helps you save on purpose, not only when money happens to be left over."
       },
       {
         "type": "text",
@@ -233,14 +225,6 @@
       },
       {
         "type": "divider"
-      },
-      {
-        "type": "callout_stat",
-        "content": "People who follow a spending plan — even a simple one — save an average of 18% more per year than those without one.",
-        "source": {
-          "label": "Bank of Ghana Financial Literacy Programme",
-          "url": "https://www.bog.gov.gh"
-        }
       }
     ]
   },
@@ -248,23 +232,12 @@
     "schema_version": "1.0",
     "sections": [
       {
-        "type": "callout_stat",
-        "content": "Research shows that 80% of Ghanaians cannot account for where their money went at the end of the month — tracking closes that gap.",
-        "source": {
-          "label": "Bank of Ghana Financial Literacy Programme"
-        }
+        "type": "callout_tip",
+        "content": "Many people cannot say where their money went at the end of the month. Tracking closes that gap."
       },
       {
         "type": "text",
         "content": "You cannot improve what you do not measure. Tracking your spending shows where your money really goes — and most people are surprised by what they find."
-      },
-      {
-        "type": "callout_stat",
-        "content": "Studies show that people who track spending reduce unnecessary expenses by an average of 15% within the first month.",
-        "source": {
-          "label": "Bank of Ghana Financial Literacy Programme",
-          "url": "https://www.bog.gov.gh"
-        }
       },
       {
         "type": "heading",
@@ -676,7 +649,7 @@
           [
             "T-Bill",
             "GHS 1,000",
-            "6-13%",
+            "About 5-10% (Dec 2026)",
             "Govt-backed",
             "3-6 month savings"
           ]
@@ -1246,9 +1219,9 @@
       },
       {
         "type": "cta_link",
-        "label": "Plan your tax year",
+        "label": "Estimate your tax",
         "destination": "feature://tax-calculator",
-        "description": "Review the tax calendar and set reminders for filing deadlines and payment dates."
+        "description": "See an estimate of your income tax and SSNIT."
       },
       {
         "type": "divider"
@@ -1571,13 +1544,13 @@
           [
             "T-Bills (91-day)",
             "Very Low",
-            "14–18%",
+            "About 5–10% (Dec 2026)",
             "Short-term, capital preservation"
           ],
           [
             "Government Bonds",
             "Low",
-            "16–20%",
+            "Check current offers",
             "Medium-term income"
           ],
           [
@@ -1589,7 +1562,7 @@
           [
             "GSE Stocks",
             "Medium-High",
-            "Varible",
+            "Variable",
             "Long-term capital growth"
           ],
           [
@@ -1612,7 +1585,7 @@
       },
       {
         "type": "callout_tip",
-        "content": "A simple diversified portfolio: keep 3–6 months of expenses in savings, invest 40% in T-Bills/bonds, 30% in mutual funds, 20% in stocks, and 10% in insurance."
+        "content": "Start with 3–6 months of expenses in savings. Then spread other money across choices that match your goals. There is no one mix that suits everyone."
       },
       {
         "type": "heading",
@@ -1676,9 +1649,9 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "Ghana's T-Bill rates have declined significantly — from 28% in early 2025 to approximately 6-13% in early 2026 — reflecting easing inflation and policy rate cuts by the Bank of Ghana.",
+        "content": "T-bill rates move a lot: about 28% in early 2025, but only 4.8% (91-day), 6.1% (182-day) and 9.9% (364-day) at the 11 December 2026 auction. Always check the latest rate.",
         "source": {
-          "label": "Bank of Ghana Treasury Markets",
+          "label": "Bank of Ghana T-bill auction, 11 December 2026",
           "url": "https://www.bog.gov.gh"
         }
       },
@@ -1693,7 +1666,7 @@
       },
       {
         "type": "text",
-        "content": "The Bank of Ghana issues T-Bills in three tenors: 91-day, 182-day, and 364-day. You purchase at a discount. For example, you might pay GHS 955 for a GHS 1,000 91-day bill, earning GHS 45 in 3 months."
+        "content": "The Bank of Ghana issues T-Bills in three tenors: 91-day, 182-day, and 364-day. You purchase at a discount. For example, at about 4.8% a year you might pay GHS 988 for a bill that pays back GHS 1,000 after 91 days."
       },
       {
         "type": "heading",
@@ -1708,27 +1681,27 @@
         "type": "table",
         "headers": [
           "Tenor",
-          "Discount (example)",
-          "Return on GHS 10,000"
+          "Yearly rate (11 Dec 2026)",
+          "Rough return on GHS 10,000"
         ],
         "rows": [
           [
             "91 days",
-            "~3%",
-            "~GHS 300 in 3 months"
+            "about 4.8%",
+            "about GHS 120"
           ],
           [
             "182 days",
-            "~6%",
-            "~GHS 600 in 6 months"
+            "about 6.1%",
+            "about GHS 300"
           ],
           [
             "364 days",
-            "~12%",
-            "~GHS 1,200 in 12 months"
+            "about 9.9%",
+            "about GHS 990"
           ]
         ],
-        "caption": "T-Bill Returns Example (12% Rate)"
+        "caption": "Illustration only. Rates change at every weekly auction."
       },
       {
         "type": "heading",
@@ -1737,11 +1710,11 @@
       },
       {
         "type": "text",
-        "content": "Yes. Interest earned on T-Bills is subject to a 10% withholding tax, deducted at source. Remember to factor this in when calculating your net return."
+        "content": "For individuals, interest on government T-Bills is exempt from income tax. Companies may be treated differently."
       },
       {
         "type": "callout_tip",
-        "content": "Use the T-Bill Simulator in CediWise to compare returns across tenors and calculate your net return after tax."
+        "content": "Use the T-Bill Simulator in CediWise to compare returns across tenors."
       },
       {
         "type": "heading",
@@ -2147,12 +2120,8 @@
     "schema_version": "1.0",
     "sections": [
       {
-        "type": "callout_stat",
-        "content": "Only about 1% of Ghanaians have any form of insurance (NIC 2024), compared to the African average of approximately 3% — representing both a gap and an opportunity.",
-        "source": {
-          "label": "National Insurance Commission Report 2024",
-          "url": "https://www.nicgh.org"
-        }
+        "type": "callout_tip",
+        "content": "Few people in Ghana have insurance beyond the basics. Know what would happen to your family or business after a big loss."
       },
       {
         "type": "text",
@@ -2305,26 +2274,22 @@
         "headers": [
           "Provider",
           "Network",
-          "USSD Code",
           "Regulated By"
         ],
         "rows": [
           [
             "MTN MoMo",
             "MTN Ghana",
-            "*170#",
             "Bank of Ghana"
           ],
           [
-            "Vodafone Cash",
-            "Vodafone Ghana",
-            "*110#",
+            "Telecel Cash",
+            "Telecel Ghana",
             "Bank of Ghana"
           ],
           [
-            "AirtelTigo Money",
-            "AirtelTigo",
-            "*500#",
+            "AT Money",
+            "AT",
             "Bank of Ghana"
           ]
         ]
@@ -2437,7 +2402,7 @@
       },
       {
         "type": "callout_warning",
-        "content": "Your PIN and OTP are yours alone. No legitimate employee of MTN, Vodafone, AirtelTigo, or any bank will ever ask for your PIN or OTP. Ever. If anyone asks — it is a scam."
+        "content": "Your PIN and OTP are yours alone. No legitimate employee of MTN, Telecel, AT, or any bank will ever ask for your PIN or OTP. Ever. If anyone asks — it is a scam."
       },
       {
         "type": "heading",
@@ -2492,7 +2457,7 @@
       },
       {
         "type": "callout_tip",
-        "content": "Act immediately: 1) Call your mobile money provider's fraud line (MTN: 0244300000, Vodafone: 100). 2) Change your PIN right away. 3) Report to the police if a large sum was lost. 4) Warn friends and family about the same scam."
+        "content": "Act immediately: 1) Call your mobile money provider's fraud line (MTN: 0244300000, Telecel: 100). 2) Change your PIN right away. 3) Report to the police if a large sum was lost. 4) Warn friends and family about the same scam."
       },
       {
         "type": "callout_law",
@@ -3357,19 +3322,19 @@
             "25",
             "GHS 200",
             "GHS 84,000",
-            "~GHS 300,000"
+            "~GHS 459,000"
           ],
           [
             "35",
             "GHS 200",
             "GHS 60,000",
-            "~GHS 120,000"
+            "~GHS 190,000"
           ],
           [
             "45",
             "GHS 200",
             "GHS 36,000",
-            "~GHS 55,000"
+            "~GHS 69,000"
           ]
         ],
         "caption": "Starting Early Makes a Huge Difference"
@@ -3532,8 +3497,8 @@
           [
             "GHS 200,000",
             "GHS 20,000",
-            "GHS 6,000 (30% band)",
-            "GHS 14,000"
+            "GHS 5,000",
+            "GHS 15,000"
           ]
         ],
         "caption": "Tier 3 Tax Relief Examples"
@@ -3545,7 +3510,7 @@
       },
       {
         "type": "text",
-        "content": "You can access Tier 3 savings at age 60 (same as SSNIT). However, Tier 3 offers more flexibility — some fund managers allow partial withdrawals or early access with penalties. Check the terms before investing."
+        "content": "Tier 3 is not locked until age 60. Whether a withdrawal is taxed depends mainly on how long the money has been in the scheme and the kind of work you do. Early withdrawals can be taxed. Confirm the rules with your fund before you invest."
       },
       {
         "type": "callout_tip",
@@ -3558,7 +3523,7 @@
           "points": [
             "Tax-deductible contributions",
             "NPRA-regulated and protected",
-            "Locked until 60",
+            "Early withdrawal may be taxed",
             "Professional fund management"
           ]
         },
@@ -3575,7 +3540,7 @@
       {
         "type": "example",
         "title": "Kwame's Tier 3 Strategy",
-        "content": "Kwame is self-employed with an annual income of GHS 80,000. He contributes GHS 12,000 to a Tier 3 pension. Tax relief: GHS 12,000 × 17.5% = GHS 2,100. His net cost: GHS 9,900. At 60, assuming 10% annual growth over 20 years, his GHS 240,000 total contributions grow to approximately GHS 720,000."
+        "content": "Kwame is self-employed with an annual income of GHS 80,000. He contributes GHS 12,000 to a Tier 3 pension. Tax relief: GHS 12,000 × 25% = GHS 3,000. His net cost: GHS 9,000. At 60, assuming 10% annual growth over 20 years, his GHS 240,000 total contributions grow to approximately GHS 690,000."
       },
       {
         "type": "glossary_term",
@@ -3601,11 +3566,8 @@
     "schema_version": "1.0",
     "sections": [
       {
-        "type": "callout_stat",
-        "content": "Ghanaians who combine pension savings with non-pension investments (T-Bills, property, business) retire with 3× more wealth than those relying solely on pensions.",
-        "source": {
-          "label": "NPRA Retirement Survey 2024"
-        }
+        "type": "callout_tip",
+        "content": "Savings outside your pension give you a second source of income when you retire."
       },
       {
         "type": "text",
@@ -3704,11 +3666,8 @@
     "schema_version": "1.0",
     "sections": [
       {
-        "type": "callout_stat",
-        "content": "Over 70% of Ghanaians die without a will — leaving their assets to be distributed according to Ghana's intestate succession laws, which may not match their wishes.",
-        "source": {
-          "label": "Laws of Ghana — Intestate Succession"
-        }
+        "type": "callout_tip",
+        "content": "Without a will, the law decides how your property is shared. That may not match your wishes."
       },
       {
         "type": "text",
@@ -4029,7 +3988,7 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "A difference of just 5% in interest rate on a GHS 50,000 loan over 5 years means GHS 7,500 more in interest payments.",
+        "content": "A difference of just 5% in interest rate on a GHS 50,000 loan over 5 years means about GHS 9,000 more in interest.",
         "source": {
           "label": "Bank of Ghana Consumer Finance"
         }
@@ -4080,7 +4039,7 @@
       },
       {
         "type": "text",
-        "content": "Some lenders quote a 'flat rate' that sounds attractive. A 5% flat rate per year on a GHS 10,000 loan over 2 years means GHS 1,000 total interest. But the effective APR is approximately 17% because you're paying interest on the full amount even as you repay. Always ask for APR."
+        "content": "Some lenders quote a 'flat rate' that sounds attractive. A 5% flat rate per year on a GHS 10,000 loan over 2 years means GHS 1,000 total interest. But the effective APR is about 9%, nearly double, because you're paying interest on the full amount even as you repay. Always ask for APR."
       },
       {
         "type": "table",
@@ -4095,19 +4054,19 @@
             "GHS 10,000",
             "5% per year for 2 years",
             "GHS 1,000",
-            "~17%"
+            "about 9%"
           ],
           [
             "GHS 20,000",
             "4% per year for 3 years",
             "GHS 2,400",
-            "~13.5%"
+            "about 7.5%"
           ],
           [
             "GHS 50,000",
             "6% per year for 5 years",
             "GHS 15,000",
-            "~18.5%"
+            "about 11%"
           ]
         ],
         "caption": "Flat Rate vs APR Comparison"
@@ -4118,12 +4077,12 @@
       },
       {
         "type": "callout_warning",
-        "content": "Late payment fees can add significantly to your loan cost. A GHS 50 late fee on a GHS 1,000 monthly payment equals an extra 60% APR if it happens every month."
+        "content": "Late payment fees can add significantly to your loan cost. A GHS 50 late fee every month adds GHS 600 a year to your cost."
       },
       {
         "type": "example",
         "title": "Akosua's Loan Comparison",
-        "content": "Akosua needed GHS 15,000. Bank A offered: 28% APR, 3% processing fee, GHS 50/month late fee. Bank B offered: 32% APR, no processing fee, GHS 20/month late fee. For a 3-year loan with no late payments: Bank A total: GHS 21,600. Bank B total: GHS 22,800. She chose Bank A."
+        "content": "Akosua needed GHS 15,000. Bank A offered: 28% APR, 3% processing fee, GHS 50/month late fee. Bank B offered: 32% APR, no processing fee, GHS 20/month late fee. For a 3-year loan with no late payments: Bank A total: about GHS 22,800. Bank B total: about GHS 23,500. She chose Bank A."
       },
       {
         "type": "glossary_term",
@@ -4292,20 +4251,20 @@
           [
             "10 years",
             "28% APR",
-            "~GHS 7,800",
-            "~GHS 636,000"
+            "~GHS 7,500",
+            "~GHS 596,000"
           ],
           [
             "15 years",
             "28% APR",
-            "~GHS 7,300",
-            "~GHS 1,014,000"
+            "~GHS 7,100",
+            "~GHS 980,000"
           ],
           [
             "20 years",
             "28% APR",
-            "~GHS 7,100",
-            "~GHS 1,404,000"
+            "~GHS 7,000",
+            "~GHS 1,387,000"
           ]
         ],
         "caption": "Mortgage Payment Examples (GHS 300,000 at 28% APR)"
@@ -4365,7 +4324,7 @@
     "sections": [
       {
         "type": "callout_stat",
-        "content": "The Ghana cedi depreciated by approximately 20% against the US dollar in 2024, making it one of the most volatile currencies in West Africa.",
+        "content": "The cedi moves a lot: it lost value in 2024, gained strongly in 2025 and weakened again in 2026. Check today's rate before you exchange.",
         "source": {
           "label": "Bank of Ghana Forex Report 2025"
         }
@@ -4444,7 +4403,7 @@
       {
         "type": "example",
         "title": "Nana's Forex Comparison",
-        "content": "Nana needed to exchange GHS 10,000 to dollars. Bank A offered: 14.50. Forex Bureau: 14.80. Money transfer app: 14.90. Mid-market rate: 15.00. She used the transfer app, getting GHS 689 compared to GHS 655 at the bank — saving GHS 34."
+        "content": "Nana wants to buy dollars with GHS 10,000. Example rates per dollar: bank GHS 12.60, forex bureau GHS 12.40, transfer app GHS 12.30. When you are buying dollars, the lower rate is better: the bank gives about $794 and the app about $813, a difference of $19. Check for fees too."
       },
       {
         "type": "glossary_term",
@@ -4561,7 +4520,7 @@
       {
         "type": "example",
         "title": "Diaspora Esi Sends Money Home",
-        "content": "Esi in the UK sends GHS 5,000 to her mother in Ghana. Bank: £0 fee, rate 14.50, mother receives GHS 5,000. Transfer app: £3 fee, rate 14.80, mother receives GHS 5,097 (GHS 97 more). MTO: £5 fee, rate 14.90, mother receives GHS 5,110 (GHS 110 more). The cheapest option was the MTO with better exchange rate."
+        "content": "Esi in the UK sends £300 to her mother. Example offers: bank, no fee at GHS 15.00 per pound: GHS 4,500. Transfer app, £3 fee at GHS 15.50: GHS 4,603. Money transfer operator, £5 fee at GHS 15.60: GHS 4,602. The 'no fee' bank gives the least. Compare what the recipient actually gets."
       },
       {
         "type": "glossary_term",
@@ -4620,12 +4579,6 @@
         ],
         "rows": [
           [
-            "Diaspora Bonds",
-            "USD 1,000+",
-            "Fixed interest (6–10%)",
-            "Medium (2–10 year terms)"
-          ],
-          [
             "GSE Stocks",
             "Varies by broker",
             "Variable (dividends + growth)",
@@ -4634,7 +4587,7 @@
           [
             "T-Bills (via broker)",
             "GHS 1,000+",
-            "14–18%",
+            "About 5–10% (Dec 2026)",
             "High (91–364 day terms)"
           ],
           [
@@ -4672,7 +4625,7 @@
       {
         "type": "example",
         "title": "Kwame's Diaspora Portfolio",
-        "content": "Kwame lives in Canada and invests in Ghana: GHS 50,000 in 2-year diaspora bonds at 8% (GHS 4,000/year), GHS 30,000 in GSE stocks (average 12% return), and GHS 20,000 in 364-day T-Bills rolling over. Total annual return: ~GHS 12,400. He reinvests the income, building his Ghana retirement fund."
+        "content": "Kwame lives in Canada and keeps some long-term money in Ghana, spread between T-Bills and GSE shares. Before each new investment he checks the current rate, the exchange rate and how he can withdraw. Returns in cedis can be worth less in Canadian dollars if the cedi weakens."
       },
       {
         "type": "glossary_term",
@@ -4699,6 +4652,513 @@
       },
       {
         "type": "divider"
+      }
+    ]
+  },
+  "mod01-budgeting-04": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Traders, drivers, artisans and farmers do not earn the same amount every week. You can still budget. Pay yourself a fixed amount and let a buffer absorb the good and bad weeks."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "The Three Steps"
+      },
+      {
+        "type": "table",
+        "caption": "Smoothing uneven pay",
+        "headers": [
+          "Step",
+          "What to do"
+        ],
+        "rows": [
+          [
+            "1. Look back",
+            "Add up what you earned in the last 3 months and divide by 3"
+          ],
+          [
+            "2. Pay yourself",
+            "Take a fixed amount each week, a little below that average"
+          ],
+          [
+            "3. Keep a slow-week pot",
+            "Put anything extra aside and use it only when earnings fall"
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "Kwabena the Driver",
+        "content": "Over three months Kwabena earned GHS 2,400, GHS 1,500 and GHS 2,100. That is GHS 6,000, an average of GHS 2,000 a month. He plans to live on GHS 450 a week and saves the rest for slow weeks."
+      },
+      {
+        "type": "callout_tip",
+        "content": "In a very good week, fill your slow-week pot before buying anything extra."
+      },
+      {
+        "type": "callout_warning",
+        "content": "Do not budget on your best month. It will not come every month."
+      },
+      {
+        "type": "cta_link",
+        "label": "Build your budget",
+        "destination": "feature://budget-builder",
+        "description": "Set your plan around a safe monthly amount."
+      }
+    ]
+  },
+  "mod01-budgeting-05": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Helping family is part of life in Ghana. Without a limit, it can eat your rent and savings. A family and funeral amount in your budget lets you help and still stay afloat."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Set the Amount First"
+      },
+      {
+        "type": "text",
+        "content": "Choose a monthly amount you can give without borrowing. Put it in your budget like any other cost. What you do not use can carry over for bigger occasions."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "How to Say Not Now"
+      },
+      {
+        "type": "table",
+        "caption": "Kind, clear replies",
+        "headers": [
+          "Situation",
+          "You can say"
+        ],
+        "rows": [
+          [
+            "The amount is used up",
+            "I have given what I can this month. Ask me next month."
+          ],
+          [
+            "The request is too big",
+            "I cannot do all of it, but I can give GHS 100."
+          ],
+          [
+            "It is not urgent",
+            "Let us plan for it together."
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "Adjoa Plans Ahead",
+        "content": "Adjoa earns GHS 2,500 and sets aside GHS 200 a month for family. In three months she used GHS 350 of GHS 600, so she had GHS 250 ready when a funeral came."
+      },
+      {
+        "type": "callout_warning",
+        "content": "Avoid taking a loan to meet a social expectation. The repayment stays long after the event."
+      }
+    ]
+  },
+  "mod01-savings-03": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "A susu collector picks up a small amount from you regularly and returns it later, often monthly. It helps you save. It only works if the collector is honest and the records are right."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Before You Join"
+      },
+      {
+        "type": "table",
+        "caption": "Checks to make",
+        "headers": [
+          "Check",
+          "Why"
+        ],
+        "rows": [
+          [
+            "Ask who they are registered with",
+            "A registered operator can be traced"
+          ],
+          [
+            "Ask other customers",
+            "Past payouts tell you more than promises"
+          ],
+          [
+            "Agree the fee first",
+            "Many collectors keep one day of your contribution each month"
+          ],
+          [
+            "Get a card or book",
+            "Every payment should be written down"
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "Maame Keeps a Record",
+        "content": "Maame pays GHS 10 a day for 30 days, GHS 300 in all. Her collector keeps one day as the fee, so she expects GHS 290. Her card shows every payment."
+      },
+      {
+        "type": "callout_warning",
+        "content": "Do not let large sums build up with one collector. Move savings to a bank account when they grow."
+      },
+      {
+        "type": "callout_tip",
+        "content": "If money is missing, keep your card, ask for an explanation in writing and report it to the police or the group the collector belongs to."
+      }
+    ]
+  },
+  "mod01-savings-04": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Rent advance is one of the biggest bills many people face. Saving a part each month is far easier, and cheaper, than borrowing it at the last minute."
+      },
+      {
+        "type": "callout_law",
+        "content": "Under the Rent Act, 1963 (Act 220), a landlord may not demand more than six months' rent in advance for a tenancy longer than six months. Changes have been discussed, so confirm the current rule with the Rent Control Department.",
+        "source": {
+          "label": "Rent Act, 1963 (Act 220), section 25",
+          "url": "https://rcd.gov.gh"
+        }
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Work Out Your Monthly Target"
+      },
+      {
+        "type": "text",
+        "content": "Take the advance you will need, subtract what you already have, and divide by the months left."
+      },
+      {
+        "type": "example",
+        "title": "Yaw Plans His Renewal",
+        "content": "Yaw pays GHS 500 a month, so six months is GHS 3,000. He has GHS 600 and 8 months to go. He needs GHS 2,400 more, which is GHS 300 a month."
+      },
+      {
+        "type": "callout_tip",
+        "content": "Keep rent money apart from spending money, such as in a separate account or wallet."
+      },
+      {
+        "type": "cta_link",
+        "label": "Set a savings goal",
+        "destination": "feature://savings-goal",
+        "description": "See how much to put aside each month."
+      }
+    ]
+  },
+  "mod02-tax-06": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Your payslip shows how your salary becomes take-home pay. Reading it helps you spot mistakes early."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "The Main Lines"
+      },
+      {
+        "type": "table",
+        "caption": "What each line means",
+        "headers": [
+          "Line",
+          "Meaning"
+        ],
+        "rows": [
+          [
+            "Basic salary",
+            "Pay before allowances"
+          ],
+          [
+            "SSNIT (5.5%)",
+            "Your pension share"
+          ],
+          [
+            "Chargeable income",
+            "What PAYE is worked out on"
+          ],
+          [
+            "PAYE",
+            "Income tax sent to GRA"
+          ],
+          [
+            "Net pay",
+            "What reaches you"
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "Efua, Basic Salary GHS 3,000",
+        "content": "Assume no allowances or reliefs. SSNIT is 5.5% of 3,000 = GHS 165. Chargeable income is GHS 2,835. PAYE under the monthly bands from 1 September 2026 is GHS 375.73. Net pay is GHS 2,459.27."
+      },
+      {
+        "type": "callout_tip",
+        "content": "Compare your payslip with the CediWise salary calculator. If they differ, ask HR which allowances or reliefs were used."
+      },
+      {
+        "type": "callout_warning",
+        "content": "A deduction on your payslip does not prove it was paid over. Check your SSNIT statement."
+      },
+      {
+        "type": "cta_link",
+        "label": "Estimate your take-home pay",
+        "destination": "feature://salary-calculator",
+        "description": "Check SSNIT and PAYE for your salary."
+      }
+    ]
+  },
+  "mod03-invest-07": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Inflation means prices rise over time. If your money grows more slowly than prices, the number gets bigger but it buys less."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Compare Two Rates"
+      },
+      {
+        "type": "text",
+        "content": "A rough way to judge savings is the interest rate minus the inflation rate. Above zero, your buying power grows. Below zero, it shrinks. Fees and tax reduce it further."
+      },
+      {
+        "type": "example",
+        "title": "A Bag of Shopping",
+        "content": "A basket costs GHS 1,000 today. You save GHS 1,000 at 5% and have GHS 1,050 after a year. If prices rose 8%, the basket now costs GHS 1,080. You are GHS 30 short."
+      },
+      {
+        "type": "callout_tip",
+        "content": "Look up the latest inflation figure from the Ghana Statistical Service before comparing offers."
+      },
+      {
+        "type": "callout_warning",
+        "content": "Saving still matters when inflation is high. Money you have not saved is not there in an emergency."
+      }
+    ]
+  },
+  "mod04-mobile-05": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "A phone loan looks small because the fee is small. To judge it, work out the fee in cedis, then think about how often that fee would repeat in a year."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Two Questions"
+      },
+      {
+        "type": "table",
+        "caption": "Before you accept",
+        "headers": [
+          "Question",
+          "How to work it out"
+        ],
+        "rows": [
+          [
+            "What does it cost in cedis?",
+            "Total you repay minus what you receive"
+          ],
+          [
+            "How fast is that cost?",
+            "Compare the fee with the number of days"
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "Same Fee, Different Speed",
+        "content": "GHS 200 with a GHS 20 fee is 10%. Over 30 days that is roughly 120% a year. Over 7 days the same fee is more than 500% a year."
+      },
+      {
+        "type": "callout_warning",
+        "content": "If the fee is taken before you get the money, you receive less than the loan amount but repay all of it."
+      },
+      {
+        "type": "callout_tip",
+        "content": "Ask whether a susu advance, your employer or waiting a week would cost less."
+      },
+      {
+        "type": "cta_link",
+        "label": "Compare loan costs",
+        "destination": "feature://loan-calculator",
+        "description": "See monthly payments and total cost."
+      }
+    ]
+  },
+  "mod05-sme-07": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Money in your pocket at closing time is not all profit. Stock, transport, fees and your own pay must come out first."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "The Daily Sum"
+      },
+      {
+        "type": "text",
+        "content": "Profit = sales - cost of goods sold - running costs - your own pay."
+      },
+      {
+        "type": "example",
+        "title": "Auntie Akos's Day",
+        "content": "Sales GHS 900. Goods sold cost GHS 600. Transport GHS 100 and table fee GHS 50. That leaves GHS 150. After paying herself GHS 100, the business made GHS 50."
+      },
+      {
+        "type": "table",
+        "caption": "A simple notebook",
+        "headers": [
+          "Column",
+          "Write down"
+        ],
+        "rows": [
+          [
+            "Sales",
+            "Every cedi received"
+          ],
+          [
+            "Stock",
+            "Cost of the goods you sold"
+          ],
+          [
+            "Costs",
+            "Transport, fees, packaging"
+          ],
+          [
+            "Taken home",
+            "Cash or goods you used yourself"
+          ]
+        ]
+      },
+      {
+        "type": "callout_warning",
+        "content": "If you spend the stock money, you cannot restock."
+      },
+      {
+        "type": "callout_tip",
+        "content": "Record at the time of sale. Memory at night is not reliable."
+      }
+    ]
+  },
+  "mod07-fraud-04": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "Fraudsters send messages that look like payment alerts, prizes or warnings. Slow down and check before you act."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Check Before You Act"
+      },
+      {
+        "type": "table",
+        "caption": "Three checks",
+        "headers": [
+          "Check",
+          "How"
+        ],
+        "rows": [
+          [
+            "Your balance",
+            "Open your wallet menu yourself; do not rely on the message"
+          ],
+          [
+            "The sender",
+            "A payment alert from an ordinary phone number is a warning sign"
+          ],
+          [
+            "The request",
+            "A request for a PIN, code, fee or refund is a warning sign"
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "The Wrong Transfer",
+        "content": "Kojo gets a text saying GHS 500 was sent to him, then a call asking him to send it back. He checks his balance and finds nothing came in. He sends nothing."
+      },
+      {
+        "type": "callout_warning",
+        "content": "Never share your PIN or one-time code. No real officer needs them."
+      },
+      {
+        "type": "callout_tip",
+        "content": "If money really did arrive by mistake, ask your provider to handle the reversal. Report cyber fraud on 292."
+      }
+    ]
+  },
+  "mod08-credit-05": {
+    "schema_version": "1.0",
+    "sections": [
+      {
+        "type": "text",
+        "content": "A guarantor promises to pay if the borrower does not. It is not just a signature or a reference. It can become your debt."
+      },
+      {
+        "type": "heading",
+        "level": 2,
+        "content": "Ask These First"
+      },
+      {
+        "type": "table",
+        "caption": "Before you sign",
+        "headers": [
+          "Question",
+          "Why it matters"
+        ],
+        "rows": [
+          [
+            "How much could I be asked to pay?",
+            "It may include interest and fees"
+          ],
+          [
+            "Can I pay it without harm?",
+            "If not, do not sign"
+          ],
+          [
+            "How does the borrower plan to repay?",
+            "No plan means high risk"
+          ],
+          [
+            "When does my promise end?",
+            "Some cover renewals and top-ups"
+          ]
+        ]
+      },
+      {
+        "type": "example",
+        "title": "Kofi Says No Kindly",
+        "content": "A friend asks Kofi to guarantee GHS 5,000. Kofi could not repay that without missing rent, so he declines and helps the friend draw up a budget instead."
+      },
+      {
+        "type": "callout_warning",
+        "content": "Read the whole agreement. Ask for your own copy."
+      },
+      {
+        "type": "callout_tip",
+        "content": "It is fine to say no. A lost friendship is often the cost of signing, not of refusing."
       }
     ]
   }

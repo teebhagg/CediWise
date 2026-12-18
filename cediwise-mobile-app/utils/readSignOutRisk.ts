@@ -1,6 +1,7 @@
 import { loadBudgetBatchDrafts, loadBudgetQueue } from "./budgetStorage";
 import { loadEditConflicts } from "./editConflicts";
 import { loadOutboxQueue } from "./offlineOutbox";
+import { listQuarantined } from "./quarantine";
 import type { SignOutRisk } from "./signOutWarning";
 import { countStoredSMEDraftsForSignOut, loadSMEQueue } from "./smeStorage";
 
@@ -15,7 +16,10 @@ export async function readSignOutRisk(userId: string): Promise<SignOutRisk | nul
       loadEditConflicts(userId),
       countStoredSMEDraftsForSignOut(userId),
     ]);
+    // Counted after the loads above, which are what set unreadable data aside.
+    const unreadable = (await listQuarantined(userId)).length;
     return {
+      unreadable,
       unsynced: outbox.items.length + sme.items.length + conflicts.length,
       drafts: drafts.length + smeDraftCount,
     };

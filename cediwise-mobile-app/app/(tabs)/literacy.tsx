@@ -17,6 +17,7 @@ import { ModuleCard } from "@/components/features/literacy/ModuleCard";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
 import { BundledContentFreshness } from "@/components/features/literacy/BundledContentFreshness";
 import { LearningPathsButton } from "@/components/features/literacy/LearningPathsButton";
+import { ScamGameButton } from "@/components/features/literacy/ScamGameButton";
 import { ButtonText } from "@/components/ButtonText";
 import {
   getExpandedHeaderNativeScrollPaddingTop,
@@ -146,6 +147,7 @@ export default function LiteracyScreen() {
 
           <BundledContentFreshness />
           <LearningPathsButton />
+          <ScamGameButton />
 
           {/* Glossary shortcut */}
           <TourZone

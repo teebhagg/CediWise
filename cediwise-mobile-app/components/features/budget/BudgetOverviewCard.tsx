@@ -167,7 +167,7 @@ export function BudgetOverviewCard({
         <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row items-center gap-2">
           <Lock color="#6B7280" size={14} />
           <Text className="text-slate-500 text-[12px] flex-1">
-            Upgrade to Smart Budget for Needs/Wants/Savings breakdown, health score, and insights.
+            Upgrade for Smart Budget insights.
           </Text>
         </View>
 
@@ -235,7 +235,7 @@ export function BudgetOverviewCard({
         {healthSummary ? (
           <AnimatedHealthSummary text={healthSummary} />
         ) : null}
-        {!exactSpending ? <Text className="text-amber-300 text-xs mt-2">Spending totals unavailable while history refreshes. Health and spending progress are hidden.</Text> : null}
+        {!exactSpending ? <Text className="text-amber-300 text-xs mt-2">Totals are updating. Progress is hidden for now.</Text> : null}
 
         {aiSummaryLoading && !aiSummary ? (
           <View className="mt-2 pt-2 border-t border-slate-400/10 flex-row items-center gap-2">

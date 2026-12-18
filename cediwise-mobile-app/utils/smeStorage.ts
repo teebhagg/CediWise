@@ -13,6 +13,7 @@ import type {
 } from "../types/sme";
 import type { BudgetMutation, BudgetQueue } from "../types/budget";
 import { calculateVAT } from "./vatEngine";
+import { quarantineCorruptValue } from "./quarantine";
 
 const SME_STATE_KEY_PREFIX = "@cediwise_sme_state:";
 const SME_QUEUE_KEY_PREFIX = "@cediwise_sme_queue:";
@@ -155,7 +156,7 @@ export async function loadSMEState(userId: string): Promise<SMEState> {
   try {
     const parsed = JSON.parse(raw) as Partial<SMEState>;
     if (parsed?.userId !== userId || parsed?.version !== 1) {
-      return createEmptySMEState(userId);
+      throw new Error("Invalid saved SME state");
     }
     return {
       version: 1,
@@ -175,6 +176,7 @@ export async function loadSMEState(userId: string): Promise<SMEState> {
       updatedAt: parsed.updatedAt ?? new Date().toISOString(),
     };
   } catch {
+    await quarantineCorruptValue(userId, stateKey(userId), raw);
     return createEmptySMEState(userId);
   }
 }
@@ -319,11 +321,12 @@ export async function loadSMEQueue(userId: string): Promise<BudgetQueue> {
   if (!raw) return createEmptySMEQueue(userId);
   try {
     const parsed = JSON.parse(raw) as BudgetQueue;
-    if (parsed?.userId !== userId || parsed?.version !== 1) {
-      return createEmptySMEQueue(userId);
+    if (parsed?.userId !== userId || parsed?.version !== 1 || !Array.isArray(parsed.items)) {
+      throw new Error("Invalid saved SME queue");
     }
     return parsed;
   } catch {
+    await quarantineCorruptValue(userId, queueKey(userId), raw);
     return createEmptySMEQueue(userId);
   }
 }

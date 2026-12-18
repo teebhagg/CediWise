@@ -119,7 +119,10 @@ function AppShell() {
       await useBudgetStore.getState().refreshQueue(userId);
       if (activeUserIdRef.current !== userId) return false;
       const budget = useBudgetStore.getState();
+      // Automatic Savings only run when the account has automation on. This also waits
+      // for the remote preferences, because `state` stays null until they load.
       if (
+        budget.state?.prefs.budgetEngineMode !== "auto_apply_safe_rules" ||
         budget.userId !== userId ||
         !budget.draftBatchReady ||
         budget.isSyncing ||

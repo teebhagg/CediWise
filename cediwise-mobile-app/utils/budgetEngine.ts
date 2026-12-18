@@ -73,3 +73,17 @@ export function resolveEngineMode(
   if (remote) return { mode: remote, backfill: null };
   return { mode: onPhone, backfill: onPhone === "auto_apply_safe_rules" ? null : onPhone };
 }
+
+/**
+ * True when a queued profile write changes budget settings. Cash-flow and vault
+ * writes also queue upsert_profile, but they must not override the remote mode.
+ */
+export function hasPendingBudgetSettingsUpload(
+  items: ReadonlyArray<{ kind: string; payload: Record<string, unknown> }>,
+): boolean {
+  return items.some(
+    (item) =>
+      item.kind === "upsert_profile" &&
+      ("budget_engine_mode" in item.payload || "payday_day" in item.payload || "interests" in item.payload),
+  );
+}

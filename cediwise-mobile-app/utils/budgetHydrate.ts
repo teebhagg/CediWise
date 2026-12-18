@@ -6,7 +6,7 @@ import type {
   BudgetTransaction,
   IncomeSource,
 } from "../types/budget";
-import { isBudgetEngineMode, resolveEngineMode } from "./budgetEngine";
+import { hasPendingBudgetSettingsUpload, isBudgetEngineMode, resolveEngineMode } from "./budgetEngine";
 import { dedupePrimaryIncomeSources } from "./incomeSourceHelpers";
 import { isOnline } from "./connectivity";
 import { supabase } from "./supabase";
@@ -393,7 +393,7 @@ async function hydrateBudgetStateFromRemoteOnce(
     const engine = resolveEngineMode(
       firstPage.state.prefs.budgetEngineMode,
       snapshot.state.prefs?.budgetEngineMode,
-      snapshot.queue.items.some((item) => item.kind === "upsert_profile"),
+      hasPendingBudgetSettingsUpload(snapshot.queue.items),
     );
     firstPage.state.prefs.budgetEngineMode = engine.mode;
     const stage = snapshot.state.historyStage;

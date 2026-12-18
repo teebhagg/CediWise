@@ -15,6 +15,7 @@ import {
   isBudgetHistoryGenerationActive,
 } from "./budgetHistoryGeneration";
 import { withBudgetHistoryOperationLock } from "./budgetHistoryOperationLock";
+import { hasPendingBudgetSettingsUpload } from "./budgetEngine";
 
 export { activateBudgetHistoryGeneration, invalidateBudgetHistoryGeneration };
 
@@ -92,7 +93,7 @@ function mergeBudgetSetup(
   const pendingCycleUpserts = new Set(queue.items.filter((item) => item.kind === "upsert_cycle").map(payloadId).filter(Boolean));
   const pendingIncomeUpserts = new Set(queue.items.filter((item) => item.kind === "upsert_income_source").map(payloadId).filter(Boolean));
   const pendingIncomeDeletes = new Set(queue.items.filter((item) => item.kind === "delete_income_source").map(payloadId).filter(Boolean));
-  const pendingProfileUpdate = queue.items.some((item) => item.kind === "upsert_profile");
+  const pendingProfileUpdate = hasPendingBudgetSettingsUpload(queue.items);
   const prefs = { ...current.prefs, ...remote.prefs };
   if (pendingProfileUpdate) {
     prefs.budgetEngineMode = current.prefs.budgetEngineMode;

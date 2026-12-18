@@ -39,9 +39,11 @@ select ok(not has_table_privilege('anon', 'public.literacy_content_history', 'se
 set local role authenticated;
 select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000781', true);
 select is((select count(*)::integer from public.subscriptions), 1, 'account can read its own subscription');
-select throws_ok(
-  $$update public.subscriptions set plan = 'sme' where user_id = '00000000-0000-0000-0000-000000000781'$$,
-  '42501', null, 'account cannot change its own entitlement'
+-- Old app versions keep an UPDATE column grant for their trial upsert; with no UPDATE policy it changes nothing.
+update public.subscriptions set plan = 'sme' where user_id = '00000000-0000-0000-0000-000000000781';
+select is(
+  (select plan from public.subscriptions where user_id = '00000000-0000-0000-0000-000000000781'),
+  'budget', 'account cannot change its own entitlement'
 );
 select throws_ok(
   $$insert into public.subscriptions (user_id, plan, status) values ('00000000-0000-0000-0000-000000000782', 'sme', 'active')$$,

@@ -65,7 +65,10 @@ jobs:
         shell: bash # pipefail, so a failed command fails the step
         run: |
           supabase link --project-ref "$SUPABASE_PROJECT_REF"
-          supabase migration list --remote --output-format json | jq -r '.migrations[].remote | select(. != "")' > applied.txt
+          # Keep the raw output: on failure the CLI returns an error object, and jq would hide its message.
+          supabase migration list --remote --output-format json > migrations.json || { cat migrations.json; exit 1; }
+          if ! jq -e '.migrations' migrations.json > /dev/null; then cat migrations.json; exit 1; fi
+          jq -r '.migrations[].remote | select(. != "")' migrations.json > applied.txt
           {
             echo '## Migrations that would run'
             echo '```'

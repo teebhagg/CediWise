@@ -164,8 +164,9 @@ jobs:
             EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
             SENTRY_AUTH_TOKEN: process.env.SENTRY_AUTH_TOKEN,
           };
-          // Drop unset (empty) GitHub secrets so they don't override the values stored in EAS.
-          eas.build.production.env = Object.fromEntries(Object.entries(prodEnv).filter(([, value]) => value));
+          // Keep checked-in keys this script doesn't set; drop unset (empty) secrets so they don't override EAS values.
+          const keptEnv = Object.fromEntries(Object.entries(eas.build.production.env || {}).filter(([key]) => !(key in prodEnv)));
+          eas.build.production.env = { ...keptEnv, ...Object.fromEntries(Object.entries(prodEnv).filter(([, value]) => value)) };
           fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2));
           "
 

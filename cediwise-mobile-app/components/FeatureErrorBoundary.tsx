@@ -1,7 +1,7 @@
-import { toUserFacingMessage } from "@/utils/plainErrorMessage";
 import * as React from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Pressable } from "@/components/PlatformPressable";
+import { router } from "expo-router";
+
+import { ErrorScreen } from "@/components/ErrorScreen";
 
 import { reportError, type ReportErrorContext } from "@/utils/telemetry";
 
@@ -51,88 +51,21 @@ export class FeatureErrorBoundary extends React.Component<Props, State> {
 
   render() {
     if (this.state.hasError && this.state.error) {
-      const title = this.props.title ?? "Something went wrong";
-      const description =
-        this.props.description ??
-        "This section hit an unexpected error. You can try again or go back.";
-
+      // No state reset here: that redraws the broken screen first. Leaving unmounts this boundary.
+      const leave = (path: "/" | "/feedback") => router.replace(path);
       return (
-        <View style={styles.container}>
-          <Text style={styles.title}>{title}</Text>
-          <Text style={styles.message} selectable>
-            {toUserFacingMessage(this.state.error)}
-          </Text>
-          <Text style={styles.hint}>{description}</Text>
-          {__DEV__ && this.state.error.stack ? (
-            <Text style={styles.stack} selectable>
-              {this.state.error.stack}
-            </Text>
-          ) : null}
-          <Pressable
-            onPress={this.handleRetry}
-            accessibilityRole="button"
-            accessibilityLabel="Try again"
-            style={({ pressed }) => [
-              styles.retryButton,
-              pressed && styles.retryButtonPressed,
-            ]}
-          >
-            <Text style={styles.retryButtonText}>Try again</Text>
-          </Pressable>
-        </View>
+        <ErrorScreen
+          title={this.props.title ?? "This screen hit a problem"}
+          message={this.props.description ?? "Try again. If it keeps happening, go to Home and tell us what you were doing."}
+          detail={this.state.error.stack}
+          actions={[
+            { label: "Try again", onPress: this.handleRetry },
+            { label: "Go to Home", onPress: () => leave("/") },
+            { label: "Report a problem", onPress: () => leave("/feedback") },
+          ]}
+        />
       );
     }
     return this.props.children;
   }
 }
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#020617",
-    justifyContent: "center",
-    alignItems: "center",
-    padding: 24,
-  },
-  title: {
-    color: "#E5E7EB",
-    fontSize: 18,
-    fontWeight: "600",
-    marginBottom: 8,
-    textAlign: "center",
-  },
-  message: {
-    color: "#9CA3AF",
-    fontSize: 14,
-    textAlign: "center",
-  },
-  hint: {
-    color: "#64748B",
-    fontSize: 13,
-    textAlign: "center",
-    marginTop: 12,
-    lineHeight: 18,
-    maxWidth: 320,
-  },
-  stack: {
-    color: "#6B7280",
-    fontSize: 11,
-    marginTop: 16,
-    textAlign: "left",
-  },
-  retryButton: {
-    marginTop: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    backgroundColor: "#10b981",
-    borderRadius: 9999,
-  },
-  retryButtonPressed: {
-    opacity: 0.8,
-  },
-  retryButtonText: {
-    color: "#020617",
-    fontSize: 16,
-    fontWeight: "600",
-  },
-});

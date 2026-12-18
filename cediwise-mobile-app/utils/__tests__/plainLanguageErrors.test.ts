@@ -21,3 +21,21 @@ describe("plain-language error descriptions", () => {
     expect(getPlainLanguageErrorDescription(undefined)).toBeUndefined();
   });
 });
+
+describe("common failures get a next step", () => {
+  it.each([
+    ["Edge Function returned a non-2xx status code", /problem on our side/],
+    ["JWT expired", /Sign in again/],
+    ["Token has expired or is invalid", /code is wrong/],
+    ["new row violates row-level security policy for table \"debts\"", /can't do that/],
+    ["duplicate key value violates unique constraint", /already saved/],
+    ["email rate limit exceeded", /Wait a minute/],
+  ])("%s", (raw, plain) => {
+    expect(getPlainLanguageErrorDescription(raw)).toMatch(plain);
+  });
+
+  it("leaves money amounts alone", () => {
+    const text = "You can spend up to GHS 500.00 more.";
+    expect(getPlainLanguageErrorDescription(text)).toBe(text);
+  });
+});

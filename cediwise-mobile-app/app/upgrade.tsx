@@ -526,7 +526,7 @@ function UpgradeScreenContent({
             operation: "billing_upgrade_quote",
             extra: { planKey },
           });
-          showError("Quote failed", quoteErr.message || "Could not load price.");
+          showError("Couldn't load the price", quoteErr.message || "Could not load price.");
           return;
         }
 
@@ -582,7 +582,7 @@ function UpgradeScreenContent({
               "Resolve your grace period payment before changing plans."
             );
           } else {
-            showError("Unavailable", q.error || "Could not start checkout.");
+            showError("Payment can't start", q.error || "Could not start checkout.");
           }
           return;
         }

@@ -14,6 +14,7 @@ import {
   linkGoogleIdentity,
   type LinkedAuthProviders,
 } from "@/utils/auth";
+import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 export default function AccountSecurityScreen() {
   const router = useRouter();
@@ -39,7 +40,7 @@ export default function AccountSecurityScreen() {
       setStatusError(null);
     } else {
       setProviders(null);
-      setStatusError(result.error);
+      setStatusError(toUserFacingMessage(result.error));
     }
   }, [activeUserId]);
 

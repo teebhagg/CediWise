@@ -14,6 +14,7 @@ import { AppDialog } from './AppDialog';
 import { AppTextField } from './AppTextField';
 import { PrimaryButton } from './PrimaryButton';
 import { ButtonText } from './ButtonText';
+import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 type Props = {
   visible: boolean;
@@ -153,7 +154,7 @@ export function BudgetTransactionModal({
       onClose();
     } catch (e) {
       // Stay open so the typed expense is not lost.
-      setError(e instanceof Error ? e.message : 'Could not save. Try again.');
+      setError(toUserFacingMessage(e, 'Could not save. Try again.'));
     } finally {
       setSaving(false);
     }

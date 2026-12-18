@@ -42,6 +42,7 @@ import { bundledPlanPrice, formatMobilePlanPrice } from "@/utils/planCatalog";
 import { getSubscriptionDisplayState } from "@/utils/subscriptionStatus";
 import { getBillingDowngradeErrorMessage } from "@/utils/billingDowngradeErrors";
 import { runSubscriptionDowngrade } from "@/utils/subscriptionDowngradeFlow";
+import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 interface SubscriptionData {
   plan: string;
@@ -183,7 +184,7 @@ export default function SubscriptionScreen() {
         if (fetchAbortRef.current) return;
 
         if (error) {
-          setSubscriptionLoadError(error.message);
+          setSubscriptionLoadError(toUserFacingMessage(error.message));
           reportError(error, {
             feature: "subscription",
             operation: "fetch_subscription",

@@ -26,10 +26,9 @@ import "react-native-reanimated";
 import {
   KeyboardProvider,
 } from "react-native-keyboard-controller";
-import {
+import { initialWindowMetrics,
   SafeAreaListener,
-  SafeAreaProvider,
-} from "react-native-safe-area-context";
+  SafeAreaProvider, } from "react-native-safe-area-context";
 import { Uniwind } from "uniwind";
 
 import { AnalyticsIdentitySync } from "../components/AnalyticsIdentitySync";
@@ -465,6 +464,8 @@ function RootLayout() {
                   placement: "top",
                   animation: true,
                 },
+                // The default measured no top inset here, so toasts hid behind the camera cutout.
+                insets: { top: (initialWindowMetrics?.insets.top ?? 0) + 8 },
               },
             }}>
             <SafeAreaProvider>

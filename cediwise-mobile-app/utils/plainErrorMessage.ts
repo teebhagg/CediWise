@@ -1,10 +1,10 @@
 import { getPlainLanguageErrorDescription } from "./plainLanguageErrors";
 
 export const GENERIC_ERROR_MESSAGE = "Something went wrong. Please try again.";
-const MAX_LENGTH = 160;
+const MAX_LENGTH = 220;
 
 /** Runtime, native, database and stack details that must never reach a user. */
-const TECHNICAL = /exception|typeerror|referenceerror|rangeerror|syntaxerror|undefined|\bnull\b|\bstack\b|\.swift|\.kt\b|\.[jt]sx?:\d+|\bat \S+\s*\(|pgrst|\bsql\b|econn|ENOTFOUND|\[object /i;
+const TECHNICAL = /exception|typeerror|referenceerror|rangeerror|syntaxerror|undefined|\bnull\b|\bstack\b|\.swift|\.kt\b|\.[jt]sx?:\d+|\bat \S+\s*\(|pgrst|\bsql\b|econn|ENOTFOUND|\[object |violates |constraint|invalid input syntax|relation "|column "|^[a-z0-9]+(?:_[a-z0-9]+)+$/i;
 
 function messageOf(error: unknown): string | null {
   if (error instanceof Error) return error.message;

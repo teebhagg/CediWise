@@ -43,8 +43,14 @@ describe("toUserFacingMessage", () => {
       .toBe("Couldn't save. Try again.");
   });
 
+  it("hides server codes and database wording", () => {
+    for (const raw of ["provider_state_unverified", 'invalid input syntax for type uuid: "x"']) {
+      expect(toUserFacingMessage(raw)).toBe("Something went wrong. Please try again.");
+    }
+  });
+
   it("caps long messages", () => {
     const long = `Could not finish the change because ${"the record was busy ".repeat(20)}`;
-    expect(toUserFacingMessage(new Error(long)).length).toBeLessThanOrEqual(160);
+    expect(toUserFacingMessage(new Error(long)).length).toBeLessThanOrEqual(220);
   });
 });

@@ -21,6 +21,7 @@ import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollInd
 import { supabase } from "@/utils/supabase";
 import { loadSMEQueue } from "@/utils/smeStorage";
 import { resolveSMETransactionConflict } from "@/utils/smeSync";
+import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 type AuditEvent = {
   id: string;
@@ -67,12 +68,12 @@ export default function TransactionDetailScreen() {
     try {
       const result = await resolveSMETransactionConflict(sme.userId, id, resolution);
       if (!result.ok) {
-        Alert.alert("Could not resolve correction", result.error ?? "Refresh and try again.");
+        Alert.alert("Could not resolve correction", toUserFacingMessage(result.error, "Refresh and try again."));
         return;
       }
       setHasCorrectionConflict(false);
     } catch (error) {
-      Alert.alert("Could not resolve correction", error instanceof Error ? error.message : "Refresh and try again.");
+      Alert.alert("Could not resolve correction", toUserFacingMessage(error, "Refresh and try again."));
     } finally {
       setConflictResolving(false);
     }

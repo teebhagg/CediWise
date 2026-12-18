@@ -15,6 +15,7 @@ import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from "rea
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 const PAYMENT_METHODS: PaymentMethod[] = ["cash", "momo", "bank", "card", "cheque", "other"];
 
@@ -107,7 +108,7 @@ export default function ScanReceiptScreen() {
       setDescription(guessMerchant(text));
     } catch (cause) {
       if (requestGeneration !== scanGeneration.current) return;
-      setError(cause instanceof Error ? cause.message : "Receipt scan failed. Enter the transaction manually.");
+      setError(toUserFacingMessage(cause, "Receipt scan failed. Enter the transaction manually."));
     } finally {
       if (requestGeneration === scanGeneration.current) setIsScanning(false);
     }

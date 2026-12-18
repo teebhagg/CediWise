@@ -18,6 +18,7 @@ Configure at least:
 - `GOOGLE_SERVICE_KEY` (Android Play API / submit)
 - `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
 - `FIREBASE_PROJECT_ID`
+- `EXPO_PUBLIC_SENTRY_DSN` (without it no errors are reported)
 - `EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY`, `EXPO_PUBLIC_POSTHOG_API_KEY`, `EXPO_PUBLIC_POSTHOG_HOST`
 - `SENTRY_AUTH_TOKEN`
 - `SUPABASE_SERVICE_ROLE_KEY` (for `app_versions` REST updates from CI — server-only; never in client apps)

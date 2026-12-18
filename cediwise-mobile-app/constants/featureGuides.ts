@@ -28,11 +28,10 @@ export const MOMO_IMPORT_FEATURE: WhatsNewEntry = {
   route: "/profile/import-sms",
 };
 
-/** Draft copy for the next release (0.3.3). Owner to approve wording before shipping. */
 export const SAVINGS_VAULT_FEATURE: WhatsNewEntry = {
   key: "savings-vault",
   revision: 1,
-  version: "0.3.3",
+  version: "0.4.0",
   title: "Savings Vault",
   body: "See what you have set aside: your starting balance plus cycle-end surpluses.",
   route: "/vault",
@@ -41,7 +40,7 @@ export const SAVINGS_VAULT_FEATURE: WhatsNewEntry = {
 export const OFFLINE_DEBT_PAYMENTS_FEATURE: WhatsNewEntry = {
   key: "offline-debt-payments",
   revision: 1,
-  version: "0.3.3",
+  version: "0.4.0",
   title: "Debt payments work offline",
   body: "Record a payment without signal. It is saved on this device and syncs when you reconnect.",
   route: "/debt-dashboard",
@@ -50,7 +49,7 @@ export const OFFLINE_DEBT_PAYMENTS_FEATURE: WhatsNewEntry = {
 export const PLANS_AND_TRIAL_FEATURE: WhatsNewEntry = {
   key: "plans-and-trial",
   revision: 1,
-  version: "0.3.3",
+  version: "0.4.0",
   title: "Plans and free trial",
   body: "See what each plan includes and how your free trial works.",
   route: "/upgrade",
@@ -59,7 +58,7 @@ export const PLANS_AND_TRIAL_FEATURE: WhatsNewEntry = {
 export const SME_LEDGER_FEATURE: WhatsNewEntry = {
   key: "sme-ledger",
   revision: 1,
-  version: "0.3.3",
+  version: "0.4.0",
   title: "SME Ledger",
   body: "Track sales and expenses for your business, with VAT estimates and reports.",
   route: "/sme",

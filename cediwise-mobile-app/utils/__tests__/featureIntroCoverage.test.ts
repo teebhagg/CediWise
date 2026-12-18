@@ -29,3 +29,12 @@ describe("feature intro coverage", () => {
     expect(source.includes(`FEATURE_INTROS["${key}"]`) || source.includes(`FEATURE_INTROS.${camel}`)).toBe(true);
   });
 });
+
+it("a guide counts as seen only once its sheet is on a focused screen", () => {
+  const read = (file: string) => readFileSync(join(__dirname, "../..", file), "utf8");
+  const hook = read("hooks/useFeatureIntro.ts");
+  expect(hook).toContain("useFocusEffect(");
+  expect(hook.match(/writeFeatureIntroSeen\(featureKey/g)).toHaveLength(1);
+  expect(hook).toContain("if (open && userId) void writeFeatureIntroSeen");
+  expect(read("components/features/guides/FeatureIntroSheet.tsx")).toContain("if (isOpen) onOpenChange(true)");
+});

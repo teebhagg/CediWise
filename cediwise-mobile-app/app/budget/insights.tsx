@@ -36,6 +36,7 @@ import { Receipt } from 'lucide-react-native';
 import { Platform, Text, View } from 'react-native';
 import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
 import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
+import { SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED } from '@/constants/featureFlags';
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
@@ -362,6 +363,12 @@ export default function BudgetInsightsScreen() {
                 Insights checked {new Date(presentation.checkedAt).toLocaleString()}
               </Text>
             </View> : null}
+
+            {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED ? (
+              <Pressable onPress={() => router.push('/budget/cash-flow')} accessibilityRole="button" className="mt-4 py-3">
+                <Text className="text-emerald-400 text-sm font-semibold">Will your money last until payday? Check cash flow</Text>
+              </Pressable>
+            ) : null}
 
             <View className="mt-6">
               {presentation.status === 'exact' ? (

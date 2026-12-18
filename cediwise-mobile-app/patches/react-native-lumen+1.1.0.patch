@@ -15,7 +15,7 @@ index d9d0c86..cd5c5e2 100644
    });
    if (!currentStepData) return null;
 diff --git a/node_modules/react-native-lumen/lib/module/components/TourZone.js b/node_modules/react-native-lumen/lib/module/components/TourZone.js
-index d9e6b0d..e3ecef3 100644
+index d9e6b0d..c625136 100644
 --- a/node_modules/react-native-lumen/lib/module/components/TourZone.js
 +++ b/node_modules/react-native-lumen/lib/module/components/TourZone.js
 @@ -56,7 +56,6 @@ export const TourZone = ({
@@ -26,3 +26,19 @@ index d9e6b0d..e3ecef3 100644
    const resolvedZoneStyle = useMemo(() => ({
      ...zoneStyle,
      ...(zonePadding !== undefined && {
+@@ -190,13 +189,13 @@ export const TourZone = ({
+                       // Wait for the scroll animation to settle, then verify exact position
+                       setTimeout(() => {
+                         if (!cancelled) measureJS();
+-                      }, 800);
++                      }, 350);
+                     });
+                   }, () => {
+                     // Fallback if measureLayout is unavailable
+                     setTimeout(() => {
+                       if (!cancelled) measureJS();
+-                    }, 800);
++                    }, 350);
+                   });
+                 }
+               });

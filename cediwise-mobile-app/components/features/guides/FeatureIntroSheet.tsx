@@ -1,5 +1,6 @@
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import type { FeatureIntro } from "@/constants/featureIntros";
+import { useEffect } from "react";
 import { Text, View } from "react-native";
 
 type FeatureIntroSheetProps = {
@@ -10,6 +11,11 @@ type FeatureIntroSheetProps = {
 
 /** Bottom sheet that explains what a screen is for and how to use it. */
 export function FeatureIntroSheet({ intro, isOpen, onOpenChange }: FeatureIntroSheetProps) {
+  // Screens render this only once loaded, so reaching here means the user can see it.
+  useEffect(() => {
+    if (isOpen) onOpenChange(true);
+  }, [isOpen, onOpenChange]);
+
   return (
     <CustomBottomSheet
       title={intro.title}

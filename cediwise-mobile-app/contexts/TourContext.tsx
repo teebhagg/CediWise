@@ -68,12 +68,9 @@ type ActiveRun = {
   state: OnboardingStateKey;
   segment: OnboardingSegment;
   firstStep: string;
-  isReplay: boolean;
 };
 
 type TourContextType = {
-  startHomeTour: () => void;
-  startBudgetTour: (stepKey?: State1BudgetStepKey) => void;
   startActiveOnboardingIfEligible: (
     segment: OnboardingSegment,
     options?: { state1BudgetStepKey?: State1BudgetStepKey }
@@ -82,7 +79,6 @@ type TourContextType = {
   onboardingLoaded: boolean;
   state1Status: OnboardingStatus | null;
   state2Status: OnboardingStatus | null;
-  currentReplayState: OnboardingStateKey | null;
   isTourActive: boolean;
   resetTourSeen: () => Promise<void>;
 };
@@ -98,14 +94,11 @@ export const useTourContext = () => {
 };
 
 const NO_OP_TOUR_CONTEXT: TourContextType = {
-  startHomeTour: () => { },
-  startBudgetTour: () => { },
   startActiveOnboardingIfEligible: async () => { },
   activeOnboardingState: null,
   onboardingLoaded: false,
   state1Status: null,
   state2Status: null,
-  currentReplayState: null,
   isTourActive: false,
   resetTourSeen: async () => { },
 };
@@ -162,7 +155,7 @@ export function TourProvider({ children }: { children: ReactNode }) {
       backdropOpacity={0.65}
       config={{
         springConfig: {
-          damping: 120,
+          damping: 60, // critical for this mass and stiffness: the fastest settle without bounce
           mass: 1,
           stiffness: 900,
           overshootClamping: true,
@@ -209,8 +202,6 @@ function TourContextInner({
   const [record, setRecord] = useState<AccountOnboardingRecord | null>(null);
   const [onboardingLoaded, setOnboardingLoaded] = useState(false);
   const [activeOnboardingState, setActiveOnboardingState] =
-    useState<OnboardingStateKey | null>(null);
-  const [currentReplayState, setCurrentReplayState] =
     useState<OnboardingStateKey | null>(null);
   const [isTourActive, setIsTourActive] = useState(false);
   const [lastPersonalizationComplete, setLastPersonalizationComplete] =
@@ -259,9 +250,6 @@ function TourContextInner({
       activeRunRef.current = run;
       setIsTourActive(true);
       setActiveOnboardingState(run.state);
-      if (run.isReplay) {
-        setCurrentReplayState(run.state);
-      }
 
       setTimeout(() => startRef.current(run.firstStep), TOUR_START_DELAY_MS);
     },
@@ -280,57 +268,6 @@ function TourContextInner({
     (setupCompleted: boolean): OnboardingStateKey =>
       setupCompleted ? "state_2_personalized" : "state_1_unpersonalized",
     []
-  );
-
-  const startHomeTour = useCallback(() => {
-    if (!record) return;
-    const replayState = personalization.setupCompleted
-      ? "state_2_personalized"
-      : "state_1_unpersonalized";
-    const group =
-      replayState === "state_2_personalized"
-        ? ONBOARDING_STEP_GROUPS.state2Home
-        : ONBOARDING_STEP_GROUPS.state1Home;
-    void startRun({
-      state: group.state,
-      segment: group.segment,
-      firstStep: group.firstStep,
-      isReplay: true,
-    });
-  }, [personalization.setupCompleted, record, startRun]);
-
-  const startBudgetTour = useCallback(
-    (stepKey?: State1BudgetStepKey) => {
-      if (!record) return;
-      const replayState = personalization.setupCompleted
-        ? "state_2_personalized"
-        : "state_1_unpersonalized";
-
-      if (replayState === "state_2_personalized") {
-        const group = ONBOARDING_STEP_GROUPS.state2Budget;
-        void startRun({
-          state: group.state,
-          segment: group.segment,
-          firstStep: group.firstStep,
-          isReplay: true,
-        });
-        return;
-      }
-
-      const group =
-        stepKey === "state1-budget-payday"
-          ? ONBOARDING_STEP_GROUPS.state1BudgetPayday
-          : personalization.hasProfile
-            ? ONBOARDING_STEP_GROUPS.state1BudgetPayday
-            : ONBOARDING_STEP_GROUPS.state1BudgetPersonalization;
-      void startRun({
-        state: group.state,
-        segment: group.segment,
-        firstStep: group.firstStep,
-        isReplay: true,
-      });
-    },
-    [personalization.hasProfile, personalization.setupCompleted, record, startRun]
   );
 
   const startActiveOnboardingIfEligible = useCallback(
@@ -378,7 +315,6 @@ function TourContextInner({
         state: group.state,
         segment: group.segment,
         firstStep: group.firstStep,
-        isReplay: false,
       });
     },
     [activeRunRef, personalization.setupCompleted, record, startRun, userId]
@@ -439,7 +375,6 @@ function TourContextInner({
 
       activeRunRef.current = null;
       setIsTourActive(false);
-      setCurrentReplayState(null);
 
       // Marked before any await so a Home re-focus cannot restart the tour.
       if (run.segment === "home") {
@@ -527,32 +462,25 @@ function TourContextInner({
     };
     await persistRecord(nextRecord);
     setActiveOnboardingState(null);
-    setCurrentReplayState(null);
     setIsTourActive(false);
   }, [persistRecord, record, userId]);
 
   const value = useMemo<TourContextType>(
     () => ({
-      startHomeTour,
-      startBudgetTour,
       startActiveOnboardingIfEligible,
       activeOnboardingState,
       onboardingLoaded,
       state1Status,
       state2Status,
-      currentReplayState,
       isTourActive,
       resetTourSeen,
     }),
     [
       activeOnboardingState,
-      currentReplayState,
       isTourActive,
       onboardingLoaded,
       resetTourSeen,
       startActiveOnboardingIfEligible,
-      startBudgetTour,
-      startHomeTour,
       state1Status,
       state2Status,
     ]

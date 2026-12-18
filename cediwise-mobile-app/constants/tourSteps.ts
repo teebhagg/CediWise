@@ -15,6 +15,7 @@ export const STEPS_ORDER = [
   "state1-budget-personalization",
   "state1-budget-payday",
   "state2-home-vitals",
+  "state2-home-vault",
   "state2-home-activities",
   "state2-budget-overview",
   "state2-budget-tools",

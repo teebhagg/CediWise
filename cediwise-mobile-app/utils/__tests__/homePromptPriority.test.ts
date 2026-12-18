@@ -1,6 +1,7 @@
 import {
   canShowFeedbackPrompt,
   canRequestStoreReviewNow,
+  recoveryErrorHidesWhatsNew,
   shouldShowNotificationOptIn,
   shouldSuppressRoutineHomePrompts,
 } from "@/utils/homePromptPriority";
@@ -102,4 +103,12 @@ describe("reminder opt-in while What's New loads", () => {
     expect(shouldShowNotificationOptIn({ ...input, whatsNewReady: false })).toBe(false);
     expect(shouldShowNotificationOptIn({ ...input, whatsNewReady: true })).toBe(true);
   });
+});
+
+it("a late profile error does not pull away a What's New card already on screen", () => {
+  const at = (profileError: boolean, otherError: boolean, cardShown: boolean) =>
+    recoveryErrorHidesWhatsNew({ profileError, otherError, cardShown });
+  expect(at(true, false, false)).toBe(true);
+  expect(at(true, false, true)).toBe(false);
+  expect(at(false, true, true)).toBe(true);
 });

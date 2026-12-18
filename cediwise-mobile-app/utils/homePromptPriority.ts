@@ -65,3 +65,11 @@ export function canRequestStoreReviewNow(input: {
       !input.blockingPromptVisible,
   );
 }
+
+export function recoveryErrorHidesWhatsNew(input: {
+  profileError: boolean;
+  otherError: boolean;
+  cardShown: boolean;
+}): boolean {
+  return input.otherError || (input.profileError && !input.cardShown);
+}

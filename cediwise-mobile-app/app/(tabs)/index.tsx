@@ -55,7 +55,7 @@ import { useStoreReviewPrompt } from "@/hooks/useStoreReviewPrompt";
 import { useHomeVisitSummary } from "@/hooks/useHomeVisitSummary";
 import { completeNotificationGate, enablePushNotifications, shouldShowNotificationPermissionGate } from "@/services/notifications";
 import { isCycleEnded } from "@/utils/budgetCycleRollover";
-import { canShowFeedbackPrompt, shouldShowNotificationOptIn, shouldSuppressRoutineHomePrompts } from "@/utils/homePromptPriority";
+import { canShowFeedbackPrompt, recoveryErrorHidesWhatsNew, shouldShowNotificationOptIn, shouldSuppressRoutineHomePrompts } from "@/utils/homePromptPriority";
 import { getSmsImportApiUrl, isMoMoSmsLiveImportEnvEnabled } from "@/constants/smsImport";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { TourZone, } from "react-native-lumen";
@@ -505,14 +505,28 @@ export default function DashboardScreen() {
     hasRecoveryError: homeAttention.hasRecoveryError || recoveryReminderVisible,
   };
   const suppressRoutineHomePrompts = shouldSuppressRoutineHomePrompts(routinePromptBlockers);
-
+  // A slow profile read holds the What's New card back, but never pulls away one already on screen.
+  const whatsNewShownFor = useRef<string | null>(null);
+  const suppressWhatsNewCard = shouldSuppressRoutineHomePrompts({
+    ...routinePromptBlockers,
+    hasRecoveryError: recoveryErrorHidesWhatsNew({
+      profileError: Boolean(profileLoadError),
+      otherError: Boolean(
+        budgetLoadError || budgetRemoteError || vaultError || showInboxError ||
+          personalizationSyncPending || vitalsSkipSyncPending || isConnected === false ||
+          recoveryReminderVisible,
+      ),
+      cardShown: whatsNewShownFor.current === userId,
+    }),
+  });
   const whatsNew = useWhatsNew({
     userId,
     setupCompleted,
     firstRunGuideStatus: state2Status,
     isTourActive,
-    suppressCard: suppressRoutineHomePrompts,
+    suppressCard: suppressWhatsNewCard,
   });
+  if (whatsNew.display) whatsNewShownFor.current = userId;
   const showNotificationPrompt = shouldShowNotificationOptIn({
     eligible: notificationPromptForUser === userId && setupCompleted,
     whatsNewReady: whatsNew.ready,
@@ -738,8 +752,16 @@ export default function DashboardScreen() {
                   </Pressable>
                 </Card>
               ) : null}
-              <VaultHeroCard
-              />
+              <TourZone
+                stepKey="state2-home-vault"
+                name="Your Savings Vault"
+                description="Money left unspent at the end of each pay cycle is added here. Tap it to see the history or set a starting balance."
+                shape="rounded-rect"
+                borderRadius={16}>
+                <View collapsable={false}>
+                  <VaultHeroCard />
+                </View>
+              </TourZone>
               <TourZone
                 stepKey="state2-home-activities"
                 name="Your recent activity"

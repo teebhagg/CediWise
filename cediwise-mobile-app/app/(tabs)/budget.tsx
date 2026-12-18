@@ -51,7 +51,9 @@ import { Plus, Settings, WifiOff } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
-import { TourZone, useTour } from "react-native-lumen";
+import { TourZone } from "react-native-lumen";
+import { useTourScrollRef } from "@/hooks/useTourScrollRef";
+import { spendingMayRunOut } from "@/utils/cashFlowPrompt";
 import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -174,7 +176,8 @@ export default function BudgetScreen() {
     state2Status,
     isTourActive,
   } = useTourContext();
-  const { scrollViewRef } = useTour();
+  // Each tab keeps its own scroll view and hands it to the tour while focused.
+  const { scrollRef, setScrollRef } = useTourScrollRef();
   const { isConnected } = useConnectivity();
   useAutoSyncOnFocus(() => {
     if (isConnected !== false) return silentRefresh();
@@ -259,7 +262,7 @@ export default function BudgetScreen() {
       budget.pendingCount > 0 || !pullHintPlayedRef.current;
     if (!wantsHint) return;
 
-    scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
     schedulePullSyncHint(
       PULL_HINT_AFTER_TOUR_SCROLL_MS + PULL_HINT_AFTER_TOUR_DELAY_MS,
     );
@@ -271,7 +274,7 @@ export default function BudgetScreen() {
     refreshing,
     schedulePullSyncHint,
     showPostVitalsSkeleton,
-    scrollViewRef,
+    scrollRef,
   ]);
 
   // Offline, a sync attempt cannot succeed; show the queued state, not "Syncing…".
@@ -505,7 +508,7 @@ export default function BudgetScreen() {
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}>
         <Animated.ScrollView
-          ref={scrollViewRef}
+          ref={setScrollRef}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           snapToOffsets={
@@ -624,6 +627,12 @@ export default function BudgetScreen() {
                 visible
                 canAccessBudget={canAccessBudget}
                 paydayDay={budget.state?.prefs?.paydayDay ?? null}
+                atRisk={spendingMayRunOut({
+                  categories: derived.cycleCategories,
+                  transactions: (budget.state?.transactions ?? []).filter((t) => t.cycleId === derived.activeCycleId),
+                  cycleStartDate: derived.activeCycle?.startDate,
+                  cycleEndDate: derived.activeCycle?.endDate,
+                })}
                 cycleTransactions={
                   derived.activeCycleId
                     ? (budget.state?.transactions ?? []).filter(

@@ -5,7 +5,6 @@ import { useRouter } from "expo-router";
 import {
   Bell,
   Database,
-  DollarSign,
   Inbox,
   LogOut,
   Mail,
@@ -112,7 +111,7 @@ export default function ProfileScreen() {
   const { user, logout } = useAuth();
   const smeProfile = useSMELedgerStore((state) => state.profile);
   const smeTransactions = useSMELedgerStore((state) => state.transactions);
-  const { resetTourSeen, startHomeTour, startBudgetTour } = useTourContext();
+  const { resetTourSeen } = useTourContext();
   const { showError, showSuccess } = useAppToast();
   const personalization = usePersonalizationStatus(user?.id);
   const [showLogoutModal, setShowLogoutModal] = useState(false);
@@ -799,54 +798,10 @@ export default function ProfileScreen() {
             </View>
           ) : null}
 
-          {/* Tours */}
+          {/* Help */}
           <View>
-            <Text className={SECTION_LABEL_CLASS}>Tours</Text>
+            <Text className={SECTION_LABEL_CLASS}>Help</Text>
             <ListGroup variant="tertiary" className={LIST_GROUP_CONTAINER_CLASS}>
-              <PressableFeedback
-                animation={false}
-                onPress={onItemPress(() => {
-                  router.dismissTo("/(tabs)");
-                  setTimeout(startHomeTour, 600);
-                })}>
-                <PressableFeedback.Scale />
-                <PressableFeedback.Ripple />
-                <ListGroup.Item disabled>
-                  <ListGroup.ItemPrefix>
-                    <IconPrefix icon={Sparkles} color="#22C55E" />
-                  </ListGroup.ItemPrefix>
-                  <ListGroup.ItemContent>
-                    <ListGroup.ItemTitle>Replay home tour</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription className="text-slate-400">
-                      Replay the guided walkthrough for the current Home state.
-                    </ListGroup.ItemDescription>
-                  </ListGroup.ItemContent>
-                  <ListGroup.ItemSuffix />
-                </ListGroup.Item>
-              </PressableFeedback>
-              <Separator className="mx-4" />
-              <PressableFeedback
-                animation={false}
-                onPress={onItemPress(() => {
-                  router.dismissTo("/(tabs)/budget");
-                  setTimeout(startBudgetTour, 600);
-                })}>
-                <PressableFeedback.Scale />
-                <PressableFeedback.Ripple />
-                <ListGroup.Item disabled>
-                  <ListGroup.ItemPrefix>
-                    <IconPrefix icon={DollarSign} color="#22C55E" />
-                  </ListGroup.ItemPrefix>
-                  <ListGroup.ItemContent>
-                    <ListGroup.ItemTitle>Replay budget tour</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription className="text-slate-400">
-                      Replay the guided walkthrough for the current Budget state.
-                    </ListGroup.ItemDescription>
-                  </ListGroup.ItemContent>
-                  <ListGroup.ItemSuffix />
-                </ListGroup.Item>
-              </PressableFeedback>
-              <Separator className="mx-4" />
               <PressableFeedback
                 animation={false}
                 onPress={onItemPress(() =>

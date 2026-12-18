@@ -1,3 +1,6 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { ButtonText } from "@/components/ButtonText";
+import { useAuth } from "@/hooks/useAuth";
 import * as Haptics from "expo-haptics";
 import { usePostHog } from "posthog-react-native";
 import { useRouter } from "expo-router";
@@ -26,6 +29,8 @@ type Props = {
   cycleTransactions: BudgetTransaction[];
   cycleStartDate?: string | null;
   historyComplete: boolean;
+  /** Spending looks likely to run out before payday: the only reason to offer setup. */
+  atRisk: boolean;
   onUpgradePress?: () => void;
 };
 
@@ -41,8 +46,15 @@ export function CashFlowWidget({
   cycleTransactions,
   cycleStartDate,
   historyComplete,
+  atRisk,
   onUpgradePress,
 }: Props) {
+  const userId = useAuth().user?.id;
+  const dismissedKey = `@cediwise_cash_flow_prompt_dismissed:${userId}`;
+  const [dismissed, setDismissed] = useState<boolean | null>(null);
+  useEffect(() => {
+    void AsyncStorage.getItem(dismissedKey).then((value) => setDismissed(value === "true"));
+  }, [dismissedKey]);
   const router = useRouter();
   const posthog = usePostHog();
   const forecastDayKey = useCashFlowDayKey();
@@ -96,7 +108,8 @@ export function CashFlowWidget({
     posthog?.capture("cash_flow_viewed", { observed_days: forecast.observedDays });
   }, [forecast, posthog, visible]);
 
-  if (!visible) return null;
+  // Not set up: stay out of the way unless it can help. Anyone set up keeps their estimate.
+  if (!visible || (!isSetup && (!atRisk || dismissed !== false))) return null;
 
   if (!canAccessBudget) {
     return (
@@ -143,10 +156,11 @@ export function CashFlowWidget({
         <Card className="border border-emerald-500/20">
           <View className="flex-row items-center gap-3 mb-3">
             <View className="w-10 h-10 rounded-xl bg-emerald-500/15 items-center justify-center"><Wallet size={20} color={EMERALD} /></View>
-            <View className="flex-1"><Text className="text-white font-semibold text-base">Survive the Month</Text><Text className="text-slate-400 text-xs mt-1">{WIDGET_SUBTITLE}</Text></View>
+            <View className="flex-1"><Text className="text-white font-semibold text-base">Survive the Month</Text><Text className="text-slate-400 text-xs mt-1 leading-[18px]">At this pace your money may run out before payday.</Text></View>
           </View>
-          <Text className="text-slate-400 text-sm leading-5 mb-3">Add your current balance and monthly income to view the estimate.</Text>
-          <Pressable onPress={() => setShowSetupModal(true)} accessibilityRole="button" accessibilityLabel="Set up cash flow" className="py-3 rounded-xl bg-emerald-500 items-center"><Text className="text-black font-bold text-sm">Set up cash flow</Text></Pressable>
+          <Text className="text-slate-400 text-sm leading-5 mb-3">Add the money you have now to check whether it will last until payday.</Text>
+          <Pressable onPress={() => setShowSetupModal(true)} accessibilityRole="button" accessibilityLabel="Check if my money will last" className="py-3 rounded-xl bg-emerald-500 items-center"><ButtonText className="text-black text-sm">Check if it will last</ButtonText></Pressable>
+          <Pressable onPress={() => { setDismissed(true); void AsyncStorage.setItem(dismissedKey, "true"); }} accessibilityRole="button" className="mt-1 py-3 items-center"><Text className="text-slate-400 text-sm">Not now</Text></Pressable>
         </Card>
         {showSetupModal && <CashFlowSetupModal visible onClose={() => setShowSetupModal(false)} />}
       </>

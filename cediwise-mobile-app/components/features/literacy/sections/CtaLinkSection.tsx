@@ -1,27 +1,17 @@
 import type { LessonSection } from "@/types/literacy";
+import { resolveCtaRoute } from "@/utils/literacyCtaRoutes";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { ArrowRight, Calculator, PiggyBank, TrendingUp, Wallet } from "lucide-react-native";
 import React, { useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type CtaSection = Extract<LessonSection, { type: "cta_link" }>;
 
 type CtaLinkSectionProps = {
   section: CtaSection;
 };
-
-/** Maps deep-link destination strings to router paths */
-function resolveRoute(destination: string): string {
-  const routes: Record<string, string> = {
-    "feature://salary-calculator": "/(tabs)/",
-    "feature://budget-builder": "/(tabs)/budget",
-    "feature://savings-goal": "/literacy/calculator/savings-goal-v1",
-    "feature://budget-builder-v1": "/literacy/calculator/budget-builder-v1",
-    "feature://tbill-calculator": "/(tabs)/",
-  };
-  return routes[destination] ?? destination;
-}
 
 function getCtaIcon(destination: string) {
   if (destination.includes("budget")) return Wallet;
@@ -33,11 +23,15 @@ function getCtaIcon(destination: string) {
 export function CtaLinkSection({ section }: CtaLinkSectionProps) {
   const Icon = getCtaIcon(section.destination);
 
+  const route = resolveCtaRoute(section.destination);
+
   const handlePress = useCallback(() => {
+    if (!route) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-    const route = resolveRoute(section.destination);
     router.push(route as Parameters<typeof router.push>[0]);
-  }, [section.destination]);
+  }, [route]);
+
+  if (!route) return null;
 
   return (
     <Pressable

@@ -4,7 +4,7 @@ import { GHANA_TAX_FALLBACK_2026, type TaxConfig } from "./taxSync";
 
 export type GhanaTaxBreakdown = {
   ssnit: number;
-  nhis: number;
+  nhifTransfer: number;
   paye: number;
   netTakeHome: number;
 };
@@ -19,32 +19,60 @@ export function computeGhanaTax2026Monthly(
   config: TaxConfig = GHANA_TAX_FALLBACK_2026
 ): GhanaTaxBreakdown {
   const salaryAmount = Number.isFinite(grossMonthly) ? grossMonthly : 0;
-  const gross = Math.max(0, salaryAmount);
+  const grossCents = toCents(Math.max(0, salaryAmount));
+  const gross = grossCents / 100;
 
   // SSNIT capped at GHS 69,000 insurable earnings
-  const insurableEarnings = Math.min(gross, config.ssnit_monthly_cap);
-  const ssnit = insurableEarnings * config.employee_ssnit_rate;
+  const insurableEarningsCents = Math.min(grossCents, toCents(config.ssnit_monthly_cap));
+  const ssnitCents = applyRateCents(insurableEarningsCents, config.employee_ssnit_rate);
 
-  // NHIS (employer-funded, informational) — same cap as SSNIT
-  const nhis = insurableEarnings * config.nhis_rate;
+  // The NHIF transfer is informational and is not an extra salary deduction.
+  const nhifTransferCents = applyRateCents(insurableEarningsCents, config.nhif_transfer_rate);
 
   // PAYE taxable is after SSNIT
-  const payeTaxable = gross - ssnit;
-  let paye = 0;
+  // Match payroll/literacy calculations: round the employee contribution
+  // before deriving chargeable income.
+  const chargeableCents = Math.max(0, grossCents - ssnitCents);
+  let payeNumerator = 0;
 
   // Progressive PAYE calculation
-  let remaining = payeTaxable;
+  let remainingCents = chargeableCents;
   for (const bracket of config.paye_brackets) {
-    if (remaining <= 0) break;
+    if (remainingCents <= 0) break;
 
-    const limit = bracket.band_width ?? remaining;
-    const taxable = Math.min(remaining, limit);
+    const limitCents = bracket.band_width === null ? remainingCents : Math.max(0, toCents(bracket.band_width));
+    const taxableCents = Math.min(remainingCents, limitCents);
 
-    paye += taxable * bracket.rate;
-    remaining -= taxable;
+    payeNumerator += taxableCents * rateUnits(bracket.rate);
+    remainingCents -= taxableCents;
   }
 
-  const netTakeHome = Math.max(0, gross - ssnit - paye);
-  return { ssnit, nhis, paye, netTakeHome };
+  const payeCents = roundScaled(payeNumerator);
+  const netCents = Math.max(0, grossCents - ssnitCents - payeCents);
+  return {
+    ssnit: ssnitCents / 100,
+    nhifTransfer: nhifTransferCents / 100,
+    paye: payeCents / 100,
+    netTakeHome: netCents / 100,
+  };
+}
+
+const RATE_SCALE = 1_000_000;
+
+function toCents(value: number): number {
+  const scaled = value * 100;
+  return Math.round(scaled + Number.EPSILON * Math.max(1, Math.abs(scaled)));
+}
+
+function rateUnits(rate: number): number {
+  return Math.round(rate * RATE_SCALE);
+}
+
+function roundScaled(value: number): number {
+  return Math.floor((value + RATE_SCALE / 2) / RATE_SCALE);
+}
+
+function applyRateCents(amountCents: number, rate: number): number {
+  return roundScaled(amountCents * rateUnits(rate));
 }
 

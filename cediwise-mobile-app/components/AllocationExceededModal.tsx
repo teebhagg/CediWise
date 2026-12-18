@@ -1,7 +1,9 @@
 import { AppDialog } from "@/components/AppDialog";
 import type { AllocationExceededResult } from "@/utils/allocationExceeded";
 import { AlertTriangle } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 type Props = {
   visible: boolean;
@@ -66,13 +68,13 @@ export function AllocationExceededModal({
       onSecondary={onClose}
     >
       {result.exceedsIncome && (
-        <View style={styles.debtBanner}>
+        <Card tone="danger" padding="sm" style={styles.debtBanner}>
           <Text style={styles.debtBannerText}>
             {showFlexibleAck
               ? "Your plan will stay above take-home. The summary will keep showing this until you adjust."
               : `If you spent every limit, you'd be ₵${result.debtAmount.toFixed(2)} short this month. Track actual overspend when it happens.`}
           </Text>
-        </View>
+        </Card>
       )}
 
       {result.warnings.length > 0 && (
@@ -116,14 +118,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     backgroundColor: "rgba(245, 158, 11, 0.15)",
   },
-  debtBanner: {
-    backgroundColor: "rgba(239, 68, 68, 0.2)",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "rgba(239, 68, 68, 0.4)",
-  },
+  debtBanner: { marginBottom: 12 },
   debtBannerText: {
     fontSize: 14,
     color: "#FCA5A5",

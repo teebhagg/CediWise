@@ -1,0 +1,114 @@
+# Test, compare and deploy Supabase migrations and Edge Functions.
+# Pull request to main: tests, then a comparison and rehearsal against production (read-only).
+# Merge to main: the same, then a deploy that waits for approval.
+# Function and vault secrets are added by hand; this workflow never sets them.
+#
+# Setup (once):
+#   Environment "supabase-production" with a required reviewer, holding the secrets
+#   SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD (both compare and deploy use it, so
+#   every run that can reach production waits for approval)
+#   Repository variable SUPABASE_DEPLOY_ENABLED = true (the deploy job is skipped without it)
+name: Supabase deploy
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ["supabase/**", "scripts/supabase-rehearse.sh", ".github/workflows/supabase-deploy.yml"]
+  push:
+    branches: [main]
+    paths: ["supabase/**", "scripts/supabase-rehearse.sh", ".github/workflows/supabase-deploy.yml"]
+  workflow_dispatch:
+
+env:
+  SUPABASE_PROJECT_REF: etilowirjbuyknsfdtpt
+  SUPABASE_CLI_VERSION: 3.4.0
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Edge Function tests
+        run: deno test --no-check --allow-env --allow-read --allow-net supabase/functions
+      - name: Apply every migration to an empty database
+        run: supabase db start
+      - name: Database tests
+        run: supabase test db supabase/tests/*.test.sql
+
+  compare:
+    needs: test
+    # Pull requests from forks get no secrets, so they only run the tests.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    # Holds the production secrets, so a reviewer must approve each run before it reads them.
+    environment: supabase-production
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: Compare with production
+        shell: bash # pipefail, so a failed command fails the step
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF"
+          # Keep the raw output: on failure the CLI returns an error object, and jq would hide its message.
+          supabase migration list --remote --output-format json > migrations.json || { cat migrations.json; exit 1; }
+          if ! jq -e '.migrations' migrations.json > /dev/null; then cat migrations.json; exit 1; fi
+          jq -r '.migrations[].remote | select(. != "")' migrations.json > applied.txt
+          {
+            echo '## Migrations that would run'
+            echo '```'
+            supabase db push --dry-run --include-all --remote 2>&1
+            echo '```'
+            echo '## Edge Functions'
+            # The CLI wraps the list as {"functions": [...]}. If the shape differs, print the output and stop.
+            supabase functions list --remote="$SUPABASE_PROJECT_REF" --output-format json > functions.json || { cat functions.json; exit 1; }
+            if ! jq -e '.functions | type == "array" and all(.[]; type == "object" and has("slug"))' functions.json > /dev/null; then cat functions.json; exit 1; fi
+            jq -r '.functions[].slug' functions.json | sort > live.txt
+            find supabase/functions -mindepth 2 -maxdepth 2 -name index.ts | xargs -n1 dirname | xargs -n1 basename | sort > repo.txt
+            echo "New: $(comm -13 live.txt repo.txt | paste -sd' ' -)"
+            echo
+            echo "Only in production (left alone): $(comm -23 live.txt repo.txt | paste -sd' ' -)"
+            echo
+            echo 'Every function in the repository is redeployed.'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Rehearse the pending migrations on production's current schema
+        env:
+          REPORT_DRIFT: "1"
+        run: scripts/supabase-rehearse.sh applied.txt
+
+  deploy:
+    needs: compare
+    if: github.event_name != 'pull_request' && vars.SUPABASE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    environment: supabase-production
+    concurrency:
+      group: supabase-production
+      cancel-in-progress: false
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - run: supabase link --project-ref "$SUPABASE_PROJECT_REF"
+      # Migrations first: functions may depend on the new schema.
+      - run: supabase db push --include-all --remote --yes
+      # --yes: without a terminal the CLI refuses hosted changes unless it is given.
+      - run: supabase functions deploy --remote="$SUPABASE_PROJECT_REF" --yes

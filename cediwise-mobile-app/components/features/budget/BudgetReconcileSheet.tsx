@@ -1,10 +1,12 @@
+import { Button } from '@/components/PlatformButton';
 import { AppDialog } from "@/components/AppDialog";
 import type { BudgetPlanValidationResult } from "@/utils/budgetPlanValidation";
 import { formatViolationMessage } from "@/utils/budgetPlanValidation";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { AlertTriangle } from "lucide-react-native";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Button } from "heroui-native";
+import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+
 import type { RebalancePreview } from "@/utils/budgetRebalance";
 import { formatRebalancePreviewRowLabel } from "@/utils/budgetRebalance";
 
@@ -122,7 +124,7 @@ export function BudgetReconcileSheet({
             {rebalanceLoading ? (
               <ActivityIndicator color="#020617" />
             ) : (
-              <Button.Label className="font-semibold text-slate-950">
+              <Button.Label className="font-semibold text-black">
                 Balance for me
               </Button.Label>
             )}

@@ -46,6 +46,7 @@ describe("personalizationStore.refresh", () => {
     expect(mockWritePersonalizationStatusCache).toHaveBeenCalledWith(
       "user-1",
       true,
+      { serverSetupCompleted: false, skippedVitals: false },
     );
   });
 });

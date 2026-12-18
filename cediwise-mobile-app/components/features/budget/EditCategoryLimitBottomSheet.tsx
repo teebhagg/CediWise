@@ -17,8 +17,10 @@ import * as Haptics from 'expo-haptics';
 import { router } from 'expo-router';
 import { Info, Trash2 } from 'lucide-react-native';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Switch, Text, View } from 'react-native';
+import { StyleSheet, Switch, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { formatCurrency } from '@/utils/formatCurrency';
+import { Card } from "@/components/Card";
 
 export type ChartDataPoint = { label: string; amount: number };
 
@@ -31,11 +33,12 @@ type Props = {
   currentIcon?: CategoryIconName | null;
   suggestedLimit?: number | null;
   /** Spent last month (previous cycle) */
-  spentLastMonth?: number;
+  spentLastMonth?: number | null;
   /** Monthly average from spending patterns */
   avgSpent?: number;
   /** Chart data: last 6 months spending */
   chartData?: ChartDataPoint[];
+  chartDataComplete?: boolean;
   /** Available budget for the bucket (for context) */
   availableBudget?: number;
   cycles: BudgetCycle[];
@@ -75,9 +78,10 @@ export function EditCategoryLimitBottomSheet({
   currentLimit,
   currentIcon: currentIconProp,
   suggestedLimit,
-  spentLastMonth = 0,
+  spentLastMonth = null,
   avgSpent = 0,
   chartData: chartDataProp,
+  chartDataComplete = true,
   availableBudget = 0,
   cycles,
   transactions,
@@ -227,19 +231,21 @@ export function EditCategoryLimitBottomSheet({
         </Text>
 
         <View style={styles.summaryRow}>
-          <View style={styles.summaryCard}>
+          <Card padding="sm" style={styles.summaryCard}>
             <Text style={styles.summaryLabel}>Spent last cycle</Text>
             <Text style={styles.summaryValue}>
-              ₵{formatCurrency(spentLastMonth)}
+              {spentLastMonth == null ? "Unavailable" : `₵${formatCurrency(spentLastMonth)}`}
             </Text>
-          </View>
-          <View style={styles.summaryCard}>
+          </Card>
+          <Card padding="sm" style={styles.summaryCard}>
             <Text style={styles.summaryLabel}>Monthly average</Text>
             <Text style={styles.summaryValue}>₵{formatCurrency(avgSpent)}</Text>
-          </View>
+          </Card>
         </View>
 
-        {chartData.length > 0 && (
+        {!chartDataComplete ? (
+          <Text style={styles.summaryLabel}>Recent cycle chart unavailable until exact totals load.</Text>
+        ) : chartData.length > 0 && (
           <View style={styles.chartSection}>
             <View style={styles.chartBars}>
               {chartData.map((d, i) => {
@@ -374,12 +380,7 @@ const styles = StyleSheet.create({
     gap: 12,
     marginBottom: 20,
   },
-  summaryCard: {
-    flex: 1,
-    backgroundColor: 'rgba(71,85,105,0.25)',
-    borderRadius: 12,
-    padding: 14,
-  },
+  summaryCard: { flex: 1 },
   summaryLabel: {
     fontSize: 12,
     color: '#94a3b8',

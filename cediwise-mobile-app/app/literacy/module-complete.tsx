@@ -43,6 +43,9 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Card } from "@/components/Card";
+import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -187,9 +190,10 @@ function BadgePulse({ color }: { color: string }) {
 // ─── Main screen ──────────────────────────────────────────────────────────────
 
 export default function ModuleCompleteScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { moduleId } = useLocalSearchParams<{ moduleId: string }>();
   const insets = useSafeAreaInsets();
-  const { progress } = useProgress();
+  const { progress, loadStatus, loadError, lastLoadedAt, refetch } = useProgress();
 
   const module = useMemo(
     () => MODULES.find((m) => m.id === moduleId),
@@ -216,7 +220,7 @@ export default function ModuleCompleteScreen() {
   if (!module) {
     return (
       <View style={styles.root}>
-        <StandardHeader title="Module Complete" leading={<BackButton onPress={() => router.back()} />} centered />
+        <StandardHeader title="Module Complete" leading={<BackButton />} centered />
         <View style={{ paddingTop: headerPadding, paddingHorizontal: 24 }}>
           <Text style={styles.errorText}>Module not found</Text>
         </View>
@@ -232,7 +236,7 @@ export default function ModuleCompleteScreen() {
     if (nextModule) {
       router.replace(`/literacy/${nextModule.id}`);
     } else {
-      router.replace("/(tabs)/literacy");
+      router.dismissTo("/(tabs)/literacy");
     }
   };
 
@@ -245,13 +249,20 @@ export default function ModuleCompleteScreen() {
 
   return (
     <View style={styles.root}>
-      <StandardHeader title="Module Complete" leading={<BackButton onPress={() => router.back()} />} centered />
+      <StandardHeader title="Module Complete" leading={<BackButton />} centered />
       <Confetti />
 
       <ScrollView
         contentContainerStyle={[styles.scroll, { paddingTop: scrollPaddingTop }]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}
       >
+        <ProgressLoadNotice
+          loadStatus={loadStatus}
+          loadError={loadError}
+          lastLoadedAt={lastLoadedAt}
+          onRetry={() => void refetch()}
+        />
+
         {/* Badge */}
         <Animated.View
           entering={FadeInDown.delay(100).springify()}
@@ -271,10 +282,7 @@ export default function ModuleCompleteScreen() {
 
         {/* Score card */}
         {avgScore != null && (
-          <Animated.View
-            entering={FadeInDown.delay(250).springify()}
-            style={styles.scoreCard}
-          >
+          <Animated.View entering={FadeInDown.delay(250).springify()}><Card tone="warning" style={styles.scoreCard}>
             <View style={styles.scoreRow}>
               <Star size={18} color="#C9A84C" />
               <Text style={styles.scoreLabel}>Average Quiz Score</Text>
@@ -289,14 +297,11 @@ export default function ModuleCompleteScreen() {
                   ? "Good effort — review any tricky sections."
                   : "Consider revisiting the lessons to strengthen your knowledge."}
             </Text>
-          </Animated.View>
+          </Card></Animated.View>
         )}
 
         {/* Key takeaways */}
-        <Animated.View
-          entering={FadeInDown.delay(350).springify()}
-          style={styles.takeawaysCard}
-        >
+        <Animated.View entering={FadeInDown.delay(350).springify()}><Card style={styles.takeawaysCard}>
           <View style={styles.takeawaysHeader}>
             <BookOpen size={16} color="#C9A84C" />
             <Text style={styles.takeawaysTitle}>Key Takeaways</Text>
@@ -315,14 +320,11 @@ export default function ModuleCompleteScreen() {
               </View>
             )}
           />
-        </Animated.View>
+        </Card></Animated.View>
 
         {/* Next module teaser */}
         {nextModule && (
-          <Animated.View
-            entering={FadeInDown.delay(450).springify()}
-            style={styles.nextCard}
-          >
+          <Animated.View entering={FadeInDown.delay(450).springify()}><Card tone="accent" style={styles.nextCard}>
             <Text style={styles.nextLabel}>Continue your learning journey</Text>
             <View style={styles.nextContent}>
               <View style={styles.nextText}>
@@ -333,7 +335,7 @@ export default function ModuleCompleteScreen() {
               </View>
               <ChevronRight size={20} color="#2D9B5A" />
             </View>
-          </Animated.View>
+          </Card></Animated.View>
         )}
 
         {/* Actions */}
@@ -376,7 +378,7 @@ const styles = StyleSheet.create({
 
   // Confetti
   confettiContainer: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     zIndex: 10,
     pointerEvents: "none",
   },
@@ -444,15 +446,7 @@ const styles = StyleSheet.create({
   },
 
   // Score card
-  scoreCard: {
-    backgroundColor: "rgba(201,168,76,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(201,168,76,0.25)",
-    borderRadius: 12,
-    padding: 16,
-    alignItems: "center",
-    marginBottom: 16,
-  },
+  scoreCard: { alignItems: "center", marginBottom: 16 },
   scoreRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -480,14 +474,7 @@ const styles = StyleSheet.create({
   },
 
   // Takeaways
-  takeawaysCard: {
-    backgroundColor: "rgba(255,255,255,0.04)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 16,
-  },
+  takeawaysCard: { marginBottom: 16 },
   takeawaysHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -516,14 +503,7 @@ const styles = StyleSheet.create({
   },
 
   // Next module
-  nextCard: {
-    backgroundColor: "rgba(45,155,90,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(45,155,90,0.2)",
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 24,
-  },
+  nextCard: { marginBottom: 24 },
   nextLabel: {
     fontSize: 11,
     fontFamily: "Figtree-Bold",

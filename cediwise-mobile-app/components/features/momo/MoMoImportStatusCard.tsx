@@ -1,7 +1,9 @@
 import { useFocusEffect, useRouter } from "expo-router";
-import { AlertTriangle, ChevronRight, Radio, ShieldCheck } from "lucide-react-native";
+import { AlertTriangle, ChevronRight, MessageSquareText, Radio, ShieldCheck } from "lucide-react-native";
 import { useCallback, useMemo, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
+import { Surface } from "heroui-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import { getNativeMoMoQueueItems } from "@/services/androidMoMoQueue";
 import { getReceiveSmsPermissionGranted } from "@/services/androidSmsPermissions";
@@ -9,6 +11,7 @@ import { useSmsTrackingStore } from "@/stores/smsTrackingStore";
 import type { BudgetTransaction } from "@/types/budget";
 import { isMoMoSmsLiveImportEnabled } from "@/utils/featureFlags";
 import { formatCurrency } from "@/utils/formatCurrency";
+import { Card } from "@/components/Card";
 
 type Props = {
   userId?: string;
@@ -55,11 +58,15 @@ export function MoMoImportStatusCard({ userId, variant, transactions = [], activ
   const autoCaptureUnavailable = Platform.OS === "android" && optedIn && liveEnabled && !liveAvailable;
   const receivePermissionNeeded = Platform.OS === "android" && optedIn && liveEnabled && liveAvailable && !receivePermissionGranted;
   const needsAction = reviewCount + pendingCount > 0 || receivePermissionNeeded || autoCaptureUnavailable;
-  if (!optedIn && !needsAction) return null;
+  // Home always offers the way in; Budget shows the card only once import is in use.
+  const entryOnly = !optedIn && !needsAction;
+  if (entryOnly && variant !== "home") return null;
 
-  const Icon = needsAction ? AlertTriangle : variant === "budget" ? ShieldCheck : Radio;
+  const Icon = entryOnly ? MessageSquareText : needsAction ? AlertTriangle : variant === "budget" ? ShieldCheck : Radio;
   const color = needsAction ? "#FBBF24" : "#34D399";
-  const title = receivePermissionNeeded
+  const title = entryOnly
+    ? "Add MoMo payments"
+    : receivePermissionNeeded
     ? "SMS permission required"
     : autoCaptureUnavailable
     ? "Automatic capture unavailable"
@@ -70,22 +77,28 @@ export function MoMoImportStatusCard({ userId, variant, transactions = [], activ
       : variant === "budget"
         ? "Mobile money activity"
         : liveEnabled ? "Mobile money capture is active" : "Mobile money capture is paused";
-  const detail = receivePermissionNeeded
+  const detail = entryOnly
+    ? "Log an expense from your MoMo message"
+    : receivePermissionNeeded
     ? "Allow Receive SMS in Android settings to resume automatic capture."
     : autoCaptureUnavailable
-    ? "Automatic capture is not enabled in this release. You can still scan or paste payment texts."
+    ? "Automatic capture and inbox scanning are off in this release. You can still paste payment texts."
     : variant === "budget"
     ? `${imported.length} added this cycle · ${formatCurrency(importedTotal)}`
     : lastSyncAt ? `Last checked ${new Date(lastSyncAt).toLocaleString()}` : "Ready for supported provider messages";
 
-  return <Pressable
-    accessibilityRole="button"
-    accessibilityLabel={`${title}. ${detail}`}
-    onPress={() => router.push("/profile/import-sms" as never)}
-    className="min-h-20 flex-row items-center rounded-2xl border border-slate-700/70 bg-slate-950 px-4 py-3 active:bg-slate-900"
-  >
-    <View className="h-11 w-11 items-center justify-center rounded-xl" style={{ backgroundColor: `${color}18` }}><Icon color={color} size={21} /></View>
-    <View className="ml-3 flex-1"><Text className="font-semibold text-white">{title}</Text><Text className="mt-1 text-sm text-slate-400">{detail}</Text></View>
-    <ChevronRight color="#64748B" size={19} />
-  </Pressable>;
+  return (
+    <Card padding="none" className="min-h-20 flex-row items-center">
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}. ${detail}`}
+        onPress={() => router.push("/profile/import-sms" as never)}
+        className="min-h-20 w-full flex-row items-center rounded-2xl px-4 py-3 active:bg-slate-900"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-xl" style={{ backgroundColor: `${color}18` }}><Icon color={color} size={21} /></View>
+        <View className="ml-3 flex-1"><Text className="font-semibold text-white">{title}</Text><Text className="mt-1 text-sm text-slate-400">{detail}</Text></View>
+        <ChevronRight color="#64748B" size={19} />
+      </Pressable>
+    </Card>
+  );
 }

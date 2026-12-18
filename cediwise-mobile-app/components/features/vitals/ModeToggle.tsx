@@ -1,4 +1,5 @@
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import type { UtilitiesMode } from "@/utils/profileVitals";
 

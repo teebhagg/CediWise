@@ -76,7 +76,7 @@ export default function NotificationsGateScreen() {
       );
       setSubmitting(false);
     }
-  }, [continueToNextRoute, submitting, user?.id, showError, showSuccess]);
+  }, [continueToNextRoute, submitting, user, showError, showSuccess]);
 
   useEffect(() => {
     if (!isLoading && !user?.id) {
@@ -102,12 +102,13 @@ export default function NotificationsGateScreen() {
       className="flex-1 bg-black"
     >
       <StatusBar
-        backgroundColor="#000000"
         barStyle="light-content"
-        translucent={true}
         animated={true}
       />
       <View className="flex-1 px-7 pt-6 pb-8 justify-between">
+        <View style={{ marginBottom: 20 }}>
+          <Text className="text-center text-emerald-200 text-xs">Optional</Text>
+        </View>
         <View className="flex-1 items-center justify-center">
           <View className="items-center">
             <View

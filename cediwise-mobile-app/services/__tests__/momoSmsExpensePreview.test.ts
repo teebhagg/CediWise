@@ -68,6 +68,34 @@ describe("momoSmsExpensePreview", () => {
     expect(preview?.receivedAtLabel).toMatch(/at /i);
   });
 
+  it("classifies data bundle payments as expenses and keeps P2P sends for review", () => {
+    const dataBundle = previewSmsExpense(
+      {
+        address: "AT-Money",
+        body: "You have sent GHS 12.50 to 0247777777 for data bundle. Transaction ID: AT-TEST-009",
+        date: NOW,
+      },
+      CATEGORIES,
+    );
+    expect(dataBundle).toMatchObject({
+      eventType: "airtime_data",
+      classification: "expense",
+    });
+
+    const personToPerson = previewSmsExpense(
+      {
+        address: "AT-Money",
+        body: "You have sent GHS 20.00 to 0247777777. Transaction ID: P2P-TEST-008",
+        date: NOW,
+      },
+      CATEGORIES,
+    );
+    expect(personToPerson).toMatchObject({
+      eventType: "p2p_send",
+      classification: null,
+    });
+  });
+
   it("skips income SMS", () => {
     expect(previewSmsExpense(MTN_INCOME, CATEGORIES)).toBeNull();
   });

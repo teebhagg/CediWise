@@ -1,0 +1,809 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Ghana MoMo SMS Sender Names and Filtering Assessment - Deep Research Report</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+            font-size: 14px;
+            line-height: 1.5;
+            color: #1a1a1a;
+            background: #ffffff;
+        }
+
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+        }
+
+        .header {
+            background: #003d5c;
+            color: white;
+            padding: 25px 40px;
+            border-bottom: 3px solid #002840;
+        }
+
+        .header h1 {
+            font-size: 26px;
+            font-weight: 600;
+            margin-bottom: 8px;
+            letter-spacing: -0.5px;
+        }
+
+        .header-meta {
+            font-size: 13px;
+            color: #b8d4e6;
+            display: flex;
+            gap: 25px;
+        }
+
+        .metrics-dashboard {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 0;
+            border-bottom: 2px solid #003d5c;
+        }
+
+        .metric {
+            padding: 20px 30px;
+            background: #f8f9fa;
+            border-right: 1px solid #d1d5db;
+            text-align: center;
+        }
+
+        .metric:last-child {
+            border-right: none;
+        }
+
+        .metric-number {
+            font-size: 32px;
+            font-weight: 700;
+            color: #003d5c;
+            display: block;
+            margin-bottom: 6px;
+        }
+
+        .metric-label {
+            font-size: 12px;
+            color: #4a5568;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+            font-weight: 500;
+        }
+
+        .content {
+            padding: 30px 40px;
+        }
+
+        .section {
+            margin-bottom: 30px;
+        }
+
+        .section-title {
+            font-size: 20px;
+            font-weight: 700;
+            color: #003d5c;
+            margin: 32px 0 16px 0;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #003d5c;
+            text-transform: uppercase;
+            letter-spacing: 0.8px;
+            line-height: 1.3;
+        }
+
+        .subsection-title {
+            font-size: 16px;
+            font-weight: 700;
+            color: #1a1a1a;
+            margin: 24px 0 12px 0;
+            line-height: 1.4;
+        }
+
+        .executive-summary {
+            background: #f8f9fa;
+            padding: 20px;
+            margin-bottom: 30px;
+            border-left: 4px solid #003d5c;
+        }
+
+        .executive-summary p {
+            margin-bottom: 12px;
+            font-size: 14px;
+            line-height: 1.6;
+        }
+
+        p {
+            margin-bottom: 14px;
+            line-height: 1.7;
+            text-align: left;
+        }
+
+        /* Better paragraph spacing in content sections */
+        .content > p,
+        .section p {
+            margin-bottom: 16px;
+        }
+
+        .findings-grid {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 20px;
+            margin-bottom: 30px;
+        }
+
+        .finding-card {
+            background: #f8f9fa;
+            padding: 18px;
+            border-left: 3px solid #003d5c;
+        }
+
+        .finding-card h3 {
+            font-size: 14px;
+            font-weight: 700;
+            color: #003d5c;
+            margin-bottom: 10px;
+        }
+
+        .finding-card p {
+            font-size: 13px;
+            line-height: 1.5;
+            margin-bottom: 8px;
+        }
+
+        .data-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin: 15px 0;
+            font-size: 13px;
+        }
+
+        .data-table th {
+            background: #003d5c;
+            color: white;
+            padding: 10px 15px;
+            text-align: left;
+            font-weight: 600;
+            font-size: 12px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .data-table td {
+            padding: 10px 15px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+
+        .data-table tr:hover {
+            background: #f8f9fa;
+        }
+
+        ul, ol {
+            margin: 16px 0 16px 28px;
+            padding-left: 0;
+        }
+
+        li {
+            margin-bottom: 10px;
+            font-size: 14px;
+            line-height: 1.6;
+            padding-left: 8px;
+        }
+
+        /* Nested lists */
+        li ul, li ol {
+            margin-top: 10px;
+            margin-bottom: 10px;
+        }
+
+        /* Better bullet/number spacing */
+        ol {
+            list-style-position: outside;
+            padding-left: 0;
+        }
+
+        ul {
+            list-style-position: outside;
+            padding-left: 0;
+        }
+
+        .key-insight {
+            background: white;
+            border: 1px solid #d1d5db;
+            border-left: 3px solid #003d5c;
+            padding: 15px;
+            margin: 15px 0;
+        }
+
+        .key-insight strong {
+            color: #003d5c;
+            font-weight: 600;
+        }
+
+        .citation {
+            color: #003d5c;
+            font-weight: 600;
+            text-decoration: none;
+            cursor: pointer;
+            position: relative;
+            padding: 2px 4px;
+            background: #f0f7fc;
+            border-radius: 2px;
+            transition: all 0.2s ease;
+        }
+
+        .citation:hover {
+            background: #003d5c;
+            color: white;
+        }
+
+        /* Attribution Gradients (2025 Enhancement) */
+        .citation-tooltip {
+            display: none;
+            position: absolute;
+            bottom: 100%;
+            left: 50%;
+            transform: translateX(-50%);
+            margin-bottom: 8px;
+            background: white;
+            border: 2px solid #003d5c;
+            box-shadow: 0 4px 12px rgba(0, 61, 92, 0.15);
+            padding: 12px;
+            min-width: 300px;
+            max-width: 500px;
+            z-index: 1000;
+            font-size: 12px;
+            line-height: 1.5;
+        }
+
+        .citation:hover .citation-tooltip {
+            display: block;
+        }
+
+        .tooltip-title {
+            font-weight: 700;
+            color: #003d5c;
+            margin-bottom: 8px;
+            font-size: 13px;
+            border-bottom: 1px solid #d1d5db;
+            padding-bottom: 6px;
+        }
+
+        .tooltip-source {
+            color: #4a5568;
+            margin-bottom: 8px;
+            font-style: italic;
+        }
+
+        .tooltip-claim {
+            background: #f8f9fa;
+            padding: 8px;
+            margin-top: 8px;
+            border-left: 3px solid #003d5c;
+            font-size: 11px;
+        }
+
+        .tooltip-claim-label {
+            font-weight: 600;
+            color: #003d5c;
+            text-transform: uppercase;
+            font-size: 10px;
+            letter-spacing: 0.5px;
+            margin-bottom: 4px;
+        }
+
+        .evidence-chain {
+            margin-top: 10px;
+            padding-top: 10px;
+            border-top: 1px solid #d1d5db;
+        }
+
+        .evidence-chain-label {
+            font-weight: 600;
+            color: #003d5c;
+            font-size: 11px;
+            margin-bottom: 6px;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .evidence-step {
+            padding: 6px;
+            background: #f8f9fa;
+            margin-bottom: 4px;
+            font-size: 11px;
+            border-left: 2px solid #d1d5db;
+            padding-left: 8px;
+        }
+
+        .bibliography {
+            background: #f8f9fa;
+            padding: 30px;
+            margin-top: 40px;
+            border-left: 4px solid #003d5c;
+        }
+
+        .bibliography-content {
+            background: #f8f9fa;
+            padding: 20px 0;
+        }
+
+        .bib-entry {
+            margin-bottom: 18px;
+            padding-left: 50px;
+            text-indent: -50px;
+            line-height: 1.6;
+            font-size: 13px;
+        }
+
+        .bib-number {
+            color: #003d5c;
+            font-weight: 700;
+            margin-right: 8px;
+        }
+
+        .bib-entry a {
+            color: #003d5c;
+            word-wrap: break-word;
+            text-decoration: none;
+        }
+
+        .bib-entry a:hover {
+            text-decoration: underline;
+        }
+
+        .compact-list {
+            display: grid;
+            grid-template-columns: repeat(2, 1fr);
+            gap: 15px;
+            margin: 15px 0;
+        }
+
+        .compact-list li {
+            margin-bottom: 8px;
+            font-size: 13px;
+        }
+
+        .info-box {
+            background: white;
+            border: 1px solid #d1d5db;
+            padding: 15px;
+            margin: 15px 0;
+        }
+
+        .info-box h4 {
+            font-size: 13px;
+            font-weight: 700;
+            color: #003d5c;
+            margin-bottom: 8px;
+            text-transform: uppercase;
+        }
+
+        .highlight-stat {
+            font-weight: 700;
+            color: #003d5c;
+        }
+
+        strong {
+            font-weight: 600;
+            color: #1a1a1a;
+        }
+
+        @media print {
+            .container {
+                max-width: 100%;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .metrics-dashboard {
+                grid-template-columns: repeat(2, 1fr);
+            }
+            .findings-grid {
+                grid-template-columns: 1fr;
+            }
+            .compact-list {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>Ghana MoMo SMS Sender Names and Filtering Assessment</h1>
+            <div class="header-meta">
+                <span>2026-11-17  </span>
+                <span>•</span>
+                <span>18 public Sources</span>
+            </div>
+        </div>
+
+        <div class="metrics-dashboard">
+<div class="metric"><span class="metric-number">18</span><span class="metric-label">Public sources reviewed</span></div>
+<div class="metric"><span class="metric-number">100</span><span class="metric-label">Adversarial scenarios</span></div>
+<div class="metric"><span class="metric-number">182</span><span class="metric-label">Focused SMS tests passed</span></div>
+<div class="metric"><span class="metric-number">915</span><span class="metric-label">Full mobile tests passed</span></div>
+</div>
+
+        <div class="content">
+            <div class="section"><div class="executive-summary"><h2 class="section-title">Executive Summary</h2>
+
+<p>Current Ghana MoMo brands are MTN MoMo, Telecel Cash, and AT Money. AirtelTigo and Vodafone Ghana are historical names following the 2023 AT and 2024 Telecel rebrands; retaining them as legacy aliases may help with older messages. Brand spelling alone does not establish an SMS sender ID. [5] [6] [14] [15]
+</p>
+
+<p>Telecel’s FAQ explicitly names <code>T-Cash</code> as the sender ID for its e-wallet notifications. MTN’s official help page says registration-completion SMS comes from “Mobile Money,” but does not confirm transaction headers. Community parser examples use <code>MobileMoney</code> for MTN transaction parsing. Reviewed AT carrier pages do not name an exact transaction sender. [1] [3] [4] [7] [8] [18]
+</p>
+
+<p>Substring matching let look-alikes such as <code>FAKE-AT-Money</code> pass. Foreground and native paths now require exact allowlisted sender forms and provider-shaped transaction bodies, and reject control/Unicode look-alikes. Strict amount and date checks reject malformed values, zero amounts, and invalid scan dates. [S19] [S20] [S21] [S22] [S23]
+</p>
+
+<p>Seven focused suites passed 182 tests, including 100 adversarial cases; the full mobile Jest run passed 83 suites / 915 tests, and Android Kotlin compilation passed. SMS-scoped TypeScript checking passed; full project TypeScript checking stops on TS2532 in an unrelated pre-existing untracked iOS coordinator file (<code>contexts/IOSHeaderCoordinatorContext.tsx:271</code>). One emulator-console synthetic SMS was also scanned on Android and appeared as a GHS 40.25 review item; it was not submitted. The inbox had 100 total rows during the scan, including the tagged fixture, and showed 43 candidates. The 99 pre-existing rows included 42 other candidates that were not audited. No Ghana carrier SIM traffic, permission-denial flow, native auto-capture receiver, or background upload was tested. SMS can be spoofed, so imported records remain reviewable bookkeeping evidence; users should confirm settlement in wallet history. [S24] [10] [11] [12] [13]
+</p>
+
+<p><strong>Primary recommendation:</strong> Keep exact sender aliases as a narrow device-side prefilter, continue requiring a valid provider-shaped transaction body and strict amount/date parsing, and label each alias as carrier-confirmed, observed, or legacy so future additions require evidence.
+</p>
+
+<p><strong>Confidence:</strong> High for current carrier brands and Telecel’s <code>T-Cash</code> sender statement; moderate for community-observed MTN sender labels; low to moderate for the exact AT sender header because no carrier source reviewed here names it.
+</p>
+
+</div>
+<div class="section"><h2 class="section-title">Introduction</h2>
+
+<h3 class="subsection-title">Research question</h3>
+
+<p>Which sender names should CediWise recognize for current MTN MoMo, Telecel Cash, and AT Money SMS, and how can the Android inbox scan and automatic capture avoid both missed legitimate transactions and false matches?
+</p>
+
+<p>The key distinction is between a <strong>service brand</strong>, an <strong>SMS sender ID</strong>, and a <strong>transaction template</strong>. A carrier’s terms can confirm that it sends a transaction SMS without identifying the exact header displayed by Android. A parser example can document a header seen by its author without proving the carrier currently guarantees that header. Filtering should preserve those evidence boundaries instead of treating them as equivalent.
+</p>
+
+<h3 class="subsection-title">Scope and method</h3>
+
+<p>Research covered carrier help and terms pages, Ghana regulator and government material, current operator/licensing listings, Android SMS API documentation, and independent parser examples. Eighteen external sources were reviewed. Carrier sources were given priority for current brand and notification behavior; parser projects and practitioner examples were used only as compatibility observations. Search results were checked against the accessible page text where possible. Dynamic Telecel and AT web pages sometimes returned no line-indexed content, so their search-indexed text was used only for claims the result displayed directly.
+</p>
+
+<p>The local review traced three separate gates: JavaScript inbox eligibility, Android native SMS parsing, and candidate construction before review/import. The existing 60-case adversarial file was expanded to 100 named scenarios. The suite exercises sender variants, spoof-like identifiers, Unicode/control characters, current and legacy body templates, malformed amounts, duplicate behavior, and scan-window boundaries. A focused seven-suite Jest run, SMS-scoped TypeScript check, and Android Kotlin compile were used as the local code evidence set.
+</p>
+
+<p>This work did not use an MTN, Telecel, or AT SIM to initiate real transfers; did not query a carrier API; did not inspect production Supabase; and did not infer deployment or Play approval from source. The app’s live auto-capture flag remains disabled in the examined profiles, so native delivery and background upload remain separate verification tasks.
+</p>
+
+<h3 class="subsection-title">Assumptions</h3>
+
+<p>“Current” refers to Ghana operator and product branding documented by sources retrieved on 2026-11-17, not to an exhaustive mobile-network sender registry. A sender alias is considered supported by CediWise only when the app recognizes its exact canonical spelling and the message body passes a transaction parser. A recognized SMS is never treated as bank-grade proof of settlement.
+</p>
+
+</div>
+<div class="section"><h2 class="section-title">Main Analysis</h2>
+
+<h3 class="subsection-title">Finding 1: Current brands are clearer than current SMS headers</h3>
+
+<p>The current provider vocabulary is stable enough to classify the products: MTN Ghana operates MTN MoMo; Telecel Ghana operates Telecel Cash; and Airtel Ghana uses the AT brand and offers AT Money. The NCA’s July 2026 market statistics still list Airtel Ghana (AT), Ghana Telecommunications Company (Telecel), and Scancom (MTN Ghana). The Bank of Ghana’s approved-institutions list identifies AT and Telecel’s mobile-financial-services entities, while the carriers’ own terms describe the wallet services. These independent operator, regulator, and financial-regulator views establish the current company/service vocabulary. [2] [3] [14] [15]
+</p>
+
+<p>Brand history matters because SMS inboxes persist across rebrands. Ghana’s Ministry of Communication states that AirtelTigo was rebranded as AT and that the change applied to sub-brands including AT Money. Telecel Group says Vodafone Ghana was rebranded as Telecel Ghana in March 2024. CediWise should therefore keep AirtelTigo and Vodafone spellings as <strong>legacy compatibility labels</strong>, while showing AT Money and Telecel Cash as current user-facing names. Historical labels should not be promoted as the current brands. [5] [6]
+</p>
+
+<p>All three carriers provide some evidence that transaction-related SMS exists. Telecel’s terms say its system confirms transactions by SMS and provides an updated balance. AT’s terms state that a successful transaction results in a confirmation SMS with the new balance. MTN Ghana’s official help page says the sender receives an SMS after a voucher redemption. Telecel’s separate FAQ goes further and explicitly names <code>T-Cash</code> as the sender ID for transaction notifications in the e-wallet flow. That makes <code>T-Cash</code> the highest-confidence exact header in this research. [1] [2] [3] [4]
+</p>
+
+<p>MTN’s registration help page identifies <code>Mobile Money</code> for a registration-completion notification, but it does not identify the sender header for transaction alerts. The reviewed AT pages confirm transaction confirmation SMS but do not name an exact sender. Telecel’s <code>T-Cash</code> statement is scoped to its e-wallet FAQ; it does not establish every legacy sender or every product journey. The reviewed carrier material therefore does not provide a complete three-provider transaction-sender registry that CediWise can copy wholesale. [1] [2] [3] [4] [18]
+</p>
+
+<p>Notification behavior also does not determine transaction direction. AT terms cover sending and receiving money, airtime, bills, goods, and services; Telecel’s E-Wallet FAQ likewise lists both sending and receiving along with utility payments and cash-in/cash-out. Those are materially different budget events even if they arrive through the same branded message channel. A sender-only filter cannot decide whether to create an expense, income, transfer, reversal, or review item; the body parser must classify the event and decline categories it cannot safely resolve. [1] [3]
+</p>
+
+<p>The distinction is useful for product copy as well as code. The settings screen can call the feature “AT Money SMS” while the parser separately lists an “AirtelTigo” historical sender alias. The UI should not call an alias “official” unless the source is carrier-published, and it should not present the historical Vodafone name as Telecel’s current product. This reduces confusion when an old inbox scan returns messages from before the rebrand. [1] [3] [5] [6]
+</p>
+
+<p>Current corporate naming should also be revisited on a cadence. The latest NCA operator snapshot used here covers January–July 2026; it independently confirms the operator names at that date, while the official terms provide service names and confirmation behavior. That snapshot is current enough for this November assessment but is not a live guarantee that SMS templates or sender IDs have not changed after publication. [2] [3] [14] [15]
+</p>
+
+<h3 class="subsection-title">Finding 2: Recommended labels need confidence tiers</h3>
+
+<p>The strongest current exact match is <code>T-Cash</code>. Telecel’s FAQ says successful transaction records arrive from the official T-Cash sender ID. The current product brand remains Telecel Cash, so <code>T-Cash</code> should be treated as an SMS alias and Telecel Cash as the service name. Parser documentation also uses <code>T-CASH</code> in examples and supports Telecel Cash templates, which independently reinforces the practical value of that alias without upgrading the parser source into carrier authority. [1] [7] [8]
+</p>
+
+<p>For MTN, the carrier’s registration help page explicitly says a registration-completion SMS is sent from <code>Mobile Money</code>. It does not state that transaction alerts use the same displayed header. Separately, CediKit documents a transaction parser input with <code>sender="MobileMoney"</code>, and a practitioner article uses that label in its sender discussion alongside an MTN payment template. This secondary evidence supports keeping <code>MobileMoney</code> as a transaction compatibility alias, with the limitation visible. It does not establish that <code>MTN</code>, <code>MTN MoMo</code>, or <code>MTN Mobile Money</code> are guaranteed transaction headers. [7] [8] [9] [18]
+</p>
+
+<p>For AT Money, AT’s official terms establish the current service name and confirmation-SMS behavior, while Ghana’s Ministry documents the AirtelTigo-to-AT rebrand. The practitioner article includes an AirtelTigo Money transaction example. Together these support retaining <code>AT Money</code>, <code>AirtelTigo</code>, and <code>AirtelTigo Money</code> as current/legacy <strong>display-label candidates</strong>, but the exact AT sender header remains unconfirmed by the official carrier material reviewed. [3] [5] [9]
+</p>
+
+<p>The allowlist is a compatibility policy, not a claim that every value is an official transaction header. Accepted MTN forms are <code>MTN</code>, <code>MTN MOMO</code>, <code>MTN-MOMO</code>, <code>MTN MOBILE MONEY</code>, <code>MTN-MOBILE-MONEY</code>, <code>MOBILE MONEY</code>, and <code>MOBILEMONEY</code>; Telecel forms are <code>TELECEL</code>, <code>TELECEL CASH</code>, <code>TELECEL-CASH</code>, <code>T-CASH</code>, <code>T CASH</code>, <code>TCASH</code>, <code>VODAFONE</code>, <code>VODAFONE CASH</code>, and <code>VODAFONE-CASH</code>; AT forms are <code>AT MONEY</code>, <code>AT-MONEY</code>, <code>AIRTELTIGO</code>, <code>AIRTEL-TIGO</code>, <code>AIRTELTIGO MONEY</code>, <code>AIRTELTIGO-MONEY</code>, and <code>AIRTEL-TIGO-MONEY</code>. Matching ignores case and trims outer whitespace; repeated interior spaces collapse. Only the hyphen forms explicitly listed above are accepted: periods, underscores, added prefixes/suffixes, and decorative punctuation are rejected. Generic <code>MOMO</code>, phone numbers, and short numeric codes remain excluded. [1] [5] [6] [7] [9] [18]
+</p>
+
+<p>That set mirrors the implementation’s deliberately small groups rather than one flat keyword list. <code>MobileMoney</code> has an official MTN registration-notice use and a separate community-parser transaction use; only the former is carrier-documented, so the transaction-header mapping remains unconfirmed. <code>MTN</code>, <code>MTN MoMo</code>, and <code>MTN Mobile Money</code> are exact product/display spellings retained for compatibility, not independently carrier-verified transaction headers. <code>T-Cash</code> is the highest-confidence Telecel transaction SMS label; <code>Telecel</code>/<code>Telecel Cash</code> are current brand spellings, and <code>Vodafone</code>/<code>Vodafone Cash</code> exist only for older inbox history. <code>AT Money</code> is the current product spelling; <code>AirtelTigo</code> and <code>AirtelTigo Money</code> are historical/observed variants whose precise current delivery status remains unconfirmed. [1] [3] [5] [6] [7] [9] [18]
+</p>
+
+<p>Normalization is deterministic and narrow. Case differences, outer whitespace, and repeated ordinary spaces are normalized. Only explicit hyphen and space variants are allowlisted (for example <code>T-Cash</code> and <code>T Cash</code>); periods, underscores, arbitrary punctuation, prefixes, and suffixes do not collapse into a trusted name. Non-ASCII and control characters are rejected before comparison. The corpus tests cover these distinctions for all provider groups. [S19] [S22] [S23]
+</p>
+
+<p>There is a product trade-off: rejecting an unseen legitimate header creates a false negative and asks the user to paste/review the message; accepting broad substrings creates false positives and may route unrelated messages into the financial ledger. For this feature, the safer default is the false negative with a manual path, because a guessed expense can distort a user’s budget. An alias addition should carry the message type it supports, its evidence source, and at least one negative look-alike fixture. [7] [9] [S19] [S23]
+</p>
+
+<p>The NCA document found during research is about network <strong>promotional messages</strong> and proposes sender-name categories such as a network name followed by “Mobile Money.” It is not an authoritative inventory of transaction-notification sender IDs. Treating that promotional naming proposal as proof of transaction headers would overstate its scope. [10]
+</p>
+
+<h3 class="subsection-title">Finding 3: Exact equality reduces accidental matches but does not authenticate SMS</h3>
+
+<p>The prior substring test was unsafe for classification: a sender such as <code>FAKE-AT-Money</code> or <code>TelecelCashSupport</code> contains a trusted label, even though it is not an exact supported header. The update replaces substring checks in both JavaScript and Kotlin with exact membership after canonicalization. It also rejects Unicode look-alikes and embedded control characters before normalization, preventing characters such as a Cyrillic letter or zero-width space from being silently stripped into a trusted ASCII name. The foreground and native alias maps are covered by a parity assertion. [S19] [S22] [S23]
+</p>
+
+<p>Exact comparison is still only an <strong>input filter</strong>. MTN warns that scammers send SMS messages while pretending to represent trusted sources. The NCA’s 2026 A2P consultation paper discusses fraudulent messaging such as spoofing, phishing, and spam, but it is a consultation proposal rather than proof of an adopted sender-authentication standard. A sender ID that exactly equals <code>MobileMoney</code> or <code>T-Cash</code> can be copied or spoofed in some delivery paths; the text may also be forwarded or synthesized. CediWise must not describe sender matching as fraud prevention or transaction verification. [11] [17]
+</p>
+
+<p>The safer composition is two independent checks: exact sender alias, then provider-compatible transaction wording with a valid amount and successful/confirmed state. CediWise already distinguishes MTN, Telecel, and AT body patterns; the tests now reject a known AT body under an MTN sender and non-transaction messages such as OTPs, failed/pending notices, marketing offers, balance-only notices, and incoming credits. The body normalizer also maps <code>GH₵</code>, <code>GH¢</code>, and <code>GHC</code> to <code>GHS</code>, reflecting a currency-marker variation documented by CediKit. Body text can also be forged, so this composition lowers accidental imports but cannot prove settlement. [7] [S19] [S20] [S21] [S23]
+</p>
+
+<p>For reversals, the parser requires a reversal marker and an original transaction reference or a valid amount, then avoids treating the alert as a new expense. For ordinary outflows, malformed comma groups, more than two decimal places, negative values, unsupported currency tokens, zero amounts, and amounts outside safe integer-pesewa range now fail closed. A <code>NaN</code>, infinite, zero, or out-of-window timestamp is excluded before scanning. These rules target the errors that can quietly create inaccurate financial records rather than just making the sender list larger. [S20] [S21] [S22] [S23]
+</p>
+
+<p>One precision risk came from permissive numeric expressions. A pattern that accepts every digit and comma can treat <code>1,00.00</code> as an amount even though its grouping is invalid, or match only a prefix of <code>10.005</code> and quietly turn it into <code>10.00</code>. The new amount validator checks the complete token, enforces comma groups and at most two decimal places, and converts to pesewas only when the result is a safe integer. The candidate builder also rejects zero principal amounts, missing amounts on ordinary outflows, and malformed fee values rather than creating a low-confidence candidate for the server to interpret later. [S20] [S21] [S22] [S23]
+</p>
+
+<p>The date-window bug had a different cause: comparisons against <code>NaN</code> are false, so a filter that only checks “older than minimum” and “newer than maximum” can accidentally keep an invalid row. The scan now checks that every date is finite and positive before comparing its inclusive bounds; the preview batch builder applies the same date guard. Tests cover the exact lower and upper boundary, one millisecond outside each boundary, invalid numeric dates, and descending ordering. [S19] [S21] [S23]
+</p>
+
+<p>There is still a trust boundary between device parsing and structured import. The structured candidate deliberately contains fields such as provider, event type, amount, and transaction identifier rather than a raw SMS body. That reduces exposure of inbox content but means the server cannot independently re-derive the provider from a raw message it never receives. The device-side parser is therefore a quality filter; authentication, idempotency, amount constraints, and user review remain separate controls. No claim is made here that a client-produced candidate is equivalent to carrier settlement evidence. [S21] [S22] [S23]
+</p>
+
+<h3 class="subsection-title">Finding 4: Local coverage is materially stronger, while live capture remains unproven</h3>
+
+<p>The focused automated run passed seven SMS-related Jest suites and 182 tests after the currency-marker additions. The complete mobile Jest run passed 83 suites and 915 tests. The expanded adversarial file contains exactly 100 named scenarios: 20 sender/body eligibility cases, 20 amount cases, 20 candidate and time-window cases, 10 normalized sender variants, 10 Unicode, control, and punctuation spoof cases, 10 strict amount cases, and 10 timestamp/window cases. The changed cases previously marked as expected failures now assert ordinary rejection behavior. The SMS-scoped TypeScript check passed for the changed sources and tests. The full project TypeScript command stopped on TS2532 at the pre-existing unrelated untracked <code>contexts/IOSHeaderCoordinatorContext.tsx:271</code>. The generated Android source was copied from the canonical plugin source and <code>:app:compileDebugKotlin</code> completed successfully, so the changed Kotlin parser compiled rather than merely reusing an up-to-date stale copy. The final test totals reflect the focused rerun after currency-marker cases were added. [S19] [S20] [S21] [S22] [S23]
+</p>
+
+<p>The tests use synthetic examples shaped like patterns described by CediKit and the practitioner article. MTN’s official <code>Mobile Money</code> registration sender statement was not used as proof of a transaction-alert header. These sources show differences in transaction structure: an MTN “Payment made for” form, a Telecel receipt number followed by “Confirmed,” and an AirtelTigo/AT-style “GHS … sent to” form. They are useful for regression fixtures, but their accuracy claims and examples are not carrier-certified message samples. No actual SIM-generated message was added to the corpus, so compatibility with a particular carrier route, account type, language setting, SIM migration, or current sender header is not established. [7] [8] [9]
+</p>
+
+<p>Android’s platform API exposes incoming SMS through <code>SMS_RECEIVED_ACTION</code>; the app also depends on SMS permissions and a native receiver/background worker. In CediWise’s checked-in profiles, automatic import is feature-gated off. This run compiled the native source and ran JavaScript fixtures, but did not enable the release gate, receive an actual SMS on the emulator, exercise the OS permission prompt, or observe a background upload. A successful Kotlin compile is source/build evidence only. [13] [S22] [S23]
+</p>
+
+<p>The user-visible scan and the native auto-capture path are not identical runtime pathways. The inbox scan reads stored SMS and uses TypeScript filtering/candidate construction; live capture starts from the Android broadcast receiver and queues a parsed candidate in Kotlin before the JavaScript or worker upload path. Alias parity is tested, but a physical transfer test is still needed to establish that every carrier header reaches both pathways exactly as expected and that background scheduling/authentication behave correctly. [13] [S19] [S22] [S23]
+</p>
+
+<p>The automated matrix is intentionally stratified by risk. Sender/body eligibility cases distinguish supported aliases from substring spoofing and non-transaction notices. Amount cases exercise pesewa boundaries, comma separators, excessive precision, negative/zero values, and overflow. Candidate tests cover event classification, reversal linkage, identity stability, and the absence of a raw-body field. The new cases target control/Unicode manipulation, punctuation/case normalization, cedi-symbol normalization, and invalid scan timestamps. This gives useful regression coverage without pretending that 100 unit cases equal 100 network/device integrations. [S23]
+</p>
+
+<p>The run results should be read in layers. The full mobile Jest command validates JavaScript logic across 83 suites. A focused <code>tsc --noEmit</code> check over changed SMS source and test files passed. The full project check stops on the unrelated iOS coordinator error described above. Gradle’s <code>:app:compileDebugKotlin</code> validates the generated Android source compilation after synchronization. None of these checks delivers an SMS over a Ghanaian carrier route. The next evidence layer must use a test SIM/device and check the wallet’s transaction history independently. [S19] [S22] [S23]
+</p>
+
+<p>Manual runtime follow-up should capture both ordinary and failure paths: scan with permission granted; deny and later revoke permission; receive each supported provider’s SMS while the app is foregrounded, backgrounded, and force-stopped; go offline before upload; restore network; repeat a message; sign out with a queued item; opt out and verify queue deletion; and inspect error logging for raw body leakage. The release gate must stay closed until these checks, policy review, and privacy requirements are independently satisfied. [13] [S22] [S23]
+</p>
+
+</div>
+<div class="section"><h2 class="section-title">Synthesis & Insights</h2>
+
+<p>The central finding is that brand certainty is high while sender-ID certainty is uneven. The official sources establish MTN MoMo, Telecel Cash, and AT Money as the services and confirm SMS notifications, but only Telecel’s current FAQ in this source set explicitly names an exact sender ID. A product should not imply a complete official mapping where none was found. Confidence-tiered aliases make this uncertainty visible and make updates auditable. [1] [2] [3] [4] [14] [15]
+</p>
+
+<p>Legacy alias support has a different purpose from current-name support. AirtelTigo and Vodafone remain useful when scanning older inbox history because the services changed names, while their new brands should be the primary labels. Legacy labels should not grow into permissive substring rules; the transaction body should still match the provider’s expected format. [5] [6] [9]
+</p>
+
+<p>There is a second-order risk in adding aliases without message fixtures: each new exact alias can capture legitimate promotional or support messages from the same brand if body checks are weak. The filter should therefore grow through evidence-backed fixture changes: record the displayed header and a redacted body template locally, confirm the event is an outflow, add both positive and look-alike negatives, then verify TypeScript/Kotlin parity. Raw SMS should not be uploaded merely to collect parser examples. [10] [11] [S19] [S22] [S23]
+</p>
+
+<p>The financial integrity blockers mattered as much as sender recognition. A false sender match can surface junk, but a malformed amount or invalid timestamp can produce a plausible, wrong transaction. Strict syntax and positive, safe pesewa validation now prevent a body such as a three-decimal amount from being rounded into a plausible two-decimal expense, and invalid dates no longer bypass comparisons because <code>NaN</code> is unordered. [S20] [S21] [S23]
+</p>
+
+</div>
+<div class="section"><h2 class="section-title">Counterevidence Register</h2>
+
+<table>
+<thead><tr>
+<th>Finding</th>
+<th>Evidence supporting it</th>
+<th>Counterevidence or limit</th>
+</tr></thead>
+<tbody>
+<tr>
+<td><code>T-Cash</code> is an official Telecel e-wallet notification sender.</td>
+<td>Telecel’s FAQ explicitly names its sender ID for e-wallet notifications. [1]</td>
+<td>The statement is scoped to that FAQ flow and does not establish every transaction type, legacy header, or route. [1] [2]</td>
+</tr>
+<tr>
+<td><code>MobileMoney</code> is a useful MTN transaction compatibility alias.</td>
+<td>Community parser documentation and package examples use the string for SMS parsing. [7] [8]</td>
+<td>MTN’s own page documents <code>Mobile Money</code> for registration completion; the reviewed carrier source does not confirm transaction-alert headers. The community examples are not carrier certification. [18]</td>
+</tr>
+<tr>
+<td>AT/AirtelTigo names merit an exact compatibility path.</td>
+<td>AT’s current terms use the AT Money brand; public parser examples include AirtelTigo-style transaction bodies. [3] [9]</td>
+<td>No reviewed AT carrier page names an exact displayed transaction sender ID, and a body format does not establish the header. [3] [5] [9]</td>
+</tr>
+<tr>
+<td>Exact aliases plus body validation reduce accidental imports.</td>
+<td>Local tests cover full-token matching, look-alikes, Unicode/control characters, provider/body mismatch, and malformed amount/date cases. [S19] [S20] [S21] [S22] [S23]</td>
+<td>A sender ID and message body can still be spoofed or forwarded; synthetic tests do not prove carrier authenticity or live delivery. [11] [12] [17] [S23]</td>
+</tr>
+<tr>
+<td>The 100-case adversarial run provides regression evidence.</td>
+<td>The named suite passed 100/100 and the full mobile Jest suite passed 83 suites / 915 tests. [S23]</td>
+<td>The corpus is synthetic; it does not cover each SIM, carrier route, handset, OS permission state, or background execution path. [13] [S23]</td>
+</tr>
+</tbody></table>
+
+</div>
+<div class="section"><h2 class="section-title">Claims-Evidence Table</h2>
+
+<table>
+<thead><tr>
+<th>Claim</th>
+<th>Evidence and source IDs</th>
+<th>Confidence boundary</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>Current service names are MTN MoMo, Telecel Cash, and AT Money.</td>
+<td>Regulator/operator records, carrier terms, and rebrand notices. [2] [3] [5] [6] [14] [15]</td>
+<td>Strong for current service branding; branding alone does not establish SMS headers.</td>
+</tr>
+<tr>
+<td>Telecel transaction notifications use <code>T-Cash</code>.</td>
+<td>Telecel FAQ explicitly names the sender ID; terms separately confirm SMS transaction notices. [1] [2]</td>
+<td>Strong within the documented e-wallet flow; not an exhaustive alias list.</td>
+</tr>
+<tr>
+<td>MTN uses <code>Mobile Money</code> for a registration SMS; the transaction header is unresolved.</td>
+<td>Official MTN registration help plus separate community parser examples for <code>MobileMoney</code>. [7] [8] [18]</td>
+<td>Official registration scope only; transaction mapping remains an observed compatibility choice.</td>
+</tr>
+<tr>
+<td>AT Money’s exact transaction sender header is unresolved in reviewed official sources.</td>
+<td>AT terms confirm successful transaction SMS; public brand/rebrand materials and community parser examples add context. [3] [5] [9]</td>
+<td>Moderate confidence in the bounded gap; no claim that private carrier documentation does not exist.</td>
+</tr>
+<tr>
+<td>Filtering and parsing regressions were fixed and tested locally.</td>
+<td>Exact-match foreground/native source, strict amount/date parser, 182 focused tests and 915 full-suite tests. [S19] [S20] [S21] [S22] [S23]</td>
+<td>Local source/test/build evidence only; no new live carrier/device test.</td>
+</tr>
+</tbody></table>
+
+</div>
+<div class="section"><h2 class="section-title">Limitations & Caveats</h2>
+
+<p>No publicly accessible official three-carrier sender-ID registry was found in the reviewed sources. The conclusion is bounded to the sources and pages reviewed on 2026-11-17; it is not proof that no private carrier list exists. Dynamic official pages can change without notice. Community parser examples may reflect one author’s device, SIM, or historical message set. CediWise’s alias support is therefore compatibility policy, not a statement of carrier certification. [1] [2] [3] [7] [8] [9]
+</p>
+
+<p>The test corpus is synthetic and the tests are automated. No carrier SIM, real financial transfer, physical handset, Android SMS permission denial flow, native receiver processing, background-worker retry, or release-gated auto-capture was exercised in this work. One local emulator-console SMS was used only to verify the foreground inbox scan. The local Android Kotlin compile does not prove runtime delivery or Google Play policy approval. Those are explicit remaining checks, not inferred failures. [13] [S22] [S23]
+</p>
+
+<p>SMS can be delayed, duplicated, incomplete, forwarded, spoofed, or replaced by a provider’s updated wording. Even an exact sender and matching text do not prove that a transaction settled or remains unreversed. For material decisions, users must compare the import with the wallet’s own transaction history. [11] [12] [17]
+</p>
+
+<p>All tests in this assessment were local source/unit/build checks. The remote Supabase project was not contacted. No feature flag was enabled, no database write was performed, and no production readiness claim is made.
+</p>
+
+</div>
+<div class="section"><h2 class="section-title">Recommendations</h2>
+
+<p><strong>Priority 0 — keep the exact allowlist and evidence tiers.</strong> Maintain exact canonical equality in both the Android receiver parser and the inbox scanner. Keep carrier-confirmed, community-observed, and legacy aliases distinguishable in comments or data metadata. Require a transaction-shaped provider body and strict amount/date validation after the sender check. Do not add numeric shortcode senders or generic <code>MOMO</code> without carrier evidence and positive/negative fixtures.
+</p>
+
+<p><strong>Priority 1 — ask carriers for exact supported headers.</strong> Request the current sender ID and regional/account-specific variants from MTN MoMo, Telecel Cash, and AT Money support. Ask whether the sender differs for wallet sends, cash-out, airtime/data, bills, merchant payments, and cross-network transfers. Store the response date and scope beside the alias; do not turn an informal support response into a universal guarantee.
+</p>
+
+<p><strong>Priority 1 — obtain privacy-safe real-device examples.</strong> With explicit tester consent, collect only the sender label and a locally anonymized body template from each network and transaction type. Replace names, numbers, amounts, dates, references, balances, and unique tokens before adding a fixture. Never upload raw inbox bodies for this purpose. Confirm that the message describes an outgoing debit and that the resulting candidate equals the amount and date shown in the wallet history.
+</p>
+
+<p><strong>Priority 1 — perform a gated Android runtime pass.</strong> After the required release/policy gates are approved, test one transaction per provider on a dedicated test account and Android handset. Verify inbox scan, incoming broadcast, duplicate broadcast, permission denial/revocation, app force-stop/restart, offline queue and retry, background worker, auth expiry, and opt-out queue deletion. Keep the remote project out of the test until a separately authorized production-readiness plan exists.
+</p>
+
+<p><strong>Priority 2 — make false negatives recoverable.</strong> If a body looks like a supported wallet transaction but the sender is unknown, surface an “unrecognized sender” result to the user without automatic upload. Offer the existing manual review/paste path, explain that SMS is not proof of payment, and let a tester export a redacted fixture locally. Track parser version and coarse rejection reason without sender body or personal data.
+</p>
+
+
+</div>
+<div class="section"><h2 class="section-title">Methodology Appendix</h2>
+
+<h3 class="subsection-title">Source selection and verification</h3>
+
+<p>Eighteen public sources and six local repository/test/runtime sources were selected for direct relevance to Ghanaian carrier branding, transaction SMS behavior, displayed sender labels, sender-name policy, Android SMS delivery, and fraud context. Primary carrier, government, regulator, Bank of Ghana, Android, and operator-group sources were prioritized. Parser documentation and practitioner examples were considered secondary evidence and are explicitly labeled. The NCA sender-name publication was treated as a public consultation draft about network promotional messages, not as a transaction-sender registry. All web retrievals were made on 2026-11-17; claims about dynamic pages may change.
+</p>
+
+<h3 class="subsection-title">Risk-based test strategy</h3>
+
+<p>The primary asset is the user’s financial ledger; the attacker can supply a look-alike sender/body, and routine messages can collide with broad keyword rules. Highest priority went to preventing incorrect expenses and preventing a non-wallet sender from being treated as trusted. Medium priority covered legacy compatibility, message body variations, duplicate presentation, and time-window boundaries. Android delivery, OS permissions, background scheduling, and release gating were identified as runtime risks but were not represented as passed unit tests.
+</p>
+
+<table>
+<thead><tr>
+<th>Priority</th>
+<th>Manual case</th>
+<th>Preconditions and steps</th>
+<th>Expected result</th>
+</tr></thead>
+<tbody>
+<tr>
+<td>P0</td>
+<td>Exact known sender and valid outflow</td>
+<td>Use a local synthetic MTN, Telecel, or AT debit fixture; run inbox filter and candidate builder.</td>
+<td>The exact alias is eligible only when the provider body is valid; candidate amount is integer pesewas and classification follows event type.</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>Look-alike/spoof sender</td>
+<td>Substitute a prefix/suffix, phone number, Unicode homoglyph, zero-width character, newline, or tab while keeping a valid-looking body.</td>
+<td>No inbox candidate or native parser payload is produced.</td>
+</tr>
+<tr>
+<td>P0</td>
+<td>Malformed money/date</td>
+<td>Try invalid comma grouping, three decimal places, negative or zero principal, unsafe large amount, <code>NaN</code>, infinity, and zero timestamp.</td>
+<td>No review expense or upload candidate is created.</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>Legacy sender labels</td>
+<td>Use the legacy Vodafone and AirtelTigo exact labels with matching historical body formats.</td>
+<td>Legacy compatibility is limited to exact canonical aliases and matching provider body patterns.</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>Non-transaction notices</td>
+<td>Try OTP, promo, balance-only, incoming, failed, pending, cancelled, and reversal-only text.</td>
+<td>No new outgoing expense is created; a reversal links to its original reference when supported.</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>Repeat and window edges</td>
+<td>Repeat an identical message; place valid messages exactly at, one millisecond before, and one millisecond after scan bounds.</td>
+<td>Ordering and bounds are deterministic; duplicate handling remains an import/server responsibility.</td>
+</tr>
+<tr>
+<td>P1</td>
+<td>Android live capture</td>
+<td>On a dedicated test SIM/device after release gate approval, send one real successful transaction, then repeat/deny permissions/offline/restart.</td>
+<td>Receiver and worker behavior must match the reviewed scan path, queue safely, and never import a duplicate or bypass consent.</td>
+</tr>
+</tbody></table>
+
+<h3 class="subsection-title">Local execution record</h3>
+
+<p>The code changes were reviewed in the existing CediWise worktree, which contained unrelated dirty files before this task; those files were preserved. The 100-scenario adversarial suite and six other SMS suites passed (182 tests total in the focused run); the full mobile Jest run passed 83 suites and 915 tests. <code>npx tsc --noEmit --project /private/tmp/cediwise-sms-tsconfig.json --typeRoots /Users/mac/Documents/Projects/CediWise/cediwise-mobile-app/node_modules/@types</code> passed for the changed SMS source and tests. The full <code>npx tsc --noEmit</code> stopped on TS2532 at the pre-existing unrelated untracked <code>contexts/IOSHeaderCoordinatorContext.tsx:271</code>. The canonical Kotlin SMS sources were synchronized into the generated Android source tree and <code>./gradlew :app:compileDebugKotlin --no-daemon</code> passed. One emulator-console synthetic message appeared as a GHS 40.25 review candidate; it was canceled without submission and its row was deleted. The inbox had 100 total rows during the scan, including the tagged fixture, and showed 43 candidates; 99 rows were pre-existing and 42 other candidates were unaudited. No carrier SIM traffic, permission-denial flow, native auto-capture receiver, or background-worker upload was tested.
+</p>
+
+</div>
+<div class="section"><h2 class="section-title">Evidence and claim files</h2>
+
+<p>The adjacent <code>sources.jsonl</code>, <code>evidence.jsonl</code>, <code>claims.jsonl</code>, and <code>run_manifest.json</code> preserve source identity, short quotations, claim support status, and the exact local verification boundary. The report intentionally distinguishes source review, automated tests, Kotlin compilation, emulator runtime, carrier-device behavior, and production state.
+</p>
+
+</div>
+
+            <div class="bibliography">
+                <div class="section-title">Bibliography</div>
+                <div class="bibliography-content"><div class="bib-entry"><span class="bib-number">[1]</span> Telecel Ghana. (2026). “Telecel Cash E-Wallet FAQs.” Telecel Help &amp; Support. <a href="https://telecel.com.gh/support/faq/telecel-cash-e-wallet-faqs" target="_blank" rel="noopener">https://telecel.com.gh/support/faq/telecel-cash-e-wallet-faqs</a></div>
+<div class="bib-entry"><span class="bib-number">[2]</span> Telecel Ghana. (2026). “Telecel Cash Services Terms &amp; Conditions.” Telecel Help &amp; Support. <a href="https://telecel.com.gh/support/telecel-cash/telecel-cash-services-ts-cs" target="_blank" rel="noopener">https://telecel.com.gh/support/telecel-cash/telecel-cash-services-ts-cs</a></div>
+<div class="bib-entry"><span class="bib-number">[3]</span> Airtel Mobile Commerce (Ghana) Limited / AT. (2026). “Terms &amp; Conditions for ATMoney.” AT Ghana. <a href="https://www.at.com.gh/learn-more/-terms-%26-conditions-for-atmoney" target="_blank" rel="noopener">https://www.at.com.gh/learn-more/-terms-%26-conditions-for-atmoney</a></div>
+<div class="bib-entry"><span class="bib-number">[4]</span> MTN Ghana. (2021). “Can I send a money voucher and redeem?” MTN Ghana Help Center. <a href="https://help-center.mtn.com.gh/hc/en-us/articles/4409404940690-Can-I-send-a-money-voucher-and-redeem" target="_blank" rel="noopener">https://help-center.mtn.com.gh/hc/en-us/articles/4409404940690-Can-I-send-a-money-voucher-and-redeem</a></div>
+<div class="bib-entry"><span class="bib-number">[5]</span> Ministry of Communication, Digital Technology and Innovations, Ghana. (2023). “AT, Hannam Investments sign joint agreement to transform Ghana’s telecommunication market.” <a href="https://moc.gov.gh/2023/11/02/at-hannam-investments-sign-joint-agreement-to-transform-ghanas-telecommunication-market/" target="_blank" rel="noopener">https://moc.gov.gh/2023/11/02/at-hannam-investments-sign-joint-agreement-to-transform-ghanas-telecommunication-market/</a></div>
+<div class="bib-entry"><span class="bib-number">[6]</span> Telecel Group. (2024). “Vodafone Ghana is now officially Telecel Ghana.” <a href="https://telecelgroup.com/vodafone-ghana-is-now-officially-telecel-ghana/" target="_blank" rel="noopener">https://telecelgroup.com/vodafone-ghana-is-now-officially-telecel-ghana/</a></div>
+<div class="bib-entry"><span class="bib-number">[7]</span> CediKit contributors. (2026). “SMS parser.” CediKit documentation. <a href="https://cedikit.readthedocs.io/en/latest/modules/sms/" target="_blank" rel="noopener">https://cedikit.readthedocs.io/en/latest/modules/sms/</a></div>
+<div class="bib-entry"><span class="bib-number">[8]</span> CediKit contributors. (2026). “cedikit 1.3.0.” Python Package Index. <a href="https://pypi.org/project/cedikit/1.3.0/" target="_blank" rel="noopener">https://pypi.org/project/cedikit/1.3.0/</a></div>
+<div class="bib-entry"><span class="bib-number">[9]</span> Appiah, Alex Marfo. (2026). “How I parse 15+ MoMo SMS formats with 95% accuracy.” DEV Community. <a href="https://dev.to/theboylexis/-how-i-parse-15-momo-sms-formats-with-95-accuracy-47hg" target="_blank" rel="noopener">https://dev.to/theboylexis/-how-i-parse-15-momo-sms-formats-with-95-accuracy-47hg</a></div>
+<div class="bib-entry"><span class="bib-number">[10]</span> National Communications Authority, Ghana. (2024). “Guidelines on the Management of Network Promotional Messages” (public consultation draft). <a href="https://nca.org.gh/wp-content/uploads/2024/08/GUIDELINES-ON-NETWORK-PROMOTIONAL-MESSAGES1-1.pdf" target="_blank" rel="noopener">https://nca.org.gh/wp-content/uploads/2024/08/GUIDELINES-ON-NETWORK-PROMOTIONAL-MESSAGES1-1.pdf</a></div>
+<div class="bib-entry"><span class="bib-number">[11]</span> MTN Ghana. (2026). “SCAM ALERT: Protect Your Personal Information.” <a href="https://mtn.com.gh/newsabout/scam-alert-protect-your-personal-information/" target="_blank" rel="noopener">https://mtn.com.gh/newsabout/scam-alert-protect-your-personal-information/</a></div>
+<div class="bib-entry"><span class="bib-number">[12]</span> Cyber Security Authority, Ghana. (n.d.). “Mobile Money Fraud.” <a href="https://www.csa.gov.gh/mobile_money_fraud.php" target="_blank" rel="noopener">https://www.csa.gov.gh/mobile_money_fraud.php</a></div>
+<div class="bib-entry"><span class="bib-number">[13]</span> Android Developers. (2026). “Telephony.Sms.Intents.” Android API Reference. <a href="https://developer.android.com/reference/android/provider/Telephony.Sms.Intents" target="_blank" rel="noopener">https://developer.android.com/reference/android/provider/Telephony.Sms.Intents</a></div>
+<div class="bib-entry"><span class="bib-number">[14]</span> National Communications Authority, Ghana. (2026). “Industry Market Statistics: MNOs Voice Subscription Analysis for January to July 2026.” <a href="https://nca.org.gh/wp-content/uploads/2026/10/Monthly-Industry-Voice_July_2026.pdf" target="_blank" rel="noopener">https://nca.org.gh/wp-content/uploads/2026/10/Monthly-Industry-Voice_July_2026.pdf</a></div>
+<div class="bib-entry"><span class="bib-number">[15]</span> Bank of Ghana. (2026). “Approved Institutions.” <a href="https://www.bog.gov.gh/fintech-innovation/approved-institutions/" target="_blank" rel="noopener">https://www.bog.gov.gh/fintech-innovation/approved-institutions/</a></div>
+<div class="bib-entry"><span class="bib-number">[16]</span> Moolre. (2026). “Supported channels and services.” Moolre documentation. <a href="https://docs.moolre.com/ai/guides/supported-channels.html" target="_blank" rel="noopener">https://docs.moolre.com/ai/guides/supported-channels.html</a></div>
+<div class="bib-entry"><span class="bib-number">[17]</span> National Communications Authority, Ghana. (2026). “Public Consultation on Regulatory Framework for International Application-to-Person Messaging Traffic in Ghana.” <a href="https://nca.org.gh/wp-content/uploads/2026/03/Consultation-Paper-for-Industry-Sensitization-on-International-A2P-2.pdf" target="_blank" rel="noopener">https://nca.org.gh/wp-content/uploads/2026/03/Consultation-Paper-for-Industry-Sensitization-on-International-A2P-2.pdf</a></div>
+<div class="bib-entry"><span class="bib-number">[18]</span> MTN Ghana. (2026). “How do I register for Mobile Money?” MTN Ghana Help Center. <a href="https://help-center.mtn.com.gh/hc/en-us/articles/4409049344914-How-do-I-register-for-Mobile-Money" target="_blank" rel="noopener">https://help-center.mtn.com.gh/hc/en-us/articles/4409049344914-How-do-I-register-for-Mobile-Money</a></div></div>
+            </div>
+
+        </div>
+    </div>
+</body>
+</html>

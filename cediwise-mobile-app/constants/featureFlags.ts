@@ -5,8 +5,8 @@
  */
 
 /**
- * "Survive the Month" cash-flow UI (balance + run-out / safe-to-spend widget and
- * `/budget/cash-flow` detail). Temporarily off while positioning vs Savings Vault
- * and a clearer value story are defined — re-enable when ready.
+ * "Survive the Month" cash-flow UI (conservative runway range and
+ * /budget/cash-flow detail). Locally enabled after model selection, focused
+ * calculation/store tests, and independent financial review.
  */
-export const SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED = false;
+export const SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED = true;

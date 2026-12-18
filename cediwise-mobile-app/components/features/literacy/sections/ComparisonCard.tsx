@@ -2,6 +2,8 @@ import type { LessonSection } from "@/types/literacy";
 import { CheckCircle2 } from "lucide-react-native";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { Surface } from "heroui-native";
+import { Card } from "@/components/Card";
 
 type ComparisonSection = Extract<LessonSection, { type: "comparison" }>;
 
@@ -36,7 +38,7 @@ function Column({ label, points, accent, bg }: ColumnProps) {
 
 export function ComparisonCard({ section }: ComparisonCardProps) {
   return (
-    <View style={styles.container}>
+    <Card padding="none" style={styles.container}>
       <View style={styles.row}>
         <Column
           label={section.left.label}
@@ -52,18 +54,12 @@ export function ComparisonCard({ section }: ComparisonCardProps) {
           bg="rgba(201,168,76,0.08)"
         />
       </View>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    marginVertical: 8,
-    borderRadius: 30,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(71,85,105,0.4)",
-  },
+  container: { marginVertical: 8, overflow: "hidden" },
   row: {
     flexDirection: "row",
   },

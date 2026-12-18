@@ -10,6 +10,8 @@ import {
   AIChatStructuredMessageParser,
 } from "./aiChatStream";
 import { BudgetCategory } from "@/types/budget";
+import { getAIErrorCategory } from "@/utils/aiSuggestionError";
+import { takeWords } from "@/utils/chatWordReveal";
 
 export interface SendAiChatArgs {
   supabaseUrl: string;
@@ -17,7 +19,7 @@ export interface SendAiChatArgs {
   accessToken: string;
   sessionId: string;
   message: string;
-  context_type?: "budget" | "debt";
+  context_type?: "budget" | "debt" | "sme";
   ianaTimezone: string;
   signal: AbortSignal;
   onToken: (t: string) => void;
@@ -35,16 +37,28 @@ export interface SendAiChatArgs {
   onHttpError?: (status: number, body: string) => void;
 }
 
+/** A reply that goes silent this long is treated as failed. */
+const STREAM_IDLE_MS = 60_000;
+
 export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
   const url = `${args.supabaseUrl.replace(/\/$/, "")}/functions/v1/ai-chat`;
 
   return new Promise((resolve) => {
     let resolved = false;
 
-    let tokenQueue: string[] = [];
+    let pending = "";
     let isFlushing = false;
     let isDone = false;
     let donePayload: { structured: AIChatStructuredMessage | null; usage: any } | null = null;
+    // Fails the turn if the stream goes silent, so the composer can never stay locked.
+    let idleTimer: ReturnType<typeof setTimeout> | null = null;
+    const armIdle = () => {
+      if (idleTimer) clearTimeout(idleTimer);
+      idleTimer = setTimeout(() => {
+        args.onHttpError?.(0, "[timeout] no reply from the assistant");
+        cleanup();
+      }, STREAM_IDLE_MS);
+    };
 
     const es = new EventSource(url, {
       method: "POST",
@@ -62,6 +76,7 @@ export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
     });
 
     const cleanup = () => {
+      if (idleTimer) clearTimeout(idleTimer);
       args.signal.removeEventListener("abort", handleAbort);
       es.removeAllEventListeners();
       es.close();
@@ -70,6 +85,8 @@ export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
         resolve();
       }
     };
+
+    armIdle();
 
     const handleAbort = () => {
       args.onHttpError?.(0, "[network_or_abort] aborted by user");
@@ -83,11 +100,13 @@ export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
       isFlushing = true;
       
       const intervalId = setInterval(() => {
-        if (tokenQueue.length > 0) {
-          // Dynamic burst size: smoothly drain the queue if it gets too large
-          const burstSize = Math.max(1, Math.ceil(tokenQueue.length / 8));
-          const chunk = tokenQueue.splice(0, burstSize).join("");
-          args.onToken(chunk);
+        // Reveal words in small steps; a longer backlog reveals more per tick so the reply keeps up.
+        const words = pending.trim() ? pending.trim().split(/\s+/).length : 0;
+        const count = Math.min(4, Math.max(1, Math.ceil(words / 8)));
+        const { reveal, rest } = takeWords(pending, count, isDone);
+        if (reveal) {
+          pending = rest;
+          args.onToken(reveal);
         } else if (isDone) {
           clearInterval(intervalId);
           args.onDone(donePayload?.structured ?? null, donePayload?.usage ?? null);
@@ -98,10 +117,11 @@ export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
 
     es.addEventListener("message", (event) => {
       if (!event || !event.data || event.data === "[DONE]") return;
+      armIdle();
       try {
         const payload = JSON.parse(event.data);
         if (payload.type === "token" && typeof payload.text === "string") {
-          tokenQueue.push(payload.text);
+          pending += payload.text;
           startFlushing();
         }
         if (payload.type === "done") {
@@ -177,7 +197,10 @@ export async function fetchChatHistory(
   userId: string,
   sessionId: string,
 ): Promise<BudgetGiftedMessage[]> {
-  const { data, error } = await supabase
+  const client = supabase;
+  if (!client) return [];
+
+  const { data, error } = await client
     .from("ai_chat_history")
     .select("*")
     .eq("user_id", userId)
@@ -229,9 +252,12 @@ export interface AIChatSession {
 export async function fetchChatSessions(
   userId: string,
 ): Promise<AIChatSession[]> {
+  const client = supabase;
+  if (!client) return [];
+
   // Fetch recent history rows to group into sessions.
   // In a production app with huge history, we'd use a dedicated RPC or view.
-  const { data, error } = await supabase
+  const { data, error } = await client
     .from("ai_chat_history")
     .select("session_id, created_at, content, role")
     .eq("user_id", userId)
@@ -283,17 +309,20 @@ export async function fetchChatUsage(
   userId: string,
 ): Promise<{ remaining: number; limit: number; tier: string } | null> {
   try {
+    const client = supabase;
+    if (!client) return null;
+
     // 1. Get current date in ISO format (YYYY-MM-DD) for usage tracking
     // We try to match the server's day logic
     const usageDate = new Date().toISOString().split("T")[0];
 
     const [{ data: sub }, { data: usage }] = await Promise.all([
-      supabase
+      client
         .from("subscriptions")
         .select("plan, trial_ends_at")
         .eq("user_id", userId)
         .maybeSingle(),
-      supabase
+      client
         .from("ai_chat_usage_daily")
         .select("message_count")
         .eq("user_id", userId)
@@ -325,7 +354,7 @@ export async function fetchChatUsage(
       tier,
     };
   } catch (e) {
-    console.error("fetchChatUsage failed:", e);
+    console.error("fetchChatUsage failed:", getAIErrorCategory(e));
     return null;
   }
 }

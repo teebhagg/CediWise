@@ -77,12 +77,8 @@ jest.mock("@/stores/smsTrackingStore", () => ({
   getActiveTrackingUserId: () => "user-1",
 }));
 
-jest.mock("@/utils/budgetHydrate", () => ({ hydrateBudgetStateFromRemote: jest.fn() }));
-const mockLoadBudgetQueue = jest.fn();
-jest.mock("@/utils/budgetStorage", () => ({
-  loadBudgetState: jest.fn(),
-  loadBudgetQueue: (...args: unknown[]) => mockLoadBudgetQueue(...args),
-}));
+jest.mock("@/utils/budgetHydrate", () => ({ hydrateBudgetStateFromRemote: jest.fn(async () => ({ ok: true, hydrated: false, reason: "offline" })) }));
+const mockBudgetStoreState = { userId: "user-1", state: null, reload: jest.fn(), setHydrationStatus: jest.fn() };
 jest.mock("@/utils/featureFlags", () => ({ isFeatureEnabled: jest.fn(async () => false) }));
 jest.mock("@/utils/momoLiveCatchUpStorage", () => ({
   clearLiveCatchUpAtMs: jest.fn(),
@@ -90,7 +86,7 @@ jest.mock("@/utils/momoLiveCatchUpStorage", () => ({
   writeLiveCatchUpAtMs: jest.fn(),
 }));
 jest.mock("@/utils/momoLiveCatchUpWindow", () => ({ resolveLiveCatchUpMinDateMs: jest.fn(() => 0) }));
-jest.mock("@/stores/budgetStore", () => ({ useBudgetStore: { getState: jest.fn(() => ({ state: null })) } }));
+jest.mock("@/stores/budgetStore", () => ({ useBudgetStore: { getState: jest.fn(() => mockBudgetStoreState) } }));
 jest.mock("@/services/androidMoMoQueue", () => ({
   configureNativeMoMoCapture: jest.fn(),
   dismissNativeMoMoQueueItem: jest.fn(),
@@ -106,7 +102,7 @@ jest.mock("@/services/iosMomoHistoryHandoff", () => ({ IOS_MOMO_HISTORY_MAX_DAYS
 describe("useSmsImport saveCapturedExpenses", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockLoadBudgetQueue.mockResolvedValue({ items: [] });
+    mockBudgetStoreState.userId = "user-1";
     mockImportSmsBatch.mockResolvedValue({
       ok: true,
       results: [],
@@ -158,13 +154,16 @@ describe("useSmsImport saveCapturedExpenses", () => {
 
     const summary = await hook.saveCapturedExpenses(items);
 
-    expect(mockImportSmsBatch).toHaveBeenCalledWith([structuredPayload]);
+    expect(mockImportSmsBatch).toHaveBeenCalledWith([structuredPayload], {
+      captureMethod: "manual",
+      expectedUserId: "user-1",
+    });
     expect(mockImportSmsMessage).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ found: 2, skipped: 1, parsed: 0 });
     expect(mockRecordSyncSummary).toHaveBeenCalledWith("user-1", summary);
   });
 
-  it("hydrates the budget with the local state so local-only preferences survive an import", async () => {
+  it("routes post-import refresh through the shared staged hydrator", async () => {
     mockToImportPayload.mockResolvedValueOnce({ candidate: { clientImportId: "sms-12345678" } });
     mockImportSmsBatch.mockResolvedValue({
       ok: true,
@@ -187,13 +186,11 @@ describe("useSmsImport saveCapturedExpenses", () => {
 
     expect(hydrateBudgetStateFromRemote).toHaveBeenCalledWith(
       "user-1",
-      expect.any(Function),
-      expect.objectContaining({ getLocalState: expect.any(Function), mode: "replace" }),
+      expect.objectContaining({ onStatus: expect.any(Function) }),
     );
   });
 
-  it("merges the remote budget instead of replacing it while local mutations are still queued", async () => {
-    mockLoadBudgetQueue.mockResolvedValue({ items: [{ id: "pending-1" }] });
+  it("does not hydrate the prior account after SMS import crosses an account switch", async () => {
     mockToImportPayload.mockResolvedValueOnce({ candidate: { clientImportId: "sms-12345678" } });
     mockImportSmsBatch.mockResolvedValue({
       ok: true,
@@ -201,6 +198,7 @@ describe("useSmsImport saveCapturedExpenses", () => {
       summary: { total: 1, parsed: 1, duplicate: 0, skipped: 0, failed: 0, needs_review: 0, retryable: 0, reversed: 0 },
     });
     const hook = useSmsImport({ userId: "user-1" });
+    mockBudgetStoreState.userId = "user-2";
 
     await hook.saveCapturedExpenses([{
       id: "structured",
@@ -214,10 +212,6 @@ describe("useSmsImport saveCapturedExpenses", () => {
       receivedAtLabel: "",
     }] satisfies SmsExpenseCaptureItem[]);
 
-    expect(hydrateBudgetStateFromRemote).toHaveBeenCalledWith(
-      "user-1",
-      expect.any(Function),
-      expect.objectContaining({ mode: "merge" }),
-    );
+    expect(hydrateBudgetStateFromRemote).not.toHaveBeenCalled();
   });
 });

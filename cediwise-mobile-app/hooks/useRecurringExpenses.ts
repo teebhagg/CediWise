@@ -23,7 +23,8 @@ export type UseRecurringExpensesReturn = {
   updateRecurringExpense: (
     id: string,
     params: UpdateRecurringExpenseParams,
-  ) => Promise<void>;
+    options?: Parameters<ReturnType<typeof useRecurringExpensesStore.getState>["updateRecurringExpense"]>[2],
+  ) => Promise<string>;
   deleteRecurringExpense: (id: string) => Promise<void>;
   getMonthlyTotal: (bucket?: BudgetBucket) => number;
   getActiveExpenses: () => RecurringExpense[];
@@ -65,6 +66,10 @@ export function useRecurringExpenses(): UseRecurringExpensesReturn {
     return filterEffectiveRecurringExpenses(recurringExpenses, new Date());
   }, [recurringExpenses]);
 
+  const addRecurringExpenseFromHook = useCallback(async (params: AddRecurringExpenseParams) => {
+    await addRecurringExpense(params);
+  }, [addRecurringExpense]);
+
   const refresh = useCallback(async () => {
     await useRecurringExpensesStore.getState().loadRecurringExpenses();
   }, []);
@@ -75,7 +80,7 @@ export function useRecurringExpenses(): UseRecurringExpensesReturn {
     error,
     budgetQueueFlushError,
     clearBudgetQueueFlushError,
-    addRecurringExpense,
+    addRecurringExpense: addRecurringExpenseFromHook,
     updateRecurringExpense,
     deleteRecurringExpense,
     getMonthlyTotal,

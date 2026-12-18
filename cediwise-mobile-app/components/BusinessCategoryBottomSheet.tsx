@@ -8,7 +8,8 @@ import { BUSINESS_CATEGORIES_DATA } from "@/types/sme";
 import type { BusinessCategoryValue } from "@/types/sme";
 import * as Haptics from "expo-haptics";
 import { Check } from "lucide-react-native";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type BusinessCategoryBottomSheetProps = {
   visible: boolean;

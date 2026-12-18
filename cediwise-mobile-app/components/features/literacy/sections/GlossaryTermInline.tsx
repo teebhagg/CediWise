@@ -2,7 +2,8 @@ import { GlossaryDefinitionSheet } from "@/components/features/literacy/Glossary
 import type { LessonSection } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
 import React, { useState } from "react";
-import { Pressable, StyleSheet, Text } from "react-native";
+import { StyleSheet, Text } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 type GlossarySection = Extract<LessonSection, { type: "glossary_term" }>;
 

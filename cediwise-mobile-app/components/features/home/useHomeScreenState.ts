@@ -1,20 +1,14 @@
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Easing,
-  Extrapolate,
-  interpolate,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-} from "react-native-reanimated";
 
 import { useAuth } from "../../../hooks/useAuth";
 import { useBudget } from "../../../hooks/useBudget";
 import { useProfileVitals } from "../../../hooks/useProfileVitals";
+import { useTaxConfig } from "../../../hooks/useTaxConfig";
 import { useBudgetStore } from "../../../stores/budgetStore";
 import { useProfileVitalsStore } from "../../../stores/profileVitalsStore";
+import { profileHomeState } from "../../../utils/profileHomeState";
 import { useVaultStore } from "../../../stores/vaultStore";
 import { waitWhile } from "../../../utils/waitWhile";
 import type {
@@ -44,6 +38,11 @@ export interface UseHomeScreenStateReturn {
   authLoading: boolean;
   /** True while auth or initial profile/budget load; show VitalHeroSkeleton when true. */
   isHomeLoading: boolean;
+  budgetLoadError: boolean;
+  budgetRemoteError: string | null;
+  profileLoadError: string | null;
+  /** True when profile could not be loaded and no cached profile is available. */
+  profileUnavailable: boolean;
   /** True when user has completed vitals setup (profile + cycle). */
   setupCompleted: boolean;
   handleProfilePress: () => void;
@@ -85,21 +84,24 @@ export interface UseHomeScreenStateReturn {
   // Refresh
   refreshing: boolean;
   handleRefresh: () => Promise<void>;
+  silentRefresh: () => Promise<void>;
 
   // Expense modal
   showExpenseModal: boolean;
   setShowExpenseModal: (value: boolean) => void;
 
-  // Animations
-  overviewAnimStyle: ReturnType<typeof useAnimatedStyle>;
-  salaryAnimStyle: ReturnType<typeof useAnimatedStyle>;
-  ledgerAnimStyle: ReturnType<typeof useAnimatedStyle>;
 }
 
 export function useHomeScreenState(): UseHomeScreenStateReturn {
   const router = useRouter();
   const { user, isLoading: authLoading } = useAuth();
   const profileVitals = useProfileVitals(user?.id);
+  const taxConfig = useTaxConfig();
+  const budgetLoading = useBudgetStore((s) => s.isLoading);
+  const budgetLoadError = useBudgetStore((s) => s.loadError);
+  const budgetUserId = useBudgetStore((s) => s.userId);
+  const budgetRemoteError = useBudgetStore((s) => s.remoteLoadError);
+  const profileLoadError = useProfileVitalsStore((s) => s.lastError);
   const {
     state: budgetState,
     totals: budgetTotals,
@@ -115,10 +117,6 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
   const [showExpenseModal, setShowExpenseModal] = useState(false);
   const [estimateTaxEnabled, setEstimateTaxEnabled] = useState(true);
 
-  const overviewAnim = useSharedValue(0);
-  const salaryAnim = useSharedValue(0);
-  const ledgerAnim = useSharedValue(0);
-
   const activeCycleId = useMemo(() => {
     const sorted = [...(budgetState?.cycles ?? [])].sort(
       (a, b) =>
@@ -129,7 +127,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
 
   const cycleCategories = useMemo(() => {
     if (!budgetState || !activeCycleId) return [];
-    return budgetState.categories.filter((c) => c.cycleId === activeCycleId);
+    return budgetState.categories.filter((c) => c.cycleId === activeCycleId && !c.isArchived);
   }, [activeCycleId, budgetState]);
 
   const recentExpenses = useMemo(() => {
@@ -171,12 +169,12 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
         const taxable =
           estimateTaxEnabled && src.type === "primary" && !!src.applyDeductions;
         const tax = taxable
-          ? computeGhanaTax2026Monthly(src.amount)
-          : { ssnit: 0, nhis: 0, paye: 0, netTakeHome: src.amount };
+          ? computeGhanaTax2026Monthly(src.amount, taxConfig)
+          : { ssnit: 0, nhifTransfer: 0, paye: 0, netTakeHome: src.amount };
         return { src, taxable, tax };
       });
       const totalSsnit = breakdowns.reduce((s, b) => s + b.tax.ssnit, 0);
-      const totalNhis = breakdowns.reduce((s, b) => s + b.tax.nhis, 0);
+      const totalNhifTransfer = breakdowns.reduce((s, b) => s + b.tax.nhifTransfer, 0);
       const totalPaye = breakdowns.reduce((s, b) => s + b.tax.paye, 0);
       const net = estimateTaxEnabled
         ? budgetTotals?.monthlyNetIncome ??
@@ -189,7 +187,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
         net,
         deductions,
         totalSsnit,
-        totalNhis,
+        totalNhifTransfer,
         totalPaye,
         breakdowns,
       };
@@ -200,9 +198,9 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
       incomeMode === "vitals" ? v?.stable_salary ?? 0 : parseFloat(salary) || 0;
     const applyTax =
       estimateTaxEnabled && (incomeMode === "manual" ? true : !!v?.auto_tax);
-    const base = computeGhanaTax2026Monthly(gross);
+    const base = computeGhanaTax2026Monthly(gross, taxConfig);
     const ssnit = applyTax ? base.ssnit : 0;
-    const nhis = applyTax ? base.nhis : 0;
+    const nhifTransfer = applyTax ? base.nhifTransfer : 0;
     const paye = applyTax ? base.paye : 0;
     const netTakeHome = applyTax ? base.netTakeHome : gross;
     return {
@@ -211,7 +209,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
       net: netTakeHome,
       deductions: ssnit + paye,
       totalSsnit: ssnit,
-      totalNhis: nhis,
+      totalNhifTransfer: nhifTransfer,
       totalPaye: paye,
       breakdowns: [],
     };
@@ -222,72 +220,8 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     incomeSources,
     profileVitals.vitals,
     salary,
+    taxConfig,
   ]);
-
-  useEffect(() => {
-    overviewAnim.value = withTiming(1, {
-      duration: 400,
-      easing: Easing.out(Easing.cubic),
-    });
-    const t1 = setTimeout(() => {
-      salaryAnim.value = withTiming(1, {
-        duration: 400,
-        easing: Easing.out(Easing.cubic),
-      });
-    }, 50);
-    const t2 = setTimeout(() => {
-      ledgerAnim.value = withTiming(1, {
-        duration: 400,
-        easing: Easing.out(Easing.cubic),
-      });
-    }, 100);
-    return () => {
-      clearTimeout(t1);
-      clearTimeout(t2);
-    };
-  }, [overviewAnim, salaryAnim, ledgerAnim]);
-
-  const overviewAnimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(overviewAnim.value, [0, 1], [0, 1], Extrapolate.CLAMP),
-    transform: [
-      {
-        translateY: interpolate(
-          overviewAnim.value,
-          [0, 1],
-          [20, 0],
-          Extrapolate.CLAMP
-        ),
-      },
-    ],
-  }));
-
-  const salaryAnimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(salaryAnim.value, [0, 1], [0, 1], Extrapolate.CLAMP),
-    transform: [
-      {
-        translateY: interpolate(
-          salaryAnim.value,
-          [0, 1],
-          [20, 0],
-          Extrapolate.CLAMP
-        ),
-      },
-    ],
-  }));
-
-  const ledgerAnimStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(ledgerAnim.value, [0, 1], [0, 1], Extrapolate.CLAMP),
-    transform: [
-      {
-        translateY: interpolate(
-          ledgerAnim.value,
-          [0, 1],
-          [20, 0],
-          Extrapolate.CLAMP
-        ),
-      },
-    ],
-  }));
 
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -295,7 +229,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     try {
       await syncNow();
       await hydrateFromRemote({ force: true });
-      await profileVitals.refresh();
+      await profileVitals.refresh({ force: true });
       await reload();
       await useVaultStore.getState().refreshFromRemote();
     } finally {
@@ -314,6 +248,19 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     }
   }, [syncNow, hydrateFromRemote, profileVitals, reload]);
 
+  /** Same sync as the pull gesture, without the loader. Used when the screen regains focus. */
+  const silentRefresh = useCallback(async () => {
+    try {
+      await syncNow();
+      await hydrateFromRemote({ force: true });
+      await profileVitals.refresh({ force: true });
+      await reload();
+      await useVaultStore.getState().refreshFromRemote();
+    } catch {
+      // Silent: the screen keeps its last loaded state.
+    }
+  }, [syncNow, hydrateFromRemote, profileVitals, reload]);
+
   const handleProfilePress = useCallback(async () => {
     try {
       await Haptics.selectionAsync();
@@ -323,12 +270,11 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     router.push("/profile");
   }, [router]);
 
-  const headerTitle = user?.name
-    ? `Welcome back, ${user.name.split(" ")[0]}`
-    : "CediWise";
-  const headerCollapsedTitle = "CediWise"
-  const headerSubtitle = user?.email
-    ? "Here's your financial overview"
+  const firstName = user?.name?.trim().split(/\s+/)[0];
+  const headerTitle = "CediWise";
+  const headerCollapsedTitle = headerTitle;
+  const headerSubtitle = firstName
+    ? `Welcome back, ${firstName}`
     : "Here's your financial overview";
 
   const showBudgetSnapshot = !!(
@@ -337,8 +283,10 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     budgetTotals
   );
 
-  const isHomeLoading = authLoading || profileVitals.isLoading;
-  const setupCompleted = profileVitals.vitals?.setup_completed ?? false;
+  const profileState = profileHomeState({ isLoading: profileVitals.isLoading, vitals: profileVitals.vitals });
+  const profileUnavailable = profileState === "unavailable";
+  const isHomeLoading = authLoading || profileVitals.isLoading || (!!user?.id && (budgetLoading || budgetUserId !== user.id));
+  const setupCompleted = profileState === "ready";
 
   return {
     user: user ?? null,
@@ -347,6 +295,10 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     headerSubtitle,
     authLoading,
     isHomeLoading,
+    budgetLoadError,
+    budgetRemoteError,
+    profileLoadError,
+    profileUnavailable,
     setupCompleted,
     handleProfilePress,
     budgetState,
@@ -366,10 +318,8 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     vitalsSnapshot: profileVitals.vitals,
     refreshing,
     handleRefresh,
+    silentRefresh,
     showExpenseModal,
     setShowExpenseModal,
-    overviewAnimStyle,
-    salaryAnimStyle,
-    ledgerAnimStyle,
   };
 }

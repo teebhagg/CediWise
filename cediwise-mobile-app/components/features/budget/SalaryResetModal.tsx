@@ -4,43 +4,34 @@ import { useCashFlowStore } from "@/stores/cashFlowStore";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { usePostHog } from "posthog-react-native";
 import { useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { ActivityIndicator, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 type Props = {
   visible: boolean;
   onClose: () => void;
   currentMonthlyIncome: number | null;
+  currentBalance?: number | null;
 };
 
 export function SalaryResetModal({
   visible,
   onClose,
   currentMonthlyIncome,
+  currentBalance,
 }: Props) {
   const posthog = usePostHog();
   const { updateBalance } = useCashFlowStore();
 
-  const prefillAmount = currentMonthlyIncome
-    ? String(Math.round(currentMonthlyIncome))
+  const prefillAmount = currentBalance != null
+    ? currentBalance.toFixed(2)
     : "";
 
   const [balance, setBalance] = useState(prefillAmount);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const balanceInputRef = useRef<TextInput>(null);
-
-  useEffect(() => {
-    if (!visible) return;
-    setBalance(prefillAmount);
-    setError(null);
-    setIsSubmitting(false);
-  }, [visible, currentMonthlyIncome, prefillAmount]);
+  const balanceInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (!visible) return;
@@ -104,9 +95,9 @@ export function SalaryResetModal({
       </View>
 
       {error ? (
-        <View className="bg-red-500/10 border border-red-500/30 rounded-xl px-4 py-3 mb-4">
+        <Card tone="danger" padding="sm" className="mb-4">
           <Text className="text-red-400 text-sm">{error}</Text>
-        </View>
+        </Card>
       ) : null}
 
       <View className="gap-3">
@@ -121,7 +112,7 @@ export function SalaryResetModal({
             <ActivityIndicator size="small" color="#020617" />
           ) : null}
           <Text
-            className={`font-bold text-base ${isValid && !isSubmitting ? "text-slate-900" : "text-slate-500"
+            className={`font-bold text-base ${isValid && !isSubmitting ? "text-black" : "text-slate-500"
               }`}>
             {isSubmitting ? "Resetting…" : "Reset my month"}
           </Text>

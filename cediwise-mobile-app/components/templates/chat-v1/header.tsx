@@ -1,5 +1,6 @@
 import { chatTheme } from "@/constants/chatTheme";
-import { View, Text, Pressable, StyleSheet } from "react-native";
+import { Platform, View, Text, StyleSheet } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import React from "react";
 import { useFonts } from "expo-font";
 import { MaterialIcons, FontAwesome, AntDesign } from "@expo/vector-icons";
@@ -21,6 +22,8 @@ export type ChatHeaderProps = {
   onEditPress?: () => void;
   /** Full mode only: overflow control (right). Omit to treat icon as decorative. */
   onMorePress?: () => void;
+  /** The app-level Expo UI header owns this sheet's controls on iOS. */
+  unifiedHeader?: boolean;
 };
 
 export function ChatHeader({
@@ -33,6 +36,7 @@ export function ChatHeader({
   onMenuPress,
   onEditPress,
   onMorePress,
+  unifiedHeader = false,
 }: ChatHeaderProps) {
   const insets = useSafeAreaInsets();
   const [fontLoaded] = useFonts({
@@ -40,6 +44,9 @@ export function ChatHeader({
   });
 
   if (mode === "sheet") {
+    if (unifiedHeader && Platform.OS === "ios") {
+      return <View style={{ height: insets.top + 64 }}>{renderActions?.()}</View>;
+    }
     return (
       <View
         style={[

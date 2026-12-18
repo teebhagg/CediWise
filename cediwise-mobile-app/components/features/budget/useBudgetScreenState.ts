@@ -1,4 +1,6 @@
 import * as Haptics from "expo-haptics";
+import { isCycleEnded } from "@/utils/budgetCycleRollover";
+import { buildInsightInputKey } from "../../../utils/insightInputKey";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LayoutAnimation, Platform, UIManager } from "react-native";
@@ -10,7 +12,6 @@ import {
   withTiming,
 } from "react-native-reanimated";
 import {
-  computeBudgetHealthScore,
   generateAdvisorRecommendations,
 } from "../../../calculators/budget-advisor";
 import { useAuth } from "../../../hooks/useAuth";
@@ -18,7 +19,7 @@ import { useBudget } from "../../../hooks/useBudget";
 import { useDebts } from "../../../hooks/useDebts";
 import { usePersonalizationStatus } from "../../../hooks/usePersonalizationStatus";
 import { useProfileVitals } from "../../../hooks/useProfileVitals";
-import type { BudgetBucket, BudgetEngineMode, BudgetEnforcement } from "../../../types/budget";
+import type { BudgetBucket, BudgetEngineMode, BudgetEnforcement, BudgetTransaction } from "../../../types/budget";
 import { checkCategoryLimitImpact } from "../../../utils/allocationExceeded";
 import {
   applyRebalancePreview,
@@ -65,7 +66,12 @@ import {
   getSpendingInsights,
   type SpendingInsight,
 } from "../../../utils/spendingPatterns";
-import { getActiveTaxConfig, type TaxConfig } from "../../../utils/taxSync";
+import { computeBudgetScore } from "../../../utils/budgetScore";
+import {
+  getActiveTaxConfig,
+  subscribeTaxConfig,
+  type TaxConfig,
+} from "../../../utils/taxSync";
 import { DEFAULT_MIN_LIVING_BUFFER } from "../vitals/utils";
 import { useBudgetStore } from "@/stores/budgetStore";
 import { useProfileVitalsStore } from "@/stores/profileVitalsStore";
@@ -85,6 +91,7 @@ export function useBudgetScreenState() {
     retryIn,
     pendingCount,
     totals,
+    cycleAggregates,
     setupBudget,
     addIncomeSource,
     updateIncomeSource,
@@ -113,7 +120,6 @@ export function useBudgetScreenState() {
   const { addDebt } = useDebts(totals?.monthlyNetIncome ?? 0);
 
   const [refreshing, setRefreshing] = useState(false);
-  const didVitalsRefreshRef = useRef(false);
 
   const [paydayDay, setPaydayDay] = useState("25");
   const [cycleDayError, setCycleDayError] = useState<string | null>(null);
@@ -154,6 +160,7 @@ export function useBudgetScreenState() {
   const [editingLimit, setEditingLimit] = useState<{
     id: string;
     name: string;
+    bucket: BudgetBucket;
     current: number;
     icon?: string | null;
     /** Phase 3.2: Pre-filled from advisor limit_adjustment */
@@ -199,17 +206,23 @@ export function useBudgetScreenState() {
   const [advisorRecommendations, setAdvisorRecommendations] = useState<
     import("../../../calculators/budget-advisor").AdvisorRecommendation[] | null
   >(null);
-  const [budgetHealthScore, setBudgetHealthScore] = useState<{
-    score: number;
-    summary: string;
-  } | null>(null);
   const [taxConfig, setTaxConfig] = useState<TaxConfig | null>(null);
   const recurringExpenses = useRecurringExpensesStore(
     (s) => s.recurringExpenses,
   );
 
   useEffect(() => {
-    getActiveTaxConfig().then(setTaxConfig);
+    let mounted = true;
+    const unsubscribeTaxConfig = subscribeTaxConfig((snapshot) => {
+      setTaxConfig(snapshot.config);
+    });
+    void getActiveTaxConfig().then((config) => {
+      if (mounted) setTaxConfig(config);
+    });
+    return () => {
+      mounted = false;
+      unsubscribeTaxConfig();
+    };
   }, []);
 
   useEffect(() => {
@@ -244,10 +257,8 @@ export function useBudgetScreenState() {
 
   useEffect(() => {
     if (!user?.id) return;
-    if (didVitalsRefreshRef.current) return;
-    didVitalsRefreshRef.current = true;
-    void profileVitals.refresh();
-  }, [profileVitals, user?.id]);
+    void useProfileVitalsStore.getState().refreshIfStale();
+  }, [user?.id]);
 
   useEffect(() => {
     if (
@@ -316,13 +327,14 @@ export function useBudgetScreenState() {
     if (!shouldShowBudgetEngineRecommendations(budgetEngineMode)) {
       return null;
     }
-    if (!previousCycle) {
+    if (!previousCycle || !totals || !Number.isFinite(totals.spentTotal)) {
       return null;
     }
     if (!totals || totals.monthlyNetIncome <= 0) {
       return null;
     }
-    if (!state?.transactions?.length) {
+    const aggregate = cycleAggregates[previousCycle.id];
+    if (pendingCount > 0 || !aggregate || (aggregate.status !== "exact" && aggregate.status !== "empty") || !aggregate.value || aggregate.revision !== state?.historyCoverage?.revision) {
       return null;
     }
     if (activeCycle?.reallocationApplied) {
@@ -330,7 +342,17 @@ export function useBudgetScreenState() {
     }
     const suggestion = analyzeAndSuggestReallocation(
       previousCycle,
-      state.transactions,
+      aggregate.value.categories.map((category, index) => ({
+        id: `aggregate-${previousCycle.id}-${index}`,
+        userId: user?.id ?? "",
+        cycleId: previousCycle.id,
+        categoryId: category.categoryId,
+        bucket: category.bucket,
+        amount: category.amount,
+        occurredAt: previousCycle.endDate,
+        createdAt: previousCycle.endDate,
+        source: "manual",
+      })) satisfies BudgetTransaction[],
       totals.monthlyNetIncome,
       totals.disposableIncome,
     );
@@ -338,7 +360,10 @@ export function useBudgetScreenState() {
   }, [
     previousCycle,
     totals,
-    state?.transactions,
+    state?.historyCoverage?.revision,
+    cycleAggregates,
+    pendingCount,
+    user?.id,
     activeCycle?.reallocationApplied,
     budgetEngineMode,
   ]);
@@ -347,7 +372,7 @@ export function useBudgetScreenState() {
   const hasIncomeSources = (state?.incomeSources?.length ?? 0) > 0;
   // ─── Active Cycle: Check if the cycle has ended: "endDate + "T23:59:59" means 11:59:59 PM of the end date" ─────────────────────────────────────
   const cycleHasEnded =
-    !!activeCycle && new Date() > new Date(activeCycle.endDate + "T23:59:59");
+    !!activeCycle && isCycleEnded(activeCycle.endDate);
 
   const vitalsSummary = useMemo(() => {
     const v = profileVitals.vitals;
@@ -379,7 +404,7 @@ export function useBudgetScreenState() {
 
   const cycleCategories = useMemo(() => {
     if (!state || !activeCycleId) return [];
-    return state.categories.filter((c) => c.cycleId === activeCycleId);
+    return state.categories.filter((c) => c.cycleId === activeCycleId && !c.isArchived);
   }, [activeCycleId, state]);
 
   const planValidation = useMemo(() => {
@@ -393,11 +418,11 @@ export function useBudgetScreenState() {
 
   const rebalanceContext = useMemo(() => {
     const spentByCategoryId: Record<string, number> = {};
-    if (state?.transactions && activeCycleId) {
-      for (const tx of state.transactions) {
-        if (tx.cycleId !== activeCycleId || !tx.categoryId) continue;
-        spentByCategoryId[tx.categoryId] =
-          (spentByCategoryId[tx.categoryId] ?? 0) + tx.amount;
+    const aggregate = activeCycleId ? cycleAggregates[activeCycleId] : undefined;
+    if (pendingCount === 0 && aggregate?.value && (aggregate.status === "exact" || aggregate.status === "empty") && aggregate.revision === state?.historyCoverage?.revision) {
+      for (const category of aggregate.value.categories) {
+        if (!category.categoryId) continue;
+        spentByCategoryId[category.categoryId] = category.amount;
       }
     }
     const preferredTrimCategoryIds = new Set<string>();
@@ -431,8 +456,18 @@ export function useBudgetScreenState() {
     recurringExpenses,
     state?.prefs?.interests,
     state?.prefs?.lifeStage,
-    state?.transactions,
+    cycleAggregates,
+    pendingCount,
+    state?.historyCoverage?.revision,
   ]);
+
+  const activeCycleAggregateExact = Boolean(
+    activeCycleId &&
+      cycleAggregates[activeCycleId]?.value &&
+      (cycleAggregates[activeCycleId]?.status === "exact" || cycleAggregates[activeCycleId]?.status === "empty") &&
+      cycleAggregates[activeCycleId]?.revision === state?.historyCoverage?.revision &&
+      pendingCount === 0,
+  );
 
   const [rebalancePreview, setRebalancePreview] = useState<RebalancePreview | null>(
     null,
@@ -505,6 +540,27 @@ export function useBudgetScreenState() {
     return state.transactions.filter((t) => t.cycleId === activeCycleId);
   }, [activeCycleId, state]);
 
+  // Re-run the insight only when a value that changes it changes, not on every object identity change.
+  const insightKey = useMemo(() => buildInsightInputKey({
+    userId: user?.id ?? "",
+    activeCycleId: activeCycleId ?? "",
+    cycleEndDate: activeCycle?.endDate ?? null,
+    categories: cycleCategories.map((c) => ({ id: c.id, name: c.name, limitAmount: c.limitAmount, bucket: c.bucket })),
+    aggregateRevision: activeCycleId ? String(cycleAggregates[activeCycleId]?.revision ?? "") : null,
+    aggregateStatus: activeCycleId ? (cycleAggregates[activeCycleId]?.status ?? null) : null,
+    aggregateCategories: activeCycleId
+      ? (cycleAggregates[activeCycleId]?.value?.categories ?? []).map((c) => ({ categoryId: c.categoryId, bucket: c.bucket, amount: c.amount }))
+      : [],
+    spentTotal: totals?.spentTotal ?? null,
+    spentByBucket: {
+      needs: totals?.spentByBucket.needs ?? null,
+      wants: totals?.spentByBucket.wants ?? null,
+      savings: totals?.spentByBucket.savings ?? null,
+    },
+    pendingCount,
+    historyRevision: state?.historyCoverage?.revision ?? null,
+  }), [user?.id, activeCycleId, activeCycle, cycleCategories, cycleAggregates, totals, pendingCount, state?.historyCoverage?.revision]);
+
   useEffect(() => {
     if (
       !user?.id ||
@@ -514,9 +570,20 @@ export function useBudgetScreenState() {
     ) {
       setSpendingInsights(null);
       setAdvisorRecommendations(null);
-      setBudgetHealthScore(null);
       return;
     }
+    const aggregate = cycleAggregates[activeCycleId];
+    if (pendingCount > 0 || !aggregate?.value || (aggregate.status !== "exact" && aggregate.status !== "empty") ||
+        aggregate.revision !== state?.historyCoverage?.revision) {
+      setSpendingInsights(null);
+      setAdvisorRecommendations(null);
+      setSpendingInsightsLoading(false);
+      return;
+    }
+    const exactTotals = totals?.spentTotal != null &&
+      totals.spentByBucket.needs != null && totals.spentByBucket.wants != null && totals.spentByBucket.savings != null
+      ? totals
+      : null;
     let cancelled = false;
     setSpendingInsightsLoading(true);
     getSpendingInsights(
@@ -527,7 +594,17 @@ export function useBudgetScreenState() {
         name: c.name,
         limitAmount: c.limitAmount,
       })),
-      state.transactions,
+      aggregate.value.categories.map((category, index) => ({
+        id: `aggregate-${activeCycleId}-${index}`,
+        userId: user.id,
+        cycleId: activeCycleId,
+        categoryId: category.categoryId,
+        bucket: category.bucket,
+        amount: category.amount,
+        occurredAt: activeCycle?.endDate ?? new Date().toISOString(),
+        createdAt: activeCycle?.endDate ?? new Date().toISOString(),
+        source: "manual",
+      })) satisfies BudgetTransaction[],
     )
       .then((insights) => {
         if (!cancelled) {
@@ -545,92 +622,19 @@ export function useBudgetScreenState() {
               variance: i.variance,
               confidence: i.confidence,
             })),
-            totals
+            exactTotals
               ? {
-                  needsSpent: totals.spentByBucket.needs,
-                  wantsSpent: totals.spentByBucket.wants,
-                  savingsSpent: totals.spentByBucket.savings,
-                  needsLimit: totals.needsLimit,
-                  wantsLimit: totals.wantsLimit,
-                  savingsLimit: totals.savingsLimit,
+                  needsSpent: exactTotals.spentByBucket.needs!,
+                  wantsSpent: exactTotals.spentByBucket.wants!,
+                  savingsSpent: exactTotals.spentByBucket.savings!,
+                  needsLimit: exactTotals.needsLimit,
+                  wantsLimit: exactTotals.wantsLimit,
+                  savingsLimit: exactTotals.savingsLimit,
                 }
               : undefined,
             { cycleEndDate: activeCycle?.endDate },
           );
           setAdvisorRecommendations(recs);
-          if (totals) {
-            const overCount = insights.filter(
-              (i) => i.spent > i.limit && i.limit > 0,
-            ).length;
-            const overDetails = insights
-              .filter((i) => i.spent > i.limit && i.limit > 0)
-              .map((i) => ({
-                categoryName: i.categoryName,
-                overAmount: i.spent - i.limit,
-              }));
-            const overTrends = overDetails.length
-              ? insights.filter((i) => i.spent > i.limit).map((i) => i.trend)
-              : [];
-            const overspendTrend = overTrends.includes("increasing")
-              ? "increasing"
-              : overTrends.includes("decreasing")
-                ? "decreasing"
-                : undefined;
-            const savingsInsights = insights.filter((i) =>
-              catById.get(i.categoryId)
-                ? catById.get(i.categoryId)!.bucket === "savings"
-                : false,
-            );
-            const savingsTrend = savingsInsights.some(
-              (i) => i.trend === "increasing",
-            )
-              ? "increasing"
-              : savingsInsights.some((i) => i.trend === "decreasing")
-                ? "decreasing"
-                : undefined;
-            const savingsConsistent =
-              totals.savingsLimit > 0 &&
-              totals.spentByBucket.savings >= totals.savingsLimit * 0.8;
-
-            const health = computeBudgetHealthScore({
-              needsSpent: totals.spentByBucket.needs,
-              wantsSpent: totals.spentByBucket.wants,
-              savingsSpent: totals.spentByBucket.savings,
-              needsLimit: totals.needsLimit,
-              wantsLimit: totals.wantsLimit,
-              savingsLimit: totals.savingsLimit,
-              categoriesOver: overCount,
-              categoriesTotal: insights.length,
-              categoryOverDetails:
-                overDetails.length > 0 ? overDetails : undefined,
-              overspendTrend,
-              savingsTrend,
-              savingsConsistent,
-            });
-            const allocationHints: string[] = [];
-            if (activeCycle && totals.monthlyNetIncome > 0) {
-              if (activeCycle.savingsPct < 0.05) {
-                allocationHints.push(
-                  "Savings is below 5%. Consider increasing to build an emergency fund.",
-                );
-              }
-              const totalAllocated =
-                totals.needsLimit + totals.wantsLimit + totals.savingsLimit;
-              const flexBase = totals.disposableIncome;
-              if (flexBase > 0 && totalAllocated > flexBase * 1.05) {
-                allocationHints.push(
-                  "Category limits exceed your net income envelope. Review allocations or turn off auto-allocate on recurring bills.",
-                );
-              }
-            }
-            const summary =
-              allocationHints.length > 0
-                ? `${health.summary} ${allocationHints.join(" ")}`
-                : health.summary;
-            setBudgetHealthScore({ score: health.score, summary });
-          } else {
-            setBudgetHealthScore(null);
-          }
         }
       })
       .catch(() => {
@@ -642,14 +646,23 @@ export function useBudgetScreenState() {
     return () => {
       cancelled = true;
     };
-  }, [
-    user?.id,
-    activeCycleId,
-    activeCycle,
-    cycleCategories,
-    state?.transactions,
-    totals,
-  ]);
+    // The effect reads the latest values of this render; it re-runs only when insightKey changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [insightKey]);
+
+  // From data on the phone, so it works offline and updates as soon as an expense is saved.
+  const budgetHealthScore = useMemo(() => {
+    const coverage = state?.historyCoverage;
+    if (!activeCycle || !totals || coverage?.state !== "complete" || !(coverage.windowStart <= activeCycle.startDate)) return null;
+    return computeBudgetScore({
+      needsLimit: totals.needsLimit,
+      wantsLimit: totals.wantsLimit,
+      savingsLimit: totals.savingsLimit,
+      transactions: (state?.transactions ?? []).filter((t) => t.cycleId === activeCycle.id),
+      cycleStartDate: activeCycle.startDate,
+      cycleEndDate: activeCycle.endDate,
+    });
+  }, [activeCycle, totals, state?.historyCoverage, state?.transactions]);
 
   const needsOverLimitFor = useMemo(() => {
     if (!state || !activeCycleId) return () => false;
@@ -658,17 +671,13 @@ export function useBudgetScreenState() {
       const category = state.categories.find((c) => c.id === categoryId);
       if (!category || category.bucket !== "needs" || category.limitAmount <= 0)
         return false;
-      const spent = state.transactions
-        .filter(
-          (t) =>
-            t.cycleId === activeCycleId &&
-            t.bucket === "needs" &&
-            t.categoryId === categoryId,
-        )
-        .reduce((s, t) => s + t.amount, 0);
+      const aggregate = cycleAggregates[activeCycleId];
+      if (pendingCount > 0 || !aggregate?.value || (aggregate.status !== "exact" && aggregate.status !== "empty") ||
+          aggregate.revision !== state?.historyCoverage?.revision) return false;
+      const spent = aggregate.value.categories.find((item) => item.categoryId === categoryId)?.amount ?? 0;
       return spent + nextAmount > category.limitAmount;
     };
-  }, [activeCycleId, state]);
+  }, [activeCycleId, cycleAggregates, pendingCount, state]);
 
   const syncPillLabel =
     retryIn !== null
@@ -691,6 +700,19 @@ export function useBudgetScreenState() {
     ],
     [],
   );
+
+  /** Same sync as the pull gesture, without the loader. Used when the screen regains focus. */
+  const silentRefresh = async () => {
+    try {
+      await syncNow();
+      await hydrateFromRemote({ force: true });
+      await profileVitals.refresh();
+      await reload();
+      await recalculateBudget();
+    } catch {
+      // Silent: the screen keeps its last loaded state.
+    }
+  };
 
   const onRefresh = async () => {
     setRefreshing(true);
@@ -844,6 +866,25 @@ export function useBudgetScreenState() {
     [activeCycle, state?.categories, state?.incomeSources, updateCategoryLimit],
   );
 
+  const proceedPendingCategoryAction = useCallback(async () => {
+    if (!pendingCategoryAction) return;
+    if (pendingCategoryAction.type === "add") {
+      await addCategory(pendingCategoryAction.params);
+    } else {
+      await updateCategoryLimit(
+        pendingCategoryAction.id,
+        pendingCategoryAction.nextLimit,
+        pendingCategoryAction.icon,
+      );
+    }
+    setPendingCategoryAction(null);
+    setAllocationExceededResult(null);
+    setShowAllocationExceededModal(false);
+    setShowFlexibleOverNetAck(false);
+    await syncNow();
+    await reload();
+  }, [addCategory, pendingCategoryAction, reload, syncNow, updateCategoryLimit]);
+
   const onConfirmAllocationExceeded = useCallback(async () => {
     if (!pendingCategoryAction || !allocationExceededResult) return;
     if (
@@ -966,7 +1007,7 @@ export function useBudgetScreenState() {
   }, [cycleCategories, deleteCategory, rebalancePreview, reload, updateCategoryLimit]);
 
   const handleBalanceForMe = useCallback(async () => {
-    if (!planValidation || !user?.id) return;
+    if (!planValidation || !user?.id || !activeCycleAggregateExact) return;
     setRebalanceLoading(true);
     try {
       let preview = buildRebalancePreview(
@@ -1010,6 +1051,7 @@ export function useBudgetScreenState() {
     planValidation,
     rebalanceContext,
     user?.id,
+    activeCycleAggregateExact,
   ]);
 
   const handleOpenReconcileSheet = useCallback(
@@ -1021,9 +1063,10 @@ export function useBudgetScreenState() {
   );
 
   const handleOpenNwsAdjust = useCallback(() => {
+    if (!activeCycleAggregateExact) return;
     setShowAllocationExceededModal(false);
     setShowNwsAdjustSheet(true);
-  }, []);
+  }, [activeCycleAggregateExact]);
 
   const handleApplyNwsAdjust = useCallback(
     async (needsPct: number, wantsPct: number, savingsPct: number) => {
@@ -1077,25 +1120,6 @@ export function useBudgetScreenState() {
     }
   }, [isSurvivalMode]);
 
-  const proceedPendingCategoryAction = useCallback(async () => {
-    if (!pendingCategoryAction) return;
-    if (pendingCategoryAction.type === "add") {
-      await addCategory(pendingCategoryAction.params);
-    } else {
-      await updateCategoryLimit(
-        pendingCategoryAction.id,
-        pendingCategoryAction.nextLimit,
-        pendingCategoryAction.icon,
-      );
-    }
-    setPendingCategoryAction(null);
-    setAllocationExceededResult(null);
-    setShowAllocationExceededModal(false);
-    setShowFlexibleOverNetAck(false);
-    await syncNow();
-    await reload();
-  }, [addCategory, pendingCategoryAction, reload, syncNow, updateCategoryLimit]);
-
   const autoApplyRollover = useCallback(
     async (preview: NonNullable<ReturnType<typeof computeNewCyclePreview>>) => {
       if (
@@ -1117,10 +1141,23 @@ export function useBudgetScreenState() {
 
   const handleStartNewCycle = useCallback(async () => {
     // Check for deficit before rollover: if active cycle overspent and not yet resolved, show deficit prompt first
-    if (activeCycle && totals && user?.id && totals.monthlyNetIncome > 0) {
+    const aggregate = activeCycle ? cycleAggregates[activeCycle.id] : undefined;
+    if (activeCycle && totals && user?.id && totals.monthlyNetIncome > 0 &&
+        aggregate?.value && (aggregate.status === "exact" || aggregate.status === "empty") &&
+        aggregate.revision === state?.historyCoverage?.revision) {
+      const transactions: BudgetTransaction[] = (["needs", "wants", "savings"] as const).map((bucket, index) => ({
+        id: `cycle-total-${activeCycle.id}-${index}`,
+        userId: user.id,
+        cycleId: activeCycle.id,
+        bucket,
+        amount: aggregate.value!.buckets[bucket],
+        occurredAt: activeCycle.endDate,
+        createdAt: activeCycle.endDate,
+        source: "manual",
+      }));
       const deficit = computeCycleDeficit({
         cycleId: activeCycle.id,
-        transactions: state?.transactions ?? [],
+        transactions,
         monthlyNetIncome: totals.monthlyNetIncome,
         budgetBaseline: totals.disposableIncome,
       });
@@ -1151,8 +1188,9 @@ export function useBudgetScreenState() {
     setPendingRollover(preview);
   }, [
     activeCycle,
+    cycleAggregates,
+    state?.historyCoverage?.revision,
     totals,
-    state?.transactions,
     user?.id,
     budgetEngineMode,
     computeNewCyclePreview,
@@ -1283,6 +1321,8 @@ export function useBudgetScreenState() {
       retryIn,
       pendingCount,
       totals,
+      cycleAggregates,
+      historyCoverage: state?.historyCoverage ?? null,
       setupBudget,
       addIncomeSource,
       updateIncomeSource,
@@ -1305,6 +1345,7 @@ export function useBudgetScreenState() {
     },
     refreshing,
     onRefresh,
+    silentRefresh,
     form: {
       paydayDay,
       setPaydayDay,

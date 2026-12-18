@@ -1,5 +1,4 @@
-import { Redirect, usePathname } from "expo-router";
-import { useIsFocused } from "@react-navigation/native";
+import { Redirect, useIsFocused, usePathname } from "expo-router";
 
 /**
  * /budget with no child segment → Budget tab.

@@ -1,0 +1,101 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://cediwise.app/schemas/lesson.json",
+  "title": "Lesson",
+  "description": "CediWise Financial Literacy lesson metadata schema",
+  "type": "object",
+  "required": [
+    "id",
+    "title",
+    "module",
+    "difficulty",
+    "duration_minutes",
+    "version",
+    "last_updated"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9-]+$",
+      "description": "Unique lesson identifier (e.g. mod01-budgeting-01)"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "module": {
+      "type": "string",
+      "enum": [
+        "MOD-01",
+        "MOD-02",
+        "MOD-03",
+        "MOD-04",
+        "MOD-05",
+        "MOD-06",
+        "MOD-07",
+        "MOD-08",
+        "MOD-09"
+      ],
+      "description": "Parent module ID"
+    },
+    "difficulty": {
+      "type": "string",
+      "enum": ["beginner", "intermediate", "advanced"]
+    },
+    "duration_minutes": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 120
+    },
+    "languages": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 2, "maxLength": 5 },
+      "default": ["en"]
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": []
+    },
+    "content_url": {
+      "type": "string",
+      "format": "uri-reference"
+    },
+    "calculator": {
+      "type": ["string", "null"],
+      "description": "Calculator ID if lesson has associated calculator"
+    },
+    "sources": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["organization"],
+        "properties": {
+          "organization": { "type": "string" },
+          "snapshot_id": { "type": "string" },
+          "url": { "type": "string", "format": "uri" }
+        }
+      },
+      "default": []
+    },
+    "verified_by": {
+      "type": ["object", "null"],
+      "properties": {
+        "name": { "type": "string" },
+        "credential": { "type": "string" }
+      }
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^\\d+\\.\\d+\\.\\d+$",
+      "description": "Semantic version"
+    },
+    "last_updated": {
+      "type": "string",
+      "format": "date",
+      "description": "ISO date of last content update"
+    }
+  },
+  "additionalProperties": false
+}

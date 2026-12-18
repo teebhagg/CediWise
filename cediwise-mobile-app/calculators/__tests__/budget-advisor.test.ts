@@ -1,5 +1,4 @@
 import {
-  computeBudgetHealthScore,
   generateAdvisorRecommendations,
 } from "../budget-advisor";
 
@@ -104,50 +103,5 @@ describe("generateAdvisorRecommendations", () => {
         order[recs[1].priority]
       );
     }
-  });
-});
-
-describe("computeBudgetHealthScore", () => {
-  it("returns high score when within limits", () => {
-    const { score } = computeBudgetHealthScore({
-      needsSpent: 800,
-      wantsSpent: 400,
-      savingsSpent: 300,
-      needsLimit: 1000,
-      wantsLimit: 600,
-      savingsLimit: 400,
-      categoriesOver: 0,
-      categoriesTotal: 10,
-    });
-    expect(score).toBeGreaterThanOrEqual(75);
-  });
-
-  it("returns lower score when needs overspent", () => {
-    const { score } = computeBudgetHealthScore({
-      needsSpent: 1200,
-      wantsSpent: 400,
-      savingsSpent: 0,
-      needsLimit: 1000,
-      wantsLimit: 600,
-      savingsLimit: 400,
-      categoriesOver: 2,
-      categoriesTotal: 10,
-    });
-    expect(score).toBeLessThan(75);
-  });
-
-  it("returns score between 0 and 100", () => {
-    const { score } = computeBudgetHealthScore({
-      needsSpent: 2000,
-      wantsSpent: 1000,
-      savingsSpent: 0,
-      needsLimit: 500,
-      wantsLimit: 300,
-      savingsLimit: 200,
-      categoriesOver: 8,
-      categoriesTotal: 10,
-    });
-    expect(score).toBeGreaterThanOrEqual(0);
-    expect(score).toBeLessThanOrEqual(100);
   });
 });

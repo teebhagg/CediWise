@@ -1,10 +1,15 @@
 /**
  * Seed Budget Data for 3 Test Personas
  *
- * Creates realistic 6-month budget history for:
- * 1. Tech Enthusiast (ea09544b-0d92-4897-a7fb-b07906594985)
- * 2. Travel Influencer (1389a0bd-2fd3-45ee-959e-482d28f651f9)
- * 3. Fashion Enthusiast/Model (1a79866a-1bbd-47fd-b507-88c2f94269ce)
+ * Creates realistic 12-month budget history for:
+ * 1. Travel Influencer (1389a0bd-2fd3-45ee-959e-482d28f651f9)
+ * 2. Fashion Enthusiast/Model (1a79866a-1bbd-47fd-b507-88c2f94269ce)
+ * 3. Tech Enthusiast (ea09544b-0d92-4897-a7fb-b07906594985)
+ *
+ * The dataset runs from one year ago through the current month and uses a
+ * deterministic pseudo-random generator so reruns stay stable. It seeds the
+ * rule-based budget engine mode and keeps a single Savings bucket while
+ * treating Emergency as an uncapped Needs category.
  *
  * Run: npx tsx scripts/seed-budget-personas.ts
  *
@@ -14,8 +19,6 @@
 import { createClient } from "@supabase/supabase-js";
 import * as fs from "fs";
 import * as path from "path";
-
-// ─── Load Environment ──────────────────────────────────────────────────────────
 
 function loadEnv(envPath: string): Record<string, string> {
   if (!fs.existsSync(envPath)) return {};
@@ -43,7 +46,7 @@ const envPaths = [
   path.join(appRoot, ".env.local"),
 ];
 const envVars = envPaths.reduce(
-  (acc, p) => ({ ...acc, ...loadEnv(p) }),
+  (acc, envPath) => ({ ...acc, ...loadEnv(envPath) }),
   {} as Record<string, string>
 );
 
@@ -63,7 +66,7 @@ if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
     "\n❌  Missing EXPO_PUBLIC_SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY.\n" +
       "    Add to cediwise-mobile-app/.env.local:\n" +
       "      EXPO_PUBLIC_SUPABASE_URL=...\n" +
-      "      SUPABASE_SERVICE_ROLE_KEY=... (Supabase → Settings → API)\n"
+      "      SUPABASE_SERVICE_ROLE_KEY=... (Supabase -> Settings -> API)\n"
   );
   process.exit(1);
 }
@@ -72,14 +75,125 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
   auth: { persistSession: false },
 });
 
-// ─── Helper Functions ───────────────────────────────────────────────────────────
+type BudgetEngineMode =
+  | "recommend_only"
+  | "auto_apply_safe_rules"
+  | "manual_off";
 
-function randomBetween(min: number, max: number): number {
-  return Math.round((Math.random() * (max - min) + min) * 100) / 100;
+type CategorySeed = {
+  name: string;
+  limitAmount: number;
+  spendBase: number;
+  variance: number;
+  trend?: "increasing" | "stable" | "decreasing";
+  transactionsPerCycle?: { min: number; max: number };
+};
+
+type Persona = {
+  userId: string;
+  name: string;
+  displayName: string;
+  paydayDay: number;
+  budgetEngineMode: BudgetEngineMode;
+  interests: string[];
+  lifeStage: "student" | "young_professional" | "family" | "retiree";
+  income: {
+    primary: number;
+    side?: number;
+  };
+  profile: {
+    strategy: "survival" | "balanced" | "aggressive";
+    primaryGoal: "emergency_fund" | "project" | "investment";
+    rent: number;
+    titheRemittance: number;
+    debtObligations: number;
+    utilitiesTotal: number;
+    utilitiesEcg: number;
+    utilitiesWater: number;
+    needsPct: number;
+    wantsPct: number;
+    savingsPct: number;
+  };
+  categories: {
+    needs: CategorySeed[];
+    wants: CategorySeed[];
+    savings: CategorySeed[];
+  };
+  monthlyIncomeFactor: [number, number];
+  monthlySpendFactor: [number, number];
+  specialSpikes: {
+    cycleIndex: number;
+    category: string;
+    amount: number;
+    note: string;
+  }[];
+};
+
+type CycleSeed = {
+  id: string;
+  startDate: string;
+  endDate: string;
+  paydayDay: number;
+  needsPct: number;
+  wantsPct: number;
+  savingsPct: number;
+};
+
+type GeneratedTransaction = {
+  id: string;
+  user_id: string;
+  cycle_id: string;
+  bucket: "needs" | "wants" | "savings";
+  category_id: string | null;
+  amount: number;
+  note: string | null;
+  occurred_at: string;
+  source: string;
+};
+
+function hashString(input: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
 }
 
-function randomIntBetween(min: number, max: number): number {
-  return Math.floor(Math.random() * (max - min + 1)) + min;
+function createRng(seed: string): () => number {
+  let t = hashString(seed) || 1;
+  return () => {
+    t += 0x6d2b79f5;
+    let x = Math.imul(t ^ (t >>> 15), 1 | t);
+    x ^= x + Math.imul(x ^ (x >>> 7), 61 | x);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function randomBetween(rng: () => number, min: number, max: number): number {
+  return min + (max - min) * rng();
+}
+
+function randomIntBetween(rng: () => number, min: number, max: number): number {
+  return Math.floor(randomBetween(rng, min, max + 1));
+}
+
+function clamp(min: number, value: number, max: number): number {
+  return Math.max(min, Math.min(max, value));
+}
+
+function splitAmount(total: number, count: number, rng: () => number): number[] {
+  if (count <= 1) return [Math.round(total * 100) / 100];
+  const weights = Array.from({ length: count }, () => 0.65 + rng());
+  const weightSum = weights.reduce((sum, weight) => sum + weight, 0);
+  const raw = weights.map((weight) => (weight / weightSum) * total);
+  const rounded = raw.map((n) => Math.round(n * 100) / 100);
+  const diff =
+    Math.round(
+      (total - rounded.reduce((sum, amount) => sum + amount, 0)) * 100
+    ) / 100;
+  rounded[rounded.length - 1] = Math.round((rounded[rounded.length - 1] + diff) * 100) / 100;
+  return rounded.map((n) => Math.max(0.01, n));
 }
 
 function addMonths(date: Date, months: number): Date {
@@ -95,9 +209,9 @@ function toISODate(date: Date): string {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function generateUUID(): string {
+function generateUUID(rng: () => number): string {
   return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
-    const r = (Math.random() * 16) | 0;
+    const r = Math.floor(rng() * 16);
     const v = c === "x" ? r : (r & 0x3) | 0x8;
     return v.toString(16);
   });
@@ -111,306 +225,372 @@ function computePaydayCycle(baseDate: Date, paydayDay: number) {
     new Date(year, month + 1, 0).getDate()
   );
   const thisMonthPayday = new Date(year, month, day, 12, 0, 0, 0);
-
   const start =
     baseDate.getTime() >= thisMonthPayday.getTime()
       ? thisMonthPayday
       : addMonths(thisMonthPayday, -1);
-
   const nextPayday = addMonths(thisMonthPayday, 1);
   const end = new Date(nextPayday);
   end.setDate(end.getDate() - 1);
-
   return { start, end };
 }
 
-// ─── Persona Definitions ────────────────────────────────────────────────────────
+function cycleMonthDate(monthsBack: number): Date {
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth() - monthsBack, 15, 12, 0, 0, 0);
+}
 
-type Persona = {
-  userId: string;
-  name: string;
-  paydayDay: number;
-  interests: string[];
-  lifeStage: "student" | "young_professional" | "family" | "retiree";
-  income: {
-    primary: number;
-    side?: number;
+function formatMoney(value: number): string {
+  return `₵${Math.round(value).toLocaleString()}`;
+}
+
+function makeCategoryNote(categoryName: string, rng: () => number): string {
+  const notes: Record<string, string[]> = {
+    Rent: ["Monthly rent", "Rent balance", "Landlord payment"],
+    Groceries: ["Market run", "Groceries top-up", "Household food"],
+    Transport: ["Commute fare", "Fuel top-up", "Ride-hailing"],
+    ECG: ["Electricity token", "ECG bill", "Power top-up"],
+    "Ghana Water": ["Water bill", "Water top-up"],
+    Trash: ["Waste collection fee"],
+    Emergency: ["Unexpected expense", "Urgent medical bill", "Family emergency support", "Repair"],
+    Travel: ["Travel booking", "Trip expense", "Transport for content shoot"],
+    "Dining Out": ["Lunch out", "Dinner with friends", "Cafe stop"],
+    Clothing: ["Wardrobe update", "Retail purchase", "Tailor deposit"],
+    "Shoes & Accessories": ["Shoes purchase", "Accessories"],
+    "Self-care": ["Salon visit", "Spa appointment", "Beauty restock"],
+    "Data Bundles": ["Internet top-up", "Data bundle"],
+    Subscriptions: ["Streaming renewal", "Subscription payment"],
+    Gadgets: ["Phone accessory", "Tech purchase", "Laptop accessory"],
+    Games: ["Game purchase", "Gaming top-up"],
+    "Skills & Courses": ["Course payment", "Workshop fee"],
+    Entertainment: ["Movie night", "Event ticket"],
+    Savings: ["Savings transfer", "Unspent rollover", "Automatic savings"],
   };
-  categories: {
-    needs: { name: string; baseLimit: number; variance: number }[];
-    wants: {
-      name: string;
-      baseLimit: number;
-      variance: number;
-      trend?: "increasing" | "stable" | "decreasing";
-    }[];
-    savings: { name: string; baseLimit: number }[];
-  };
-  allocation: {
-    needsPct: number;
-    wantsPct: number;
-    savingsPct: number;
-  };
-};
+  const list = notes[categoryName] ?? [`${categoryName} expense`];
+  return list[Math.floor(rng() * list.length)]!;
+}
+
+function computeMonthlyTransactionTotal(
+  category: CategorySeed,
+  rng: () => number,
+  cycleIndex: number,
+  totalCycles: number,
+  spendFactor: number
+): number {
+  const seasonal = 1 + Math.sin(((cycleIndex + 1) / totalCycles) * Math.PI * 2) * 0.07;
+  const trend =
+    category.trend === "increasing"
+      ? 0.94 + cycleIndex * 0.02
+      : category.trend === "decreasing"
+      ? 1.12 - cycleIndex * 0.015
+      : 1;
+  const variance = randomBetween(rng, 1 - category.variance, 1 + category.variance);
+  const savingsBehavior = category.name === "Savings" ? randomBetween(rng, 0.72, 1.0) : 1;
+  return Math.max(
+    0,
+    Math.round(
+      category.spendBase * seasonal * trend * variance * savingsBehavior * spendFactor * 100
+    ) / 100
+  );
+}
+
+function addSpecialSpike(
+  persona: Persona,
+  cycleIndex: number,
+  categoryName: string,
+  runningTotal: number
+): number {
+  const spike = persona.specialSpikes.find(
+    (s) => s.cycleIndex === cycleIndex && s.category === categoryName
+  );
+  return spike ? runningTotal + spike.amount : runningTotal;
+}
 
 const PERSONAS: Persona[] = [
   {
-    userId: "ea09544b-0d92-4897-a7fb-b07906594985",
-    name: "Tech Enthusiast",
-    paydayDay: 25,
-    interests: ["Tech", "Gaming"],
-    lifeStage: "young_professional",
-    income: {
-      primary: 8000,
-      side: 2000, // Freelance dev work
-    },
-    categories: {
-      needs: [
-        { name: "Rent", baseLimit: 2500, variance: 0 },
-        { name: "Groceries", baseLimit: 800, variance: 0.15 },
-        { name: "Transport", baseLimit: 400, variance: 0.1 },
-        { name: "ECG", baseLimit: 150, variance: 0.2 },
-        { name: "Ghana Water", baseLimit: 80, variance: 0.15 },
-        { name: "Trash", baseLimit: 50, variance: 0 },
-      ],
-      wants: [
-        {
-          name: "Data Bundles",
-          baseLimit: 300,
-          variance: 0.1,
-          trend: "stable",
-        },
-        {
-          name: "Subscriptions",
-          baseLimit: 200,
-          variance: 0.05,
-          trend: "increasing",
-        }, // Netflix, Spotify, etc.
-        { name: "Gadgets", baseLimit: 500, variance: 0.4, trend: "stable" }, // High variance - occasional big purchases
-        { name: "Games", baseLimit: 150, variance: 0.3, trend: "stable" },
-        { name: "Dining Out", baseLimit: 400, variance: 0.2, trend: "stable" },
-      ],
-      savings: [
-        { name: "Emergency Fund", baseLimit: 2000 },
-        { name: "T-Bills", baseLimit: 1000 },
-      ],
-    },
-    allocation: {
-      needsPct: 0.5,
-      wantsPct: 0.3,
-      savingsPct: 0.2,
-    },
-  },
-  {
     userId: "1389a0bd-2fd3-45ee-959e-482d28f651f9",
     name: "Travel Influencer",
-    paydayDay: 15,
-    interests: ["Travel", "Food"],
+    displayName: "Ama",
+    paydayDay: 20,
+    budgetEngineMode: "recommend_only",
+    interests: ["Travel", "Food", "Content Creation"],
     lifeStage: "young_professional",
     income: {
-      primary: 12000, // Variable influencer income
-      side: 3000, // Brand partnerships
+      primary: 12400,
+      side: 2800,
+    },
+    profile: {
+      strategy: "balanced",
+      primaryGoal: "project",
+      rent: 3200,
+      titheRemittance: 150,
+      debtObligations: 650,
+      utilitiesTotal: 620,
+      utilitiesEcg: 420,
+      utilitiesWater: 200,
+      needsPct: 0.42,
+      wantsPct: 0.34,
+      savingsPct: 0.24,
     },
     categories: {
       needs: [
-        { name: "Rent", baseLimit: 3000, variance: 0 },
-        { name: "Groceries", baseLimit: 600, variance: 0.2 },
-        { name: "Transport", baseLimit: 500, variance: 0.3 }, // High variance - lots of travel
-        { name: "ECG", baseLimit: 200, variance: 0.15 },
-        { name: "Ghana Water", baseLimit: 100, variance: 0.1 },
-        { name: "Trash", baseLimit: 50, variance: 0 },
+        { name: "Rent", limitAmount: 3200, spendBase: 3200, variance: 0.02 },
+        { name: "Groceries", limitAmount: 900, spendBase: 960, variance: 0.18 },
+        { name: "Transport", limitAmount: 700, spendBase: 820, variance: 0.28 },
+        { name: "ECG", limitAmount: 420, spendBase: 420, variance: 0.12 },
+        { name: "Ghana Water", limitAmount: 200, spendBase: 190, variance: 0.1 },
+        { name: "Trash", limitAmount: 60, spendBase: 50, variance: 0.08 },
+        { name: "Emergency", limitAmount: 0, spendBase: 850, variance: 0.45, transactionsPerCycle: { min: 1, max: 2 } },
       ],
       wants: [
-        { name: "Travel", baseLimit: 2000, variance: 0.5, trend: "increasing" }, // Very high variance - some months huge, some none
-        {
-          name: "Dining Out",
-          baseLimit: 800,
-          variance: 0.25,
-          trend: "increasing",
-        },
-        { name: "Clothing", baseLimit: 600, variance: 0.3, trend: "stable" },
-        {
-          name: "Data Bundles",
-          baseLimit: 400,
-          variance: 0.2,
-          trend: "stable",
-        },
-        {
-          name: "Entertainment",
-          baseLimit: 300,
-          variance: 0.25,
-          trend: "stable",
-        },
+        { name: "Travel", limitAmount: 2600, spendBase: 2400, variance: 0.5, trend: "increasing" },
+        { name: "Dining Out", limitAmount: 1100, spendBase: 980, variance: 0.24 },
+        { name: "Clothing", limitAmount: 800, spendBase: 760, variance: 0.3 },
+        { name: "Data Bundles", limitAmount: 500, spendBase: 470, variance: 0.16 },
+        { name: "Entertainment", limitAmount: 380, spendBase: 360, variance: 0.24 },
+        { name: "Self-care", limitAmount: 320, spendBase: 300, variance: 0.18 },
       ],
-      savings: [
-        { name: "Emergency Fund", baseLimit: 2000 },
-        { name: "Susu/Project Savings", baseLimit: 1500 },
-      ],
+      savings: [{ name: "Savings", limitAmount: 2900, spendBase: 2500, variance: 0.14 }],
     },
-    allocation: {
-      needsPct: 0.45,
-      wantsPct: 0.35,
-      savingsPct: 0.2,
-    },
+    monthlyIncomeFactor: [0.84, 1.18],
+    monthlySpendFactor: [0.92, 1.18],
+    specialSpikes: [
+      { cycleIndex: 1, category: "Travel", amount: 2600, note: "Destination shoot trip" },
+      { cycleIndex: 3, category: "Emergency", amount: 1200, note: "Clinic bill after a long trip" },
+      { cycleIndex: 4, category: "Clothing", amount: 1400, note: "Festival wardrobe refresh" },
+      { cycleIndex: 7, category: "Travel", amount: 2200, note: "Weekend retreat and content shoot" },
+      { cycleIndex: 10, category: "Travel", amount: 3100, note: "Year-end brand trip" },
+    ],
   },
   {
     userId: "1a79866a-1bbd-47fd-b507-88c2f94269ce",
     name: "Fashion Enthusiast/Model",
+    displayName: "Efua",
     paydayDay: 1,
-    interests: ["Fashion", "Beauty"],
+    budgetEngineMode: "manual_off",
+    interests: ["Fashion", "Beauty", "Content Creation"],
     lifeStage: "young_professional",
     income: {
-      primary: 15000, // Modeling + brand deals
-      side: 5000, // Social media partnerships
+      primary: 15200,
+      side: 4300,
+    },
+    profile: {
+      strategy: "aggressive",
+      primaryGoal: "investment",
+      rent: 4200,
+      titheRemittance: 200,
+      debtObligations: 900,
+      utilitiesTotal: 780,
+      utilitiesEcg: 520,
+      utilitiesWater: 260,
+      needsPct: 0.39,
+      wantsPct: 0.39,
+      savingsPct: 0.22,
     },
     categories: {
       needs: [
-        { name: "Rent", baseLimit: 4000, variance: 0 },
-        { name: "Groceries", baseLimit: 700, variance: 0.15 },
-        { name: "Transport", baseLimit: 600, variance: 0.2 },
-        { name: "ECG", baseLimit: 250, variance: 0.15 },
-        { name: "Ghana Water", baseLimit: 120, variance: 0.1 },
-        { name: "Trash", baseLimit: 50, variance: 0 },
+        { name: "Rent", limitAmount: 4200, spendBase: 4200, variance: 0.01 },
+        { name: "Groceries", limitAmount: 950, spendBase: 1020, variance: 0.16 },
+        { name: "Transport", limitAmount: 850, spendBase: 900, variance: 0.2 },
+        { name: "ECG", limitAmount: 520, spendBase: 540, variance: 0.12 },
+        { name: "Ghana Water", limitAmount: 260, spendBase: 240, variance: 0.1 },
+        { name: "Trash", limitAmount: 60, spendBase: 55, variance: 0.05 },
+        { name: "Emergency", limitAmount: 0, spendBase: 700, variance: 0.5, transactionsPerCycle: { min: 1, max: 2 } },
       ],
       wants: [
-        {
-          name: "Clothing",
-          baseLimit: 2500,
-          variance: 0.3,
-          trend: "increasing",
-        }, // Very high - fashion is the focus
-        {
-          name: "Shoes & Accessories",
-          baseLimit: 800,
-          variance: 0.35,
-          trend: "stable",
-        },
-        { name: "Self-care", baseLimit: 600, variance: 0.2, trend: "stable" }, // Beauty treatments, spa
-        {
-          name: "Data Bundles",
-          baseLimit: 300,
-          variance: 0.1,
-          trend: "stable",
-        },
-        {
-          name: "Dining Out",
-          baseLimit: 1000,
-          variance: 0.25,
-          trend: "stable",
-        },
-        {
-          name: "Entertainment",
-          baseLimit: 500,
-          variance: 0.2,
-          trend: "stable",
-        },
+        { name: "Clothing", limitAmount: 3000, spendBase: 2600, variance: 0.34, trend: "increasing" },
+        { name: "Shoes & Accessories", limitAmount: 1100, spendBase: 980, variance: 0.32 },
+        { name: "Self-care", limitAmount: 900, spendBase: 820, variance: 0.24 },
+        { name: "Data Bundles", limitAmount: 420, spendBase: 380, variance: 0.12 },
+        { name: "Dining Out", limitAmount: 1300, spendBase: 1180, variance: 0.26 },
+        { name: "Entertainment", limitAmount: 600, spendBase: 560, variance: 0.22 },
+        { name: "Travel", limitAmount: 900, spendBase: 820, variance: 0.18 },
       ],
-      savings: [
-        { name: "Emergency Fund", baseLimit: 3000 },
-        { name: "Susu/Project Savings", baseLimit: 2000 },
+      savings: [{ name: "Savings", limitAmount: 3600, spendBase: 3100, variance: 0.18 }],
+    },
+    monthlyIncomeFactor: [0.78, 1.2],
+    monthlySpendFactor: [0.95, 1.22],
+    specialSpikes: [
+      { cycleIndex: 0, category: "Clothing", amount: 2200, note: "Season launch wardrobe buy" },
+      { cycleIndex: 2, category: "Emergency", amount: 900, note: "Wardrobe alteration rush fee" },
+      { cycleIndex: 5, category: "Self-care", amount: 1300, note: "Content shoot beauty prep" },
+      { cycleIndex: 6, category: "Travel", amount: 1800, note: "Client trip and event travel" },
+      { cycleIndex: 8, category: "Clothing", amount: 2800, note: "Runway season shopping spree" },
+      { cycleIndex: 11, category: "Emergency", amount: 1600, note: "Urgent medical bill" },
+    ],
+  },
+  {
+    userId: "ea09544b-0d92-4897-a7fb-b07906594985",
+    name: "Tech Enthusiast",
+    displayName: "Kwame",
+    paydayDay: 25,
+    budgetEngineMode: "auto_apply_safe_rules",
+    interests: ["Tech", "Gaming", "Business"],
+    lifeStage: "young_professional",
+    income: {
+      primary: 8200,
+      side: 2500,
+    },
+    profile: {
+      strategy: "balanced",
+      primaryGoal: "investment",
+      rent: 2600,
+      titheRemittance: 120,
+      debtObligations: 400,
+      utilitiesTotal: 520,
+      utilitiesEcg: 360,
+      utilitiesWater: 160,
+      needsPct: 0.48,
+      wantsPct: 0.3,
+      savingsPct: 0.22,
+    },
+    categories: {
+      needs: [
+        { name: "Rent", limitAmount: 2600, spendBase: 2600, variance: 0.01 },
+        { name: "Groceries", limitAmount: 900, spendBase: 850, variance: 0.14 },
+        { name: "Transport", limitAmount: 550, spendBase: 540, variance: 0.16 },
+        { name: "ECG", limitAmount: 360, spendBase: 350, variance: 0.1 },
+        { name: "Ghana Water", limitAmount: 160, spendBase: 150, variance: 0.08 },
+        { name: "Trash", limitAmount: 50, spendBase: 45, variance: 0.04 },
+        { name: "Emergency", limitAmount: 0, spendBase: 600, variance: 0.42, transactionsPerCycle: { min: 1, max: 2 } },
       ],
+      wants: [
+        { name: "Data Bundles", limitAmount: 420, spendBase: 400, variance: 0.12 },
+        { name: "Subscriptions", limitAmount: 260, spendBase: 240, variance: 0.06 },
+        { name: "Gadgets", limitAmount: 900, spendBase: 720, variance: 0.45, trend: "increasing" },
+        { name: "Games", limitAmount: 220, spendBase: 190, variance: 0.3 },
+        { name: "Dining Out", limitAmount: 520, spendBase: 480, variance: 0.2 },
+        { name: "Skills & Courses", limitAmount: 420, spendBase: 360, variance: 0.18 },
+      ],
+      savings: [{ name: "Savings", limitAmount: 2600, spendBase: 2100, variance: 0.14 }],
     },
-    allocation: {
-      needsPct: 0.4,
-      wantsPct: 0.4,
-      savingsPct: 0.2,
-    },
+    monthlyIncomeFactor: [0.88, 1.08],
+    monthlySpendFactor: [0.88, 1.08],
+    specialSpikes: [
+      { cycleIndex: 1, category: "Gadgets", amount: 1900, note: "Laptop repair and SSD upgrade" },
+      { cycleIndex: 2, category: "Emergency", amount: 700, note: "Mother's hospital contribution" },
+      { cycleIndex: 4, category: "Skills & Courses", amount: 850, note: "Cloud certification fee" },
+      { cycleIndex: 6, category: "Games", amount: 600, note: "Console game bundle" },
+      { cycleIndex: 8, category: "Gadgets", amount: 1500, note: "New phone deposit" },
+      { cycleIndex: 10, category: "Emergency", amount: 950, note: "Urgent family support" },
+    ],
   },
 ];
 
-// ─── Seed Function ───────────────────────────────────────────────────────────────
+async function wipeExistingBudgetRows(userId: string): Promise<void> {
+  const tables = [
+    "budget_transactions",
+    "spending_patterns",
+    "budget_categories",
+    "budget_cycles",
+    "income_sources",
+  ] as const;
+
+  for (const table of tables) {
+    const { error } = await supabase.from(table).delete().eq("user_id", userId);
+    if (error) {
+      throw new Error(`Failed to clear ${table}: ${error.message}`);
+    }
+  }
+}
+
+function buildCategoryKey(
+  cycleId: string,
+  bucket: "needs" | "wants" | "savings",
+  name: string
+): string {
+  return `${cycleId}:${bucket}:${name}`;
+}
+
+function buildNote(categoryName: string, rng: () => number): string {
+  return makeCategoryNote(categoryName, rng);
+}
 
 async function seedPersona(persona: Persona): Promise<void> {
-  console.log(
-    `\n📊 Seeding ${persona.name} (${persona.userId.substring(0, 8)}...)`
-  );
+  console.log(`\n📊 Seeding ${persona.name} (${persona.userId.substring(0, 8)}...)`);
+  const rng = createRng(persona.userId);
+  const cycles: CycleSeed[] = [];
 
-  const now = new Date();
-  const cycles: {
-    id: string;
-    startDate: string;
-    endDate: string;
-    paydayDay: number;
-    needsPct: number;
-    wantsPct: number;
-    savingsPct: number;
-  }[] = [];
-
-  // Create 6 months of cycles (going back from now)
-  for (let i = 5; i >= 0; i--) {
-    const cycleDate = addMonths(now, -i);
+  for (let i = 11; i >= 0; i--) {
+    const cycleDate = cycleMonthDate(i);
     const { start, end } = computePaydayCycle(cycleDate, persona.paydayDay);
     cycles.push({
-      id: generateUUID(),
+      id: generateUUID(rng),
       startDate: toISODate(start),
       endDate: toISODate(end),
       paydayDay: persona.paydayDay,
-      needsPct: persona.allocation.needsPct,
-      wantsPct: persona.allocation.wantsPct,
-      savingsPct: persona.allocation.savingsPct,
+      needsPct: persona.profile.needsPct,
+      wantsPct: persona.profile.wantsPct,
+      savingsPct: persona.profile.savingsPct,
     });
   }
 
-  // 1. Upsert Profile
-  const { error: profileError } = await supabase.from("profiles").upsert({
+  await wipeExistingBudgetRows(persona.userId);
+
+  const nowIso = new Date().toISOString();
+  const profileUpsert = await supabase.from("profiles").upsert({
     id: persona.userId,
     payday_day: persona.paydayDay,
     interests: persona.interests,
-    updated_at: new Date().toISOString(),
+    updated_at: nowIso,
+    setup_completed: true,
+    stable_salary: persona.income.primary,
+    auto_tax: true,
+    side_income: persona.income.side ?? 0,
+    rent: persona.profile.rent,
+    tithe_remittance: persona.profile.titheRemittance,
+    debt_obligations: persona.profile.debtObligations,
+    utilities_mode: "general",
+    utilities_total: persona.profile.utilitiesTotal,
+    utilities_ecg: persona.profile.utilitiesEcg,
+    utilities_water: persona.profile.utilitiesWater,
+    primary_goal: persona.profile.primaryGoal,
+    strategy: persona.profile.strategy,
+    needs_pct: persona.profile.needsPct,
+    wants_pct: persona.profile.wantsPct,
+    savings_pct: persona.profile.savingsPct,
+    enable_auto_reallocation: persona.budgetEngineMode === "auto_apply_safe_rules",
+    rollover_enabled: true,
   });
-
-  if (profileError) {
-    console.error(`  ✗ Profile: ${profileError.message}`);
+  if (profileUpsert.error) {
+    console.error(`  ✗ Profile: ${profileUpsert.error.message}`);
     return;
   }
-  console.log(`  ✓ Profile`);
+  console.log(`  ✓ Profile seeded as ${persona.budgetEngineMode.replaceAll("_", " ")}`);
 
-  // 2. Upsert Income Sources
-  const incomeSourceId = generateUUID();
-  const { error: incomeError } = await supabase.from("income_sources").upsert({
-    id: incomeSourceId,
-    user_id: persona.userId,
-    name: "Primary Salary",
-    type: "primary",
-    amount: persona.income.primary,
-    apply_deductions: true,
-    updated_at: new Date().toISOString(),
-  });
-
-  if (incomeError) {
-    console.error(`  ✗ Income Source: ${incomeError.message}`);
-  } else {
-    console.log(
-      `  ✓ Income Source: ₵${persona.income.primary.toLocaleString()}/month`
-    );
+  const incomeSources = [
+    {
+      id: generateUUID(rng),
+      user_id: persona.userId,
+      name: "Primary Salary",
+      type: "primary",
+      amount: persona.income.primary,
+      apply_deductions: true,
+      updated_at: nowIso,
+    },
+  ];
+  if (persona.income.side && persona.income.side > 0) {
+    incomeSources.push({
+      id: generateUUID(rng),
+      user_id: persona.userId,
+      name: "Side Income",
+      type: "side",
+      amount: persona.income.side,
+      apply_deductions: false,
+      updated_at: nowIso,
+    });
   }
-
-  if (persona.income.side) {
-    const sideIncomeId = generateUUID();
-    const { error: sideIncomeError } = await supabase
-      .from("income_sources")
-      .upsert({
-        id: sideIncomeId,
-        user_id: persona.userId,
-        name: "Side Income",
-        type: "side",
-        amount: persona.income.side,
-        apply_deductions: false,
-        updated_at: new Date().toISOString(),
-      });
-
-    if (sideIncomeError) {
-      console.error(`  ✗ Side Income: ${sideIncomeError.message}`);
-    } else {
-      console.log(
-        `  ✓ Side Income: ₵${persona.income.side.toLocaleString()}/month`
-      );
-    }
+  const incomeUpsert = await supabase.from("income_sources").upsert(incomeSources);
+  if (incomeUpsert.error) {
+    console.error(`  ✗ Income sources: ${incomeUpsert.error.message}`);
+    return;
   }
+  console.log(
+    `  ✓ Income sources seeded (${incomeSources.map((src) => formatMoney(src.amount)).join(" + ")})`
+  );
 
-  // 3. Create Cycles
-  for (const cycle of cycles) {
-    const { error: cycleError } = await supabase.from("budget_cycles").upsert({
+  const { error: cycleError } = await supabase.from("budget_cycles").upsert(
+    cycles.map((cycle) => ({
       id: cycle.id,
       user_id: persona.userId,
       start_date: cycle.startDate,
@@ -419,205 +599,127 @@ async function seedPersona(persona: Persona): Promise<void> {
       needs_pct: cycle.needsPct,
       wants_pct: cycle.wantsPct,
       savings_pct: cycle.savingsPct,
-      updated_at: new Date().toISOString(),
-    });
-
-    if (cycleError) {
-      console.error(`  ✗ Cycle ${cycle.startDate}: ${cycleError.message}`);
-      continue;
+      updated_at: nowIso,
+    })),
+    {
+      onConflict: "user_id,start_date,end_date",
     }
+  );
+  if (cycleError) {
+    console.error(`  ✗ Budget cycles: ${cycleError.message}`);
+    return;
   }
-  console.log(`  ✓ ${cycles.length} Cycles`);
+  console.log(`  ✓ ${cycles.length} budget cycles`);
 
-  // 4. Create Categories for each cycle
-  const categoryMap = new Map<string, string>(); // name -> id
-  let categorySortOrder = 0;
-
+  const categoryIdByKey = new Map<string, string>();
+  let sortOrder = 0;
   for (const cycle of cycles) {
-    // Needs categories
-    for (const cat of persona.categories.needs) {
-      const catId = generateUUID();
-      categoryMap.set(`${cycle.id}:${cat.name}`, catId);
-
-      const { error: catError } = await supabase
-        .from("budget_categories")
-        .upsert({
-          id: catId,
+    for (const bucket of ["needs", "wants", "savings"] as const) {
+      for (const cat of persona.categories[bucket]) {
+        const id = generateUUID(rng);
+        categoryIdByKey.set(buildCategoryKey(cycle.id, bucket, cat.name), id);
+        const { error } = await supabase.from("budget_categories").upsert({
+          id,
           user_id: persona.userId,
           cycle_id: cycle.id,
-          bucket: "needs",
+          bucket,
           name: cat.name,
-          limit_amount: cat.baseLimit,
+          limit_amount: cat.limitAmount,
           is_custom: false,
-          sort_order: categorySortOrder++,
-          updated_at: new Date().toISOString(),
+          sort_order: sortOrder++,
+          updated_at: nowIso,
         });
-
-      if (catError) {
-        console.error(`  ✗ Category ${cat.name}: ${catError.message}`);
-      }
-    }
-
-    // Wants categories
-    for (const cat of persona.categories.wants) {
-      const catId = generateUUID();
-      categoryMap.set(`${cycle.id}:${cat.name}`, catId);
-
-      const { error: catError } = await supabase
-        .from("budget_categories")
-        .upsert({
-          id: catId,
-          user_id: persona.userId,
-          cycle_id: cycle.id,
-          bucket: "wants",
-          name: cat.name,
-          limit_amount: cat.baseLimit,
-          is_custom: false,
-          sort_order: categorySortOrder++,
-          updated_at: new Date().toISOString(),
-        });
-
-      if (catError) {
-        console.error(`  ✗ Category ${cat.name}: ${catError.message}`);
-      }
-    }
-
-    // Savings categories
-    for (const cat of persona.categories.savings) {
-      const catId = generateUUID();
-      categoryMap.set(`${cycle.id}:${cat.name}`, catId);
-
-      const { error: catError } = await supabase
-        .from("budget_categories")
-        .upsert({
-          id: catId,
-          user_id: persona.userId,
-          cycle_id: cycle.id,
-          bucket: "savings",
-          name: cat.name,
-          limit_amount: cat.baseLimit,
-          is_custom: false,
-          sort_order: categorySortOrder++,
-          updated_at: new Date().toISOString(),
-        });
-
-      if (catError) {
-        console.error(`  ✗ Category ${cat.name}: ${catError.message}`);
+        if (error) {
+          console.error(`  ✗ Category ${cat.name}: ${error.message}`);
+        }
       }
     }
   }
-  console.log(`  ✓ Categories`);
+  console.log(`  ✓ Categories for ${cycles.length} cycles`);
 
-  // 5. Generate Transactions for each cycle
-  const transactions: {
-    id: string;
-    user_id: string;
-    cycle_id: string;
-    bucket: string;
-    category_id: string | null;
-    amount: number;
-    note: string | null;
-    occurred_at: string;
-    source: string;
-  }[] = [];
-
-  for (let cycleIdx = 0; cycleIdx < cycles.length; cycleIdx++) {
-    const cycle = cycles[cycleIdx];
+  const transactions: GeneratedTransaction[] = [];
+  for (let cycleIndex = 0; cycleIndex < cycles.length; cycleIndex++) {
+    const cycle = cycles[cycleIndex]!;
     const cycleStart = new Date(cycle.startDate);
     const cycleEnd = new Date(cycle.endDate);
+    const cycleRng = createRng(`${persona.userId}:${cycle.id}`);
+    const spendFactor = randomBetween(
+      cycleRng,
+      persona.monthlySpendFactor[0],
+      persona.monthlySpendFactor[1]
+    );
 
-    // Generate transactions for each category
-    for (const cat of [
-      ...persona.categories.needs,
-      ...persona.categories.wants,
-      ...persona.categories.savings,
-    ]) {
-      const catId = categoryMap.get(`${cycle.id}:${cat.name}`);
-      if (!catId) continue;
+    for (const bucket of ["needs", "wants", "savings"] as const) {
+      for (const cat of persona.categories[bucket]) {
+        const categoryId = categoryIdByKey.get(
+          buildCategoryKey(cycle.id, bucket, cat.name)
+        );
+        if (!categoryId) continue;
 
-      // Calculate spending amount with variance and trend
-      let baseSpent = cat.baseLimit;
+        let total = computeMonthlyTransactionTotal(
+          cat,
+          cycleRng,
+          cycleIndex,
+          cycles.length,
+          spendFactor
+        );
+        total = addSpecialSpike(persona, cycleIndex, cat.name, total);
+        if (cat.name === "Emergency") {
+          total = Math.max(total, Math.round(randomBetween(cycleRng, 350, 1600)));
+        }
 
-      // Apply variance (needs/wants have variance; savings do not)
-      const variance: number = "variance" in cat ? (cat.variance as number) : 0;
-      const varianceMultiplier = randomBetween(1 - variance, 1 + variance);
-      baseSpent *= varianceMultiplier;
-
-      // Apply trend over time (for wants categories)
-      if ("trend" in cat && cat.trend) {
-        const trendMultiplier =
-          cycleIdx === 0
-            ? 1
-            : cat.trend === "increasing"
-            ? 1 + cycleIdx * 0.05
-            : cat.trend === "decreasing"
-            ? 1 - cycleIdx * 0.03
-            : 1;
-        baseSpent *= trendMultiplier;
-      }
-
-      // For savings, sometimes they don't hit the full amount
-      if (cat.name.includes("Emergency Fund") || cat.name.includes("Savings")) {
-        baseSpent *= randomBetween(0.7, 1.0); // 70-100% of limit
-      }
-
-      const numTransactions = randomIntBetween(2, 8); // 2-8 transactions per category per cycle
-      const amountPerTransaction = baseSpent / numTransactions;
-
-      for (let i = 0; i < numTransactions; i++) {
-        const transactionDate = new Date(
-          cycleStart.getTime() +
-            (cycleEnd.getTime() - cycleStart.getTime()) *
-              (i / numTransactions) +
-            randomBetween(-5, 5) * 24 * 60 * 60 * 1000 // ±5 days variance
+        const transactionCount = clamp(
+          1,
+          cat.transactionsPerCycle
+            ? randomIntBetween(cycleRng, cat.transactionsPerCycle.min, cat.transactionsPerCycle.max)
+            : bucket === "savings"
+              ? randomIntBetween(cycleRng, 1, 2)
+              : bucket === "needs"
+                ? randomIntBetween(cycleRng, 2, 4)
+                : randomIntBetween(cycleRng, 2, 5),
+          6
         );
 
-        // Clamp to cycle dates
-        if (transactionDate < cycleStart)
-          transactionDate.setTime(cycleStart.getTime());
-        if (transactionDate > cycleEnd)
-          transactionDate.setTime(cycleEnd.getTime());
+        const amounts = splitAmount(total, transactionCount, cycleRng);
+        const spacing = (cycleEnd.getTime() - cycleStart.getTime()) / (transactionCount + 1);
 
-        const amount =
-          Math.round(amountPerTransaction * randomBetween(0.8, 1.2) * 100) /
-          100;
+        for (let i = 0; i < transactionCount; i++) {
+          const jitterDays = Math.round(randomBetween(cycleRng, -3, 3) * 86400000);
+          const occurredAt = new Date(
+            cycleStart.getTime() + spacing * (i + 1) + jitterDays
+          );
+          if (occurredAt < cycleStart) occurredAt.setTime(cycleStart.getTime());
+          if (occurredAt > cycleEnd) occurredAt.setTime(cycleEnd.getTime());
 
-        transactions.push({
-          id: generateUUID(),
-          user_id: persona.userId,
-          cycle_id: cycle.id,
-          bucket: persona.categories.needs.includes(cat as any)
-            ? "needs"
-            : persona.categories.wants.includes(cat as any)
-            ? "wants"
-            : "savings",
-          category_id: catId,
-          amount,
-          note: i === 0 ? `${cat.name} expense` : null,
-          occurred_at: transactionDate.toISOString(),
-          source: "manual",
-        });
+          transactions.push({
+            id: generateUUID(cycleRng),
+            user_id: persona.userId,
+            cycle_id: cycle.id,
+            bucket,
+            category_id: categoryId,
+            amount: amounts[i] ?? 0,
+            note:
+              i === 0
+                ? buildNote(cat.name, cycleRng)
+                : `${cat.name} (${i + 1}/${transactionCount})`,
+            occurred_at: occurredAt.toISOString(),
+            source: "manual",
+          });
+        }
       }
     }
   }
 
-  // Insert transactions in batches
   const batchSize = 100;
   for (let i = 0; i < transactions.length; i += batchSize) {
     const batch = transactions.slice(i, i + batchSize);
-    const { error: txError } = await supabase
-      .from("budget_transactions")
-      .insert(batch);
-
-    if (txError) {
-      console.error(
-        `  ✗ Transactions batch ${i / batchSize + 1}: ${txError.message}`
-      );
+    const { error } = await supabase.from("budget_transactions").insert(batch);
+    if (error) {
+      console.error(`  ✗ Transactions batch ${i / batchSize + 1}: ${error.message}`);
     }
   }
-  console.log(`  ✓ ${transactions.length} Transactions`);
+  console.log(`  ✓ ${transactions.length} transactions over 12 months`);
 
-  // 6. Calculate and insert Spending Patterns
   const spendingPatterns: {
     user_id: string;
     category_id: string;
@@ -628,152 +730,97 @@ async function seedPersona(persona: Persona): Promise<void> {
     last_calculated_at: string;
   }[] = [];
 
-  // Group transactions by category across cycles
-  const categorySpending = new Map<string, number[]>(); // categoryId -> amounts[]
+  const categoryNames = Array.from(
+    new Set(
+      [...persona.categories.needs, ...persona.categories.wants, ...persona.categories.savings].map(
+        (c) => c.name
+      )
+    )
+  );
 
-  for (const tx of transactions) {
-    if (!tx.category_id) continue;
-    if (!categorySpending.has(tx.category_id)) {
-      categorySpending.set(tx.category_id, []);
-    }
-    categorySpending.get(tx.category_id)!.push(tx.amount);
-  }
-
-  // Calculate patterns for each category in the most recent cycle
-  const mostRecentCycle = cycles[cycles.length - 1];
-
-  for (const [categoryId, amounts] of categorySpending.entries()) {
-    // Find which category this is
-    let categoryName = "";
-    let categoryDef: any = null;
-
-    for (const [key, id] of categoryMap.entries()) {
-      if (id === categoryId) {
-        categoryName = key.split(":")[1];
-        break;
-      }
-    }
-
-    // Find category definition
-    for (const cat of [
-      ...persona.categories.needs,
-      ...persona.categories.wants,
-      ...persona.categories.savings,
-    ]) {
-      if (cat.name === categoryName) {
-        categoryDef = cat;
-        break;
-      }
-    }
-
-    if (!categoryDef) continue;
-
-    // Only create pattern for most recent cycle's categories
-    const mostRecentCatId = categoryMap.get(
-      `${mostRecentCycle.id}:${categoryName}`
+  for (const categoryName of categoryNames) {
+    const mostRecentCycle = cycles[cycles.length - 1]!;
+    const categoryBucket = persona.categories.needs.some((c) => c.name === categoryName)
+      ? "needs"
+      : persona.categories.wants.some((c) => c.name === categoryName)
+        ? "wants"
+        : "savings";
+    const mostRecentCategoryId = categoryIdByKey.get(
+      buildCategoryKey(mostRecentCycle.id, categoryBucket, categoryName)
     );
-    if (categoryId !== mostRecentCatId) continue;
+    if (!mostRecentCategoryId) continue;
 
-    // Calculate avg spent across all cycles for this category
-    const allAmounts: number[] = [];
-    for (const cycle of cycles) {
-      const cycleCatId = categoryMap.get(`${cycle.id}:${categoryName}`);
-      if (!cycleCatId) continue;
+    const perCycleTotals = cycles
+      .map((cycle) => {
+        const catId = categoryIdByKey.get(
+          buildCategoryKey(cycle.id, categoryBucket, categoryName)
+        );
+        if (!catId) return null;
+        return transactions
+          .filter((t) => t.category_id === catId)
+          .reduce((sum, t) => sum + t.amount, 0);
+      })
+      .filter((n): n is number => typeof n === "number");
 
-      const cycleAmounts = transactions
-        .filter((t) => t.category_id === cycleCatId)
-        .map((t) => t.amount);
-      allAmounts.push(...cycleAmounts);
-    }
-
-    if (allAmounts.length === 0) continue;
+    if (perCycleTotals.length === 0) continue;
 
     const avgSpent =
-      allAmounts.reduce((sum, a) => sum + a, 0) / allAmounts.length;
-
-    // Calculate variance (standard deviation)
+      perCycleTotals.reduce((sum, amount) => sum + amount, 0) / perCycleTotals.length;
     const variance =
-      allAmounts.length > 1
+      perCycleTotals.length > 1
         ? Math.sqrt(
-            allAmounts.reduce((sum, a) => sum + Math.pow(a - avgSpent, 2), 0) /
-              allAmounts.length
+            perCycleTotals.reduce(
+              (sum, amount) => sum + Math.pow(amount - avgSpent, 2),
+              0
+            ) / perCycleTotals.length
           )
         : 0;
 
-    // Determine trend
     let trend: "increasing" | "stable" | "decreasing" = "stable";
-    if (cycles.length >= 2 && "trend" in categoryDef && categoryDef.trend) {
-      trend = categoryDef.trend;
-    } else if (cycles.length >= 2) {
-      // Compare first half vs second half
-      const midpoint = Math.floor(cycles.length / 2);
-      const firstHalfAmounts: number[] = [];
-      const secondHalfAmounts: number[] = [];
-
-      for (let i = 0; i < midpoint; i++) {
-        const cycleCatId = categoryMap.get(`${cycles[i].id}:${categoryName}`);
-        if (cycleCatId) {
-          const amounts = transactions
-            .filter((t) => t.category_id === cycleCatId)
-            .map((t) => t.amount);
-          firstHalfAmounts.push(...amounts);
-        }
-      }
-
-      for (let i = midpoint; i < cycles.length; i++) {
-        const cycleCatId = categoryMap.get(`${cycles[i].id}:${categoryName}`);
-        if (cycleCatId) {
-          const amounts = transactions
-            .filter((t) => t.category_id === cycleCatId)
-            .map((t) => t.amount);
-          secondHalfAmounts.push(...amounts);
-        }
-      }
-
-      if (firstHalfAmounts.length > 0 && secondHalfAmounts.length > 0) {
-        const firstAvg =
-          firstHalfAmounts.reduce((sum, a) => sum + a, 0) /
-          firstHalfAmounts.length;
-        const secondAvg =
-          secondHalfAmounts.reduce((sum, a) => sum + a, 0) /
-          secondHalfAmounts.length;
-        const changeRatio = secondAvg / firstAvg;
-
-        if (changeRatio > 1.1) trend = "increasing";
-        else if (changeRatio < 0.9) trend = "decreasing";
-      }
+    const definition =
+      persona.categories.needs.find((c) => c.name === categoryName) ??
+      persona.categories.wants.find((c) => c.name === categoryName) ??
+      persona.categories.savings.find((c) => c.name === categoryName);
+    if (definition?.trend === "increasing" || definition?.trend === "decreasing") {
+      trend = definition.trend;
+    } else if (perCycleTotals.length >= 6) {
+      const midpoint = Math.floor(perCycleTotals.length / 2);
+      const firstAvg =
+        perCycleTotals.slice(0, midpoint).reduce((sum, amount) => sum + amount, 0) /
+        Math.max(1, midpoint);
+      const secondAvg =
+        perCycleTotals.slice(midpoint).reduce((sum, amount) => sum + amount, 0) /
+        Math.max(1, perCycleTotals.length - midpoint);
+      if (secondAvg > firstAvg * 1.12) trend = "increasing";
+      if (secondAvg < firstAvg * 0.88) trend = "decreasing";
     }
 
     spendingPatterns.push({
       user_id: persona.userId,
-      category_id: mostRecentCatId!,
+      category_id: mostRecentCategoryId,
       cycle_id: mostRecentCycle.id,
       avg_spent: Math.round(avgSpent * 100) / 100,
       trend,
       variance: Math.round(variance * 100) / 100,
-      last_calculated_at: new Date().toISOString(),
+      last_calculated_at: nowIso,
     });
   }
 
-  // Insert spending patterns
   if (spendingPatterns.length > 0) {
-    const { error: patternError } = await supabase
-      .from("spending_patterns")
-      .upsert(spendingPatterns, {
-        onConflict: "category_id,cycle_id",
-      });
-
-    if (patternError) {
-      console.error(`  ✗ Spending Patterns: ${patternError.message}`);
+    const { error } = await supabase.from("spending_patterns").upsert(spendingPatterns, {
+      onConflict: "category_id,cycle_id",
+    });
+    if (error) {
+      console.error(`  ✗ Spending patterns: ${error.message}`);
     } else {
-      console.log(`  ✓ ${spendingPatterns.length} Spending Patterns`);
+      console.log(`  ✓ ${spendingPatterns.length} spending patterns`);
     }
   }
 
-  console.log(`  ✅ ${persona.name} seeded successfully!\n`);
+  console.log(
+    `  ✅ ${persona.name} seeded with ${cycles.length} cycles from ${cycles[0]?.startDate} to ${cycles[cycles.length - 1]?.endDate}\n`
+  );
 }
-
-// ─── Main ───────────────────────────────────────────────────────────────────────
 
 async function main() {
   console.log("\n🌱 Seeding Budget Data for 3 Test Personas\n");

@@ -35,14 +35,15 @@ export function TbillRatesTable({ rates, total, page, perPage }: TbillRatesTable
             <tr className="border-b bg-muted/50">
               <th className="h-10 px-4 text-left font-medium">Tenor</th>
               <th className="h-10 px-4 text-left font-medium">Rate (%)</th>
-              <th className="h-10 px-4 text-left font-medium">Fetched at</th>
+              <th className="h-10 px-4 text-left font-medium">Issue date</th>
               <th className="h-10 px-4 text-left font-medium">Source</th>
+              <th className="h-10 px-4 text-left font-medium">Recorded at</th>
             </tr>
           </thead>
           <tbody>
             {rates.length === 0 ? (
               <tr>
-                <td colSpan={4} className="h-24 px-4 text-center text-muted-foreground">
+                <td colSpan={5} className="h-24 px-4 text-center text-muted-foreground">
                   No T-Bill rates yet.
                 </td>
               </tr>
@@ -52,10 +53,17 @@ export function TbillRatesTable({ rates, total, page, perPage }: TbillRatesTable
                   <td className="px-4 py-3">{r.tenor}</td>
                   <td className="px-4 py-3">{r.rate}%</td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(r.fetched_at).toLocaleString()}
+                    {r.issue_date ?? "Missing provenance"}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {r.source_snapshot_id ?? "—"}
+                    {r.source_name && r.source_url ? (
+                      <a href={r.source_url} target="_blank" rel="noreferrer" className="underline underline-offset-4">
+                        {r.source_name}
+                      </a>
+                    ) : "Missing provenance"}
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground">
+                    {new Date(r.fetched_at).toLocaleString()}
                   </td>
                 </tr>
               ))

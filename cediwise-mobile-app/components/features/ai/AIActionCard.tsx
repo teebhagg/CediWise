@@ -3,7 +3,10 @@ import type { AIChatStructuredMessage } from "@/types/ai";
 import type { BudgetCategory, Debt } from "@/types/budget";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { Ionicons } from "@expo/vector-icons";
-import { Pressable, Text, View } from "react-native";
+import { Surface } from "heroui-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 const INVALID_AMOUNT_LABEL = "—";
 
@@ -85,7 +88,7 @@ export function AIActionCard({
   if (message.action === "record_debt_payment") {
     const debt = debts?.find(d => d.id === message.payload.debt_id);
     return (
-      <View className="mt-2 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-3 py-3 gap-3">
+      <Card tone="accent" padding="sm" className="mt-2 gap-3">
         <Text className="text-white text-sm font-semibold">Confirm Debt Payment</Text>
         <View className="gap-1">
           <Text className="text-white/85 text-xs">
@@ -99,16 +102,16 @@ export function AIActionCard({
         {renderFooter(
           "Confirm Payment",
           "bg-emerald-500",
-          "text-slate-900",
+          "text-black",
           parseFiniteMoney(message.payload.amount) === null,
         )}
-      </View>
+      </Card>
     );
   }
 
   if (message.action === "create_debt") {
     return (
-      <View className="mt-2 rounded-xl border border-blue-500/35 bg-blue-950/25 px-3 py-3 gap-3">
+      <Card tone="info" padding="sm" className="mt-2 gap-3">
         <Text className="text-white text-sm font-semibold">Add New Debt</Text>
         <View className="gap-1">
           <Text className="text-white/85 text-xs">Name: {message.payload.name as string}</Text>
@@ -121,14 +124,14 @@ export function AIActionCard({
           "text-white",
           parseFiniteMoney(message.payload.total_amount) === null,
         )}
-      </View>
+      </Card>
     );
   }
 
   if (message.action === "update_category_limit") {
     const cat = categories?.find((c) => c.id === message.payload.category_id);
     return (
-      <View className="mt-2 rounded-xl border border-indigo-500/35 bg-indigo-950/25 px-3 py-3 gap-3">
+      <Card tone="info" padding="sm" className="mt-2 gap-3">
         <Text className="text-white text-sm font-semibold">Update Category Limit</Text>
         <View className="gap-1">
           <Text className="text-white/85 text-xs">Category: {cat?.name || (message.payload.category_name as string) || "Unknown"}</Text>
@@ -143,13 +146,13 @@ export function AIActionCard({
           "text-white",
           parseFiniteMoney(message.payload.new_limit) === null,
         )}
-      </View>
+      </Card>
     );
   }
 
   if (message.action === "create_category") {
     return (
-      <View className="mt-2 rounded-xl border border-teal-500/35 bg-teal-950/25 px-3 py-3 gap-3">
+      <Card tone="accent" padding="sm" className="mt-2 gap-3">
         <Text className="text-white text-sm font-semibold">Create New Category</Text>
         <View className="gap-1">
           <Text className="text-white/85 text-xs">Name: {message.payload.name as string}</Text>
@@ -162,7 +165,7 @@ export function AIActionCard({
           "text-white",
           parseFiniteMoney(message.payload.limit_amount) === null,
         )}
-      </View>
+      </Card>
     );
   }
 
@@ -179,7 +182,7 @@ export function AIActionCard({
     const savings = parsePct(message.payload.savings_pct);
 
     return (
-      <View className="mt-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3 py-3 gap-3">
+      <Card tone="warning" padding="sm" className="mt-2 gap-3">
         <Text className="text-white text-sm font-semibold">Reallocate Budget</Text>
         <View className="gap-1">
           <Text className="text-white/85 text-xs">
@@ -192,14 +195,14 @@ export function AIActionCard({
             Savings: <Text className="text-amber-400 font-bold">{savings}%</Text>
           </Text>
         </View>
-        {renderFooter("Apply Changes", "bg-amber-500", "text-slate-900")}
-      </View>
+        {renderFooter("Apply Changes", "bg-amber-500", "text-black")}
+      </Card>
     );
   }
 
   if (message.action !== "bulk_create_transactions") {
     return (
-      <View className="mt-2 rounded-xl border border-amber-500/35 bg-amber-950/30 px-3 py-3 gap-3">
+      <Card tone="warning" padding="sm" className="mt-2 gap-3">
         <Text className="text-white text-sm font-semibold">Suggested action</Text>
         <Text className="text-white/75 text-xs leading-5">{message.text}</Text>
         <Text className="text-amber-300/90 text-[11px]">
@@ -220,7 +223,7 @@ export function AIActionCard({
             </Pressable>
           </View>
         )}
-      </View>
+      </Card>
     );
   }
 
@@ -251,7 +254,7 @@ export function AIActionCard({
   const totalTx = lines.reduce((s, r) => s + r.qty, 0);
 
   return (
-    <View className="mt-2 rounded-xl border border-emerald-500/35 bg-emerald-950/25 px-3 py-3 gap-3">
+    <Card tone="accent" padding="sm" className="mt-2 gap-3">
       <Text className="text-white text-sm font-semibold">{message.text}</Text>
       <View className="gap-1.5">
         {lines.slice(0, 12).map((row, idx) => (
@@ -279,9 +282,9 @@ export function AIActionCard({
       {renderFooter(
         "Confirm",
         "bg-emerald-500",
-        "text-slate-900",
+        "text-black",
         blocked > 0 || lines.length === 0 || anyAmtInvalid,
       )}
-    </View>
+    </Card>
   );
 }

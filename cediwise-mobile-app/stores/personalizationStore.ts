@@ -1,3 +1,4 @@
+import { createFreshness } from "@/utils/storeFreshness";
 import {
   fetchPersonalizationStatusRemote,
   readPersonalizationStatusCache,
@@ -16,7 +17,7 @@ export type PersonalizationStoreActions = {
   initForUser: (userId: string | null) => Promise<void>;
   refresh: () => Promise<void>;
   /** After vitals finish — hide personalization banner before remote catches up. */
-  applyOptimisticSetupCompleted: () => void;
+  applyOptimisticSetupCompleted: (expectedUserId?: string) => boolean;
 };
 
 export type PersonalizationStore =
@@ -31,6 +32,8 @@ function mergePersonalizationFromRemote(
   return { setupCompleted, hasProfile };
 }
 
+const freshness = createFreshness();
+
 export const usePersonalizationStore = create<PersonalizationStore>(
   (set, get) => ({
     userId: null,
@@ -44,10 +47,11 @@ export const usePersonalizationStore = create<PersonalizationStore>(
         return;
       }
       if (userId === currentUserId && userId !== null) {
-        void get().refresh();
+        if (!freshness.isFresh(userId)) void get().refresh();
         return;
       }
 
+      freshness.clear();
       set({ userId, isLoading: true });
       if (!userId) {
         set({ setupCompleted: false, hasProfile: false, isLoading: false });
@@ -56,10 +60,11 @@ export const usePersonalizationStore = create<PersonalizationStore>(
       await get().refresh();
     },
 
-    applyOptimisticSetupCompleted: () => {
+    applyOptimisticSetupCompleted: (expectedUserId) => {
       const { userId } = get();
-      if (!userId) return;
+      if (!userId || (expectedUserId && userId !== expectedUserId)) return false;
       set({ setupCompleted: true, hasProfile: true, isLoading: false });
+      return true;
     },
 
     refresh: async () => {
@@ -74,6 +79,7 @@ export const usePersonalizationStore = create<PersonalizationStore>(
 
       const cached = await readPersonalizationStatusCache(startUserId);
       const cachedSetupCompleted = cached?.setupCompleted === true;
+      const cachedSkippedVitals = cached?.skippedVitals === true;
       if (cached && get().userId === startUserId) {
         set({
           setupCompleted: cached.setupCompleted,
@@ -90,9 +96,14 @@ export const usePersonalizationStore = create<PersonalizationStore>(
           remote,
         );
         set(merged);
+        freshness.mark(startUserId);
         await writePersonalizationStatusCache(
           startUserId,
           merged.setupCompleted,
+          {
+            serverSetupCompleted: remote.setupCompleted,
+            skippedVitals: remote.setupCompleted ? false : cachedSkippedVitals,
+          },
         );
       } catch {
         if (get().userId !== startUserId) return;

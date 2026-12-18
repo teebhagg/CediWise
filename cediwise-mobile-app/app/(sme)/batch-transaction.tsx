@@ -1,17 +1,18 @@
 import { AppDialog } from "@/components/AppDialog";
 import { AppTextField } from "@/components/AppTextField";
 import { BackButton } from "@/components/BackButton";
-import {
-  CediCalendarPickerModal, cediCalendarPickerStyles,
-} from "@/components/CediCalendarPickerModal";
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { KeyboardCenteringScrollView } from "@/components/common/KeyboardCenteringScrollView";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
+import { resolveSMETransactionDefaults, resolveSMETransactionEditState } from "@/utils/smeTransactionDefaults";
 import type { DraftSMETransaction, PaymentMethod, TransactionType } from "@/types/sme";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
+import { parseSMEAmountText } from "@/utils/smeMoMoTextImport";
+import { parseSmePrefill } from "@/utils/smeSuggestionPrefill";
+import { isUnchangedSMELegacyAmount } from "@/utils/smeLegacyEdit";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { calculateVAT, extractVAT } from "@/utils/vatEngine";
 import * as Haptics from "expo-haptics";
@@ -20,87 +21,117 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   Check,
-  ChevronRight,
   Plus,
+  Pencil,
   X,
 } from "lucide-react-native";
 import moment, { type Moment } from "moment";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Switch,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import Calendar from "react-native-calendar-datepicker";
+import { FlatList, KeyboardAvoidingView, Platform, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { NativeDateSelection } from "@/components/common/NativeDateSelection";
+import { PaymentMethodSelect } from "@/components/features/sme/PaymentMethodSelect";
+import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const PAYMENT_METHODS: PaymentMethod[] = ["cash", "momo", "bank", "card", "cheque", "other"];
 
 export default function SMEBatchTransactionScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const sme = useSmeLedger();
   const { showError, showInfo } = useAppToast();
+  const draftItems = useSMELedgerStore((s) => s.draftBatchTransactions);
 
   const params = useLocalSearchParams<{
     type?: string;
     editId?: string;
+    draftId?: string;
+    prefillType?: string;
+    prefillDescription?: string;
+    prefillCategory?: string;
+    prefillAmount?: string;
+    prefillPaymentMethod?: string;
   }>();
+  // Pre-fill from a task suggestion. Only applies to a new entry.
+  const prefill = params.editId || params.draftId ? {} : parseSmePrefill(params);
+  const editingDraft = params.draftId
+    ? draftItems.find((draft) => draft.tempId === params.draftId) ?? null
+    : null;
   const editTransaction = params.editId
     ? sme.transactions.find((t) => t.id === params.editId)
     : null;
+  const editState = resolveSMETransactionEditState(params.editId, Boolean(editTransaction), sme.isLoading);
+  const isEditing = editState !== "create" || Boolean(params.draftId);
+  const lastUsedDefaults = useSMELedgerStore.getState();
+  const {
+    transactionType: initialTxType,
+    useLastUsedDefaults: shouldUseLastUsedDefaults,
+  } = resolveSMETransactionDefaults({
+    isEditing: Boolean(params.editId),
+    editingType: editTransaction?.type,
+    routeType: params.type ?? prefill.type,
+    lastUsedType: lastUsedDefaults.lastUsedType,
+  });
 
-  const [txType, setTxType] = useState<TransactionType>(
-    editTransaction?.type ?? (params.type as TransactionType) ?? "expense"
+  const [txType, setTxType] = useState<TransactionType>(editingDraft?.type ?? initialTxType);
+  const [amount, setAmount] = useState(editTransaction ? String(editTransaction.amount) : editingDraft ? String(editingDraft.amount) : prefill.amount ?? "");
+  const [description, setDescription] = useState(editTransaction?.description ?? editingDraft?.description ?? prefill.description ?? "");
+  const [category, setCategory] = useState(
+    editTransaction?.category ??
+      editingDraft?.category ??
+      prefill.category ??
+      (shouldUseLastUsedDefaults ? lastUsedDefaults.lastUsedCategory : null) ??
+      "",
   );
-  const [amount, setAmount] = useState(editTransaction ? String(editTransaction.amount) : "");
-  const [description, setDescription] = useState(editTransaction?.description ?? "");
-  const [category, setCategory] = useState(editTransaction?.category ?? "");
   const [transactionDate, setTransactionDate] = useState(
-    editTransaction?.transactionDate ?? new Date().toISOString().split("T")[0]
+    editTransaction?.transactionDate ?? editingDraft?.transactionDate ?? new Date().toISOString().split("T")[0]
   );
-  const [draftDate, setDraftDate] = useState<string | null>(null);
-  const [showDatePicker, setShowDatePicker] = useState(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod | null>(
-    editTransaction?.paymentMethod ?? null
+    editTransaction?.paymentMethod ??
+      editingDraft?.paymentMethod ??
+      prefill.paymentMethod ??
+      (shouldUseLastUsedDefaults ? lastUsedDefaults.lastUsedPaymentMethod : null) ??
+      null,
   );
-  const [vatApplicable, setVatApplicable] = useState(editTransaction?.vatApplicable ?? false);
-  const [notes, setNotes] = useState(editTransaction?.notes ?? "");
+  const [vatApplicable, setVatApplicable] = useState(editTransaction?.vatApplicable ?? editingDraft?.vatApplicable ?? false);
+  const [notes, setNotes] = useState(editTransaction?.notes ?? editingDraft?.notes ?? "");
+  const [auditReason, setAuditReason] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [showCategoryPicker, setShowCategoryPicker] = useState(false);
 
-  const amountInputRef = useRef<TextInput>(null);
-  const didPrefillLastUsedRef = useRef(false);
-
-  const draftItems = useSMELedgerStore((s) => s.draftBatchTransactions);
+  const amountInputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   const availableCategories = useMemo(() => {
     return sme.categories
       .filter((c) => c.type === txType)
       .map((c) => c.name);
   }, [sme.categories, txType]);
+  const selectedCategory = availableCategories.includes(category)
+    ? category
+    : availableCategories[0] ?? "";
 
   const lastEditHydrateKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
-    if (didPrefillLastUsedRef.current) return;
-    if (params.editId) return;
-    didPrefillLastUsedRef.current = true;
-    const { lastUsedType, lastUsedCategory, lastUsedPaymentMethod } =
-      useSMELedgerStore.getState();
-    if (lastUsedType) setTxType(lastUsedType);
-    if (lastUsedCategory) setCategory(lastUsedCategory);
-    if (lastUsedPaymentMethod) setPaymentMethod(lastUsedPaymentMethod);
-  }, [params.editId]);
-
-  useEffect(() => {
+    if (params.draftId) {
+      if (!editingDraft) return;
+      const key = `draft:${editingDraft.tempId}`;
+      if (lastEditHydrateKeyRef.current === key) return;
+      lastEditHydrateKeyRef.current = key;
+      setTxType(editingDraft.type);
+      setAmount(String(editingDraft.amount));
+      setDescription(editingDraft.description);
+      setCategory(editingDraft.category);
+      setTransactionDate(editingDraft.transactionDate);
+      setPaymentMethod(editingDraft.paymentMethod ?? null);
+      setVatApplicable(editingDraft.vatApplicable);
+      setNotes(editingDraft.notes ?? "");
+      return;
+    }
     if (!params.editId) {
       lastEditHydrateKeyRef.current = null;
       return;
@@ -117,19 +148,20 @@ export default function SMEBatchTransactionScreen() {
     setPaymentMethod(editTransaction.paymentMethod ?? null);
     setVatApplicable(editTransaction.vatApplicable);
     setNotes(editTransaction.notes ?? "");
-  }, [params.editId, editTransaction]);
-
-  useEffect(() => {
-    if (!category && availableCategories.length > 0) {
-      setCategory(availableCategories[0]);
-    }
-  }, [availableCategories, category]);
+    setAuditReason("");
+  }, [params.draftId, editingDraft, params.editId, editTransaction]);
 
   const vatPreview = useMemo(() => {
-    const num = parseFloat(amount);
-    if (isNaN(num) || num <= 0) return null;
+    if (
+      editTransaction && isUnchangedSMELegacyAmount(amount, editTransaction, vatApplicable)
+    ) {
+      const vat = editTransaction.vatAmount ?? 0;
+      return { vat, net: editTransaction.amount - vat };
+    }
+    const num = parseSMEAmountText(amount);
+    if (num === null || num <= 0) return null;
     return extractVAT(num);
-  }, [amount]);
+  }, [amount, editTransaction, vatApplicable]);
 
   /** Calendar bounds */
   const calendarBounds = useMemo(() => {
@@ -142,44 +174,32 @@ export default function SMEBatchTransactionScreen() {
   }, [txType]);
 
   const selectedMoment = useMemo((): Moment => {
-    const m = moment(draftDate ?? transactionDate, "YYYY-MM-DD", true);
+    const m = moment(transactionDate, "YYYY-MM-DD", true);
     return m.isValid() ? m : moment().startOf("day");
-  }, [transactionDate, draftDate]);
-
-  const dateDisplayLabel = useMemo(() => {
-    const m = moment(draftDate ?? transactionDate, "YYYY-MM-DD", true);
-    return m.isValid()
-      ? m.format("ddd, D MMM YYYY")
-      : (draftDate ?? transactionDate);
-  }, [transactionDate, draftDate]);
+  }, [transactionDate]);
 
   const handleCalendarChange = useCallback((date: Moment) => {
-    setDraftDate(date.format("YYYY-MM-DD"));
+    setTransactionDate(date.format("YYYY-MM-DD"));
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
   }, []);
 
-  const confirmDate = useCallback(() => {
-    if (draftDate) setTransactionDate(draftDate);
-    setShowDatePicker(false);
-    setDraftDate(null);
-  }, [draftDate]);
-
-  const cancelDate = useCallback(() => {
-    setShowDatePicker(false);
-    setDraftDate(null);
-  }, []);
-
-  const validateForm = () => {
-    const numAmount = parseFloat(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
-      setFormError("Enter a valid amount");
+  const validateForm = (allowUnchangedLegacyAmount = false) => {
+    const keepsLegacyAmount = Boolean(
+      allowUnchangedLegacyAmount &&
+      editTransaction && isUnchangedSMELegacyAmount(amount, editTransaction, vatApplicable)
+    );
+    const numAmount = keepsLegacyAmount
+      ? editTransaction?.amount ?? null
+      : parseSMEAmountText(amount);
+    if (numAmount === null || numAmount <= 0) {
+      setFormError("Enter a positive amount with up to two decimal places");
       return null;
     }
     if (!description.trim()) {
       setFormError("Enter a description");
       return null;
     }
-    if (!category) {
+    if (!selectedCategory) {
       setFormError("Select a category");
       return null;
     }
@@ -188,6 +208,7 @@ export default function SMEBatchTransactionScreen() {
   };
 
   const handleAddToList = () => {
+    if (isEditing) return;
     const numAmount = validateForm();
     if (numAmount === null) return;
 
@@ -201,7 +222,7 @@ export default function SMEBatchTransactionScreen() {
       type: txType,
       amount: numAmount,
       description: description.trim(),
-      category,
+      category: selectedCategory,
       transactionDate,
       paymentMethod,
       vatApplicable,
@@ -210,7 +231,7 @@ export default function SMEBatchTransactionScreen() {
     };
     useSMELedgerStore.getState().addToDraftBatch(item);
     useSMELedgerStore.getState().setLastUsedType(txType);
-    if (category) useSMELedgerStore.getState().setLastUsedCategory(category);
+    if (selectedCategory) useSMELedgerStore.getState().setLastUsedCategory(selectedCategory);
     if (paymentMethod) useSMELedgerStore.getState().setLastUsedPaymentMethod(paymentMethod);
 
     setAmount("");
@@ -227,24 +248,72 @@ export default function SMEBatchTransactionScreen() {
     useSMELedgerStore.getState().removeFromDraftBatch(tempId);
   }, []);
 
+  const handleEditDraft = useCallback((tempId: string) => {
+    router.push({ pathname: "/(sme)/batch-transaction", params: { draftId: tempId } });
+  }, [router]);
+
   const handleSaveAll = async () => {
-    // If editing a single existing transaction
-    if (editTransaction) {
+    if (params.draftId && !editingDraft) {
+      setFormError("This draft is unavailable. Return to batch review and refresh the list.");
+      return;
+    }
+    if (isEditing && !editTransaction && !editingDraft) {
+      setFormError("This transaction is unavailable. Return to the ledger and refresh before editing.");
+      return;
+    }
+    if (editingDraft) {
       const numAmount = validateForm();
       if (numAmount === null) return;
       setIsSaving(true);
+      useSMELedgerStore.getState().updateDraftBatch(editingDraft.tempId, {
+        type: txType,
+        amount: numAmount,
+        description: description.trim(),
+        category: selectedCategory,
+        transactionDate,
+        paymentMethod,
+        vatApplicable,
+        vatAmount: calculateVAT(numAmount, vatApplicable),
+        notes: notes.trim() || null,
+      });
+      showInfo("Draft updated", "Review it again before confirming the batch.");
+      setIsSaving(false);
+      router.back();
+      return;
+    }
+    // If editing a single existing transaction
+    if (editTransaction) {
+      const numAmount = validateForm(true);
+      if (numAmount === null) return;
+      if (auditReason.trim().length < 3) {
+        setFormError("Enter why this transaction is being corrected (at least 3 characters).");
+        return;
+      }
+      setIsSaving(true);
       try {
-        await sme.updateTransaction(editTransaction.id, {
+        const updateResult = await sme.updateTransaction(editTransaction.id, {
           type: txType,
           amount: numAmount,
           description: description.trim(),
-          category,
+          category: selectedCategory,
           transactionDate,
           paymentMethod,
           vatApplicable,
+          auditReason: auditReason.trim(),
           notes: notes.trim() || null,
         });
-        showInfo("Updated", "Transaction updated successfully");
+        const needsConflictReview = !updateResult.synced && Boolean(updateResult.error) &&
+          /changed on another device|no longer available/i.test(updateResult.error ?? "");
+        showInfo(
+          updateResult.noOp ? "No changes made" : updateResult.synced ? "Updated" : needsConflictReview ? "Correction needs review" : "Saved on this device",
+          updateResult.noOp
+            ? "The transaction is unchanged, so no correction was recorded."
+            : updateResult.synced
+              ? "Transaction updated and correction history saved."
+              : needsConflictReview
+                ? "Open transaction details to keep your change or use the saved version."
+                : "Your correction is queued and will sync when you reconnect.",
+        );
         setIsSaving(false);
         router.back();
       } catch {
@@ -264,7 +333,7 @@ export default function SMEBatchTransactionScreen() {
           type: txType,
           amount: numAmount,
           description: description.trim(),
-          category,
+          category: selectedCategory,
           transactionDate,
           paymentMethod,
           vatApplicable,
@@ -287,19 +356,19 @@ export default function SMEBatchTransactionScreen() {
     // Batch Save — include current row when it is complete so count matches "Save All" label
     setIsSaving(true);
     try {
-      const numAmount = parseFloat(amount);
+      const numAmount = parseSMEAmountText(amount);
       const formComplete =
-        !Number.isNaN(numAmount) &&
+        numAmount !== null &&
         numAmount > 0 &&
         description.trim().length > 0 &&
-        category.length > 0;
+        selectedCategory.length > 0;
       if (formComplete) {
         const vatAmount = calculateVAT(numAmount, vatApplicable);
         const item: Omit<DraftSMETransaction, "tempId"> = {
           type: txType,
           amount: numAmount,
           description: description.trim(),
-          category,
+          category: selectedCategory,
           transactionDate,
           paymentMethod,
           vatApplicable,
@@ -308,7 +377,7 @@ export default function SMEBatchTransactionScreen() {
         };
         useSMELedgerStore.getState().addToDraftBatch(item);
         useSMELedgerStore.getState().setLastUsedType(txType);
-        if (category) useSMELedgerStore.getState().setLastUsedCategory(category);
+        if (selectedCategory) useSMELedgerStore.getState().setLastUsedCategory(selectedCategory);
         if (paymentMethod) useSMELedgerStore.getState().setLastUsedPaymentMethod(paymentMethod);
         setAmount("");
         setDescription("");
@@ -399,6 +468,15 @@ export default function SMEBatchTransactionScreen() {
             {item.type === "income" ? "+" : "-"}₵{formatCurrency(item.amount)}
           </Text>
           <Pressable
+            onPress={() => handleEditDraft(item.tempId)}
+            style={styles.removeBtn}
+            hitSlop={8}
+            accessibilityLabel={`Edit ${item.description}`}
+            accessibilityRole="button"
+          >
+            <Pencil size={14} color="#6EE7B7" />
+          </Pressable>
+          <Pressable
             onPress={() => handleRemoveItem(item.tempId)}
             style={styles.removeBtn}
             hitSlop={8}
@@ -410,7 +488,7 @@ export default function SMEBatchTransactionScreen() {
         </View>
       </View>
     ),
-    [handleRemoveItem]
+    [handleEditDraft, handleRemoveItem]
   );
 
   return (
@@ -420,8 +498,8 @@ export default function SMEBatchTransactionScreen() {
     >
       <StandardHeader
         title={
-          editTransaction
-            ? "Edit Transaction"
+          isEditing
+            ? editingDraft ? "Edit Draft" : "Edit Transaction"
             : draftItems.length > 0
               ? `Batch · ${draftItems.length} items`
               : "New Transaction"
@@ -433,9 +511,12 @@ export default function SMEBatchTransactionScreen() {
             key="save"
             onPress={handleSaveAll}
             hitSlop={12}
-            disabled={isSaving}
+            disabled={isSaving || (isEditing && !editTransaction && !editingDraft)}
+            accessibilityRole="button"
+            accessibilityLabel="Save transactions"
+            className={`w-11 h-11 rounded-full items-center justify-center ${isSaving ? "bg-slate-700" : "bg-emerald-500"}`}
           >
-            <Check color={isSaving ? "#6B7280" : "#10B981"} size={24} />
+            <Check color={isSaving ? "#94A3B8" : "#020617"} size={22} strokeWidth={2.5} />
           </Pressable>,
         ]}
       />
@@ -443,13 +524,36 @@ export default function SMEBatchTransactionScreen() {
       <KeyboardCenteringScrollView
         contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" {...headerScrollIndicator}
       >
         <View style={{ height: insets.top + (DEFAULT_STANDARD_HEIGHT || 64) }} />
+
+        {/* Hidden once the form was opened from a suggestion: the user has already acted on it. */}
+        {!isEditing && Object.keys(prefill).length === 0 ? (
+          <View style={{ paddingHorizontal: 20, marginBottom: 8 }}>
+            <SmeTaskSuggestion type={txType} excludeDescription={description} />
+          </View>
+        ) : null}
+
+        {isEditing && !editTransaction && !editingDraft ? (
+          <View accessibilityRole="alert" style={styles.editUnavailable}>
+            <Text style={styles.editUnavailableTitle}>
+              {editState === "loading" ? "Loading transaction…" : "Transaction unavailable"}
+            </Text>
+            {editState !== "loading" ? (
+              <Text style={styles.editUnavailableBody}>
+                This edit can’t be saved as a new transaction. Return to the ledger, refresh, and open the transaction again.
+              </Text>
+            ) : null}
+          </View>
+        ) : null}
 
         {/* Type Toggle */}
         <View style={styles.typeToggle} className="mb-4">
           <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: txType === "income" }}
+            accessibilityLabel="Income transaction"
             style={[styles.typePill, txType === "income" && styles.typePillIncome]}
             onPress={() => {
               setTxType("income");
@@ -463,6 +567,9 @@ export default function SMEBatchTransactionScreen() {
             </Text>
           </Pressable>
           <Pressable
+            accessibilityRole="radio"
+            accessibilityState={{ selected: txType === "expense" }}
+            accessibilityLabel="Expense transaction"
             style={[styles.typePill, txType === "expense" && styles.typePillExpense]}
             onPress={() => {
               setTxType("expense");
@@ -510,68 +617,32 @@ export default function SMEBatchTransactionScreen() {
           />
         </View>
 
-        {/* Date */}
+        {/* Category */}
         <View className="mt-6">
-          <Text style={styles.label}>Date</Text>
+          <Text style={styles.label}>Category</Text>
           <Pressable
-            onPress={() => setShowDatePicker(true)}
-            className="flex-row items-center justify-between mt-2 px-4 py-4 rounded-2xl bg-white/5 border border-white/10 active:bg-white/10 transition-colors"
+            accessibilityRole="button"
+            accessibilityLabel={`Category, ${selectedCategory || "none selected"}`}
+            style={styles.dialogCategoryItem}
+            className="mt-2"
+            onPress={() => setShowCategoryPicker(true)}
           >
-            <Text style={{ color: "#F1F5F9", fontSize: 16, fontWeight: "500" }}>{dateDisplayLabel}</Text>
-            <ChevronRight color="#94A3B8" size={20} />
+            <Text style={styles.dialogCategoryText}>
+              {selectedCategory || "Select a category"}
+            </Text>
           </Pressable>
         </View>
 
-        <CediCalendarPickerModal
-          visible={showDatePicker}
-          onRequestClose={cancelDate}
-          title="Select date"
-          subtitle={
-            txType === "expense"
-              ? "Expense entries can’t be dated in the future."
-              : "Pick the day this income should appear on your ledger."
-          }
-          footer={
-            <View style={{ flexDirection: "row", gap: 12, marginTop: 16, flexWrap: "wrap", justifyContent: "space-between" }}>
-              <Pressable
-                style={{ flex: 1, backgroundColor: "rgba(148, 163, 184, 0.12)", borderWidth: 1, borderColor: "rgba(148, 163, 184, 0.25)", paddingVertical: 14, borderRadius: 999, alignItems: "center" }}
-                onPress={cancelDate}
-              >
-                <Text style={{ color: "#E2E8F0", fontSize: 15, fontWeight: "600" }}>Cancel</Text>
-              </Pressable>
-              <Pressable
-                style={{ flex: 1, backgroundColor: "rgba(16, 185, 129, 0.2)", borderWidth: 1, borderColor: "rgba(52, 211, 153, 0.35)", paddingVertical: 14, borderRadius: 999, alignItems: "center" }}
-                onPress={confirmDate}
-              >
-                <Text style={{ color: "#6EE7B7", fontSize: 15, fontWeight: "700" }}>Confirm</Text>
-              </Pressable>
-            </View>
-          }
-        >
-          <Calendar
-            selected={selectedMoment}
-            onChange={handleCalendarChange}
-            minDate={calendarBounds.minDate}
-            maxDate={calendarBounds.maxDate}
-            showArrows
-            style={cediCalendarPickerStyles.calendarWrap}
-            barView={cediCalendarPickerStyles.calendarBar}
-            barText={cediCalendarPickerStyles.calendarBarText}
-            stageView={cediCalendarPickerStyles.calendarStage}
-            dayHeaderText={cediCalendarPickerStyles.calendarDayHeader}
-            dayRowView={cediCalendarPickerStyles.calendarDayRow}
-            dayText={cediCalendarPickerStyles.calendarDayText}
-            dayTodayText={cediCalendarPickerStyles.calendarDayToday}
-            daySelectedText={cediCalendarPickerStyles.calendarDaySelected}
-            daySelectedView={cediCalendarPickerStyles.calendarDaySelectedView}
-            dayDisabledText={cediCalendarPickerStyles.calendarDayDisabled}
-            monthText={cediCalendarPickerStyles.calendarMonthText}
-            monthDisabledText={cediCalendarPickerStyles.calendarMonthDisabled}
-            monthSelectedText={cediCalendarPickerStyles.calendarMonthSelected}
-            yearMinTintColor="#34D399"
-            yearMaxTintColor="#475569"
+        {/* Date */}
+        <View className="mt-6">
+          <Text style={styles.label}>Date</Text>
+          <NativeDateSelection
+            value={selectedMoment.toDate()}
+            onChange={(date) => handleCalendarChange(moment(date))}
+            minimumDate={calendarBounds.minDate.toDate()}
+            maximumDate={calendarBounds.maxDate.toDate()}
           />
-        </CediCalendarPickerModal>
+        </View>
 
         <AppDialog
           visible={showCategoryPicker}
@@ -585,9 +656,12 @@ export default function SMEBatchTransactionScreen() {
             {availableCategories.map((cat) => (
               <Pressable
                 key={cat}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: selectedCategory === cat }}
+                accessibilityLabel={`${cat}${selectedCategory === cat ? ", selected" : ""}`}
                 style={[
                   styles.dialogCategoryItem,
-                  category === cat && styles.dialogCategoryItemActive
+                  selectedCategory === cat && styles.dialogCategoryItemActive
                 ]}
                 onPress={() => {
                   setCategory(cat);
@@ -598,11 +672,11 @@ export default function SMEBatchTransactionScreen() {
               >
                 <Text style={[
                   styles.dialogCategoryText,
-                  category === cat && styles.dialogCategoryTextActive
+                  selectedCategory === cat && styles.dialogCategoryTextActive
                 ]}>
                   {cat}
                 </Text>
-                {category === cat && (
+                {selectedCategory === cat && (
                   <Check size={18} color="#10B981" />
                 )}
               </Pressable>
@@ -613,23 +687,14 @@ export default function SMEBatchTransactionScreen() {
         {/* Payment Method */}
         <View className="mt-6">
           <Text style={styles.label}>Payment Method</Text>
-          <View style={styles.methodRow} className="mt-2">
-            {PAYMENT_METHODS.map((m) => (
-              <Pressable
-                key={m}
-                style={[styles.methodPill, paymentMethod === m && styles.methodPillActive]}
-                onPress={() => setPaymentMethod(m === paymentMethod ? null : m)}
-              >
-                <Text
-                  style={[
-                    styles.methodText,
-                    paymentMethod === m && styles.methodTextActive,
-                  ]}
-                >
-                  {PAYMENT_METHOD_LABELS[m]}
-                </Text>
-              </Pressable>
-            ))}
+          <View className="mt-2">
+            <PaymentMethodSelect
+              accessibilityLabel="Payment method"
+              value={paymentMethod}
+              placeholder="Select a payment method"
+              options={PAYMENT_METHODS.map((m) => ({ id: m, label: PAYMENT_METHOD_LABELS[m] }))}
+              onSelect={(id) => setPaymentMethod(id as PaymentMethod)}
+            />
           </View>
         </View>
 
@@ -642,6 +707,7 @@ export default function SMEBatchTransactionScreen() {
             </Text>
           </View>
           <Switch
+            accessibilityLabel="VAT applicable to this transaction"
             value={vatApplicable}
             onValueChange={setVatApplicable}
             trackColor={{ false: "#374151", true: "#10B981" }}
@@ -650,6 +716,25 @@ export default function SMEBatchTransactionScreen() {
         </View>
 
         {/* Notes */}
+        {editTransaction ? (
+          <View className="mt-6">
+            <AppTextField
+              label="Correction reason (required)"
+              placeholder="Explain what changed..."
+              value={auditReason}
+              onChangeText={setAuditReason}
+              multiline
+              numberOfLines={2}
+              inputClassName="min-h-[80px] py-3"
+              accessibilityLabel="Reason for correcting this transaction"
+              returnKeyType="done"
+            />
+            <Text style={styles.hint}>
+              This reason and the before-and-after values will be kept in the ledger history.
+            </Text>
+          </View>
+        ) : null}
+
         <View className="mt-6">
           <AppTextField
             label="Notes (optional)"
@@ -665,12 +750,23 @@ export default function SMEBatchTransactionScreen() {
         </View>
 
         {formError ? (
-          <Text style={styles.errorText}>{formError}</Text>
+          <Text accessibilityRole="alert" accessibilityLiveRegion="assertive" style={styles.errorText}>{formError}</Text>
         ) : null}
 
         {/* Buttons Section */}
         <View className="mt-8 gap-4">
-          {!editTransaction && (
+          {!isEditing && draftItems.length > 0 ? (
+            <Pressable
+              onPress={() => router.push("/(sme)/scan-receipt")}
+              accessibilityRole="button"
+              accessibilityLabel="Scan another receipt into this batch"
+              className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-slate-800/80 border border-slate-700/50"
+            >
+              <Plus size={18} color="#10B981" />
+              <Text className="text-emerald-400 font-bold text-base">Scan another receipt</Text>
+            </Pressable>
+          ) : null}
+          {!isEditing && (
             <Pressable
               onPress={handleAddToList}
               className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-slate-800/80 border border-slate-700/50 active:bg-slate-700/80"
@@ -687,15 +783,17 @@ export default function SMEBatchTransactionScreen() {
             <Text className="text-slate-900 font-bold text-base">
               {editTransaction
                 ? "Update Transaction"
+                : editingDraft
+                  ? "Save Draft Changes"
                 : draftItems.length > 0
-                  ? `Save All (${draftItems.length + (amount && description && category ? 1 : 0)})`
+                  ? `Save All (${draftItems.length + (amount && description && selectedCategory ? 1 : 0)})`
                   : "Save Transaction"}
             </Text>
           </PrimaryButton>
         </View>
 
         {/* Draft List */}
-        {!editTransaction && draftItems.length > 0 && (
+        {!isEditing && draftItems.length > 0 && (
           <View style={styles.listSection}>
             <View style={styles.listHeader}>
               <Text style={styles.listHeaderTitle}>Added ({draftItems.length})</Text>
@@ -736,12 +834,31 @@ export default function SMEBatchTransactionScreen() {
 }
 
 const styles = StyleSheet.create({
+  editUnavailable: {
+    marginBottom: 16,
+    padding: 14,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "rgba(251, 191, 36, 0.35)",
+    backgroundColor: "rgba(120, 53, 15, 0.18)",
+    gap: 6,
+  },
+  editUnavailableTitle: {
+    color: "#FDE68A",
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  editUnavailableBody: {
+    color: "#CBD5E1",
+    fontSize: 13,
+    lineHeight: 19,
+  },
   container: {
     flex: 1,
     backgroundColor: "#000",
   },
   scrollContent: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 60,
     gap: 12,
   },

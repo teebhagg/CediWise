@@ -1,5 +1,6 @@
 import { Pencil } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { Card } from '../../Card';
 
 interface BudgetCycle {
@@ -37,7 +38,7 @@ export function BudgetCurrentCycleCard({
   if (!cycle) return null;
 
   return (
-    <Card className="">
+    <Card>
       <View className="flex-row justify-between items-center">
         <Text className="text-white text-lg font-semibold">Current cycle</Text>
         <Pressable
@@ -56,12 +57,12 @@ export function BudgetCurrentCycleCard({
         (cycle.rolloverFromPrevious.needs > 0 ||
           cycle.rolloverFromPrevious.wants > 0 ||
           cycle.rolloverFromPrevious.savings > 0) && (
-          <View className="mt-2 px-3 py-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+          <Card tone="accent" padding="sm" className="mt-2">
             <Text className="text-emerald-300 text-xs font-medium">Unspent carried forward</Text>
             <Text className="text-slate-400 text-[11px] mt-0.5">
               Savings ₵{Math.round(cycle.rolloverFromPrevious.savings).toLocaleString()}
             </Text>
-          </View>
+          </Card>
         )}
       <View className="mt-3 flex-row flex-wrap gap-2.5">
         <View className="px-2.5 py-2 rounded-full bg-emerald-500/20 border border-emerald-500/30">

@@ -58,6 +58,7 @@ export function usePeriodicFeedbackPrompt({
   /** True while the home screen focus effect is mounted (cleanup ≈ real blur; deps kept stable). */
   const focusActiveRef = useRef(false);
   const submitInFlightRef = useRef(false);
+  const awaitingReadyRef = useRef(false);
 
   useEffect(() => {
     modalVisibleRef.current = modalVisible;
@@ -105,9 +106,12 @@ export function usePeriodicFeedbackPrompt({
       !onboardingLoaded ||
       tourEligibleFirstRun
     ) {
+      // Not ready yet (profile or onboarding still loading): retry once they are.
+      awaitingReadyRef.current = true;
       return;
     }
 
+    awaitingReadyRef.current = false;
     let state: FeedbackPromptPersisted;
     try {
       state = await loadFeedbackPromptState(userId);
@@ -184,6 +188,13 @@ export function usePeriodicFeedbackPrompt({
 
   const evaluateAndMaybeScheduleRef = useRef(evaluateAndMaybeSchedule);
   evaluateAndMaybeScheduleRef.current = evaluateAndMaybeSchedule;
+
+  // Re-run the focus evaluation once its gates become ready (one bump per focus).
+  useEffect(() => {
+    if (!awaitingReadyRef.current || !focusActiveRef.current) return;
+    if (!userId || !userEmail?.trim() || authLoading || isHomeLoading || !setupCompleted || !onboardingLoaded || tourEligibleFirstRun) return;
+    void evaluateAndMaybeScheduleRef.current();
+  }, [userId, userEmail, authLoading, isHomeLoading, setupCompleted, onboardingLoaded, tourEligibleFirstRun]);
 
   useFocusEffect(
     useCallback(() => {

@@ -50,7 +50,7 @@ export const tourTokens = {
 } as const;
 
 /** Delay before starting tour (allows layout to settle). */
-export const TOUR_START_DELAY_MS = 500;
+export const TOUR_START_DELAY_MS = 150;
 
 /** Horizontal offset for card when targeting profile/learn tab (aligns with tab icon). */
 export const TOUR_CARD_OFFSET_X = -35;

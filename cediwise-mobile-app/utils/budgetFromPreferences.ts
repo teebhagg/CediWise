@@ -5,6 +5,7 @@ import type {
   LifeStage,
 } from "@/types/budget";
 import type { ProfileVitals } from "@/utils/profileVitals";
+import type { TaxConfig } from "@/utils/taxSync";
 
 export function profileLifeStagePhrase(stage: LifeStage | null): string {
   if (!stage) return "current";
@@ -46,7 +47,8 @@ export function hasMeaningfulPreferenceSignals(profile: ProfileVitals): boolean 
  * Percents are 0..1 and sum to 1 from the underlying engine.
  */
 export function computeIntelligentAllocationFromProfile(
-  profile: ProfileVitals
+  profile: ProfileVitals,
+  taxConfig?: TaxConfig,
 ): { needsPct: number; wantsPct: number; savingsPct: number } {
   const result = computeIntelligentStrategy({
     stableSalary: profile.stable_salary,
@@ -61,6 +63,7 @@ export function computeIntelligentAllocationFromProfile(
     incomeFrequency: profile.income_frequency,
     spendingStyle: profile.spending_style,
     financialPriority: profile.financial_priority,
+    taxConfig,
   });
   return {
     needsPct: result.needsPct,

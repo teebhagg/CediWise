@@ -51,3 +51,22 @@ Wiring lived in `useBudgetScreenState` (effect + confirm/dismiss handlers) and `
 2. Let AI explain *why* the split differs and propose a one-tap apply (with undo).
 3. Tie into **recompute engine** / `BudgetReallocationBanner` rather than a separate preference pipeline.
 4. Revisit 5pp threshold and per-cycle skip semantics for multi-device sync.
+
+---
+
+## Batch category uploads during setup (fix 3)
+
+**Status:** Deferred (2026-11-27)  
+**Priority:** Low (revisit if the setup save still feels slow)
+
+### What it is
+
+The setup wizard (`app/vitals/index.tsx`) uploads new budget categories one request at a time through the offline sync queue. Send them in one batch instead.
+
+### Why it matters
+
+After the two earlier fixes, a setup save took about 7.9 s from first to last API request (single run, simulator, local Supabase); 16 of its 20 requests were categories.
+
+### Risk / what to keep
+
+Changes the offline queue (`enqueueMutation` / `trySyncMutation`): keep write order (cycle before categories), retry and offline behaviour, and user scoping. Partial-failure retries must not duplicate categories.

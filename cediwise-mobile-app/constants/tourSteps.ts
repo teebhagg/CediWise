@@ -15,6 +15,7 @@ export const STEPS_ORDER = [
   "state1-budget-personalization",
   "state1-budget-payday",
   "state2-home-vitals",
+  "state2-home-vault",
   "state2-home-activities",
   "state2-budget-overview",
   "state2-budget-tools",
@@ -57,3 +58,11 @@ export const ONBOARDING_STEP_GROUPS: Record<string, OnboardingStepGroup> = {
 export const ONBOARDING_END_STEP_KEYS = new Set(
   Object.values(ONBOARDING_STEP_GROUPS).flatMap((group) => group.endsAt)
 );
+
+/** Each segment starts at its own first step; Back must not be offered there. */
+export const ONBOARDING_SEGMENT_FIRST_STEP_KEYS: ReadonlySet<string> = new Set(
+  Object.values(ONBOARDING_STEP_GROUPS).map((group) => group.firstStep),
+);
+
+/** Segment ends that hand off to the next tour segment, so their button says Next, not Finish. */
+export const ONBOARDING_CONTINUING_END_KEYS: ReadonlySet<string> = new Set(["state2-home-activities"]);

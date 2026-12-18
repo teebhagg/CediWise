@@ -1,7 +1,16 @@
 import * as Haptics from "expo-haptics";
+import {
+  BUDGET_AGGREGATE_MUTATION_KINDS,
+  hasBudgetAggregateMutation,
+  hasPendingBudgetAggregateMutation,
+} from "../utils/budgetAggregateMutations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform } from "react-native";
 
+import {
+  NO_CYCLE_AGGREGATES,
+  useBudgetAggregateStore,
+} from "../stores/budgetAggregateStore";
 import { useBudgetStore } from "../stores/budgetStore";
 import { useVaultStore } from "../stores/vaultStore";
 import { usePersonalizationStore } from "../stores/personalizationStore";
@@ -12,6 +21,7 @@ import type {
   BudgetBucket,
   BudgetCategory,
   BudgetCycle,
+  BudgetHistoryCoverage,
   BudgetEngineMode,
   BudgetEnforcement,
   BudgetMutation,
@@ -21,6 +31,18 @@ import type {
   IncomeSource,
   IncomeSourceType,
 } from "../types/budget";
+import type { BudgetCycleAggregate } from "../utils/budgetAggregateApi";
+import {
+  readBudgetCycleTotals,
+  readBudgetRolloverIncomeRevision,
+} from "../utils/budgetAggregateApi";
+import { readBudgetHistoryRevision } from "../utils/budgetHistoryApi";
+import {
+  markBudgetAggregatePending,
+  type BudgetAggregateState,
+  isBudgetAggregateDisplayable,
+} from "../utils/budgetAggregateState";
+import { computeLocalCycleTotals } from "../utils/budgetLocalTotals";
 import { logActivity } from "../utils/activityLog";
 import {
   findPrimaryIncomeSource,
@@ -38,10 +60,13 @@ import {
   DEFAULT_BUDGET_ENFORCEMENT,
   normalizeBudgetEnforcement,
 } from "../utils/budgetPlanConstants";
-import { hydrateBudgetStateFromRemote } from "../utils/budgetHydrate";
-import { recalculateBudgetFromAllocations } from "../utils/budgetRecalc";
+import { hydrateBudgetStateWithRetry, hydrateBudgetStateFromRemote, type HydrateResult } from "../utils/budgetHydrate";
+import { retryOnStateRevisionChange, selectMutationBase } from "../utils/budgetMutationBase";
+import { resolveBudgetTransactionForMutation } from "../utils/budgetMutationRecovery";
+import { getCategoriesToSync, recalculateBudgetFromAllocations } from "../utils/budgetRecalc";
 import {
   clearBudgetLocal,
+  commitBudgetMutations,
   createEmptyBudgetState,
   enqueueMutation,
   loadBudgetQueue,
@@ -50,8 +75,10 @@ import {
 import {
   flushBudgetQueue,
   flushBudgetQueueUntilMutationIdsCleared,
+  SYNC_WAIT_TIMEOUT_ERROR,
   syncCycleDirect,
   trySyncMutation,
+  trySyncMutationWithin,
 } from "../utils/budgetSync";
 import {
   getMonthlyDisposableIncome,
@@ -67,17 +94,25 @@ import {
   writePersonalizationStatusCache,
 } from "../utils/profileVitals";
 import { addMonths, computeNextCycleFromPrevious } from "../utils/nextCycle";
-import {
-  getActiveTaxConfig,
-  GHANA_TAX_FALLBACK_2026,
-  type TaxConfig,
-} from "../utils/taxSync";
-import { reportError } from "../utils/telemetry";
+import type { TaxConfig } from "../utils/taxSync";
+import { useTaxConfig } from "./useTaxConfig";
 import { uuidv4 } from "../utils/uuid";
+import { selectActiveBudgetCycle } from "../utils/budgetCycleSelector";
+import { calculateRolloverAmount, roundMoneyExact } from "../utils/vaultCalculator";
+import { prorateMonthlyIncomeForCycle } from "../utils/budgetCycleRollover";
+import { log } from "../utils/logger";
 
 function makeQueueId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
+
+const BUDGET_INCOME_MUTATION_KINDS = new Set(["upsert_income_source", "delete_income_source"]);
+
+
+function hasPendingBudgetIncomeMutation(): boolean {
+  return (useBudgetStore.getState().queue?.items ?? []).some((item) => BUDGET_INCOME_MUTATION_KINDS.has(item.kind));
+}
+
 
 function toISODate(d: Date) {
   const yyyy = d.getFullYear();
@@ -96,6 +131,11 @@ function paydayDateForMonth(base: Date, paydayDay: number) {
   const day = Math.min(Math.max(1, paydayDay), lastDayOfMonth(year, month));
   return new Date(year, month, day, 12, 0, 0, 0);
 }
+
+/** A save is queued before the sync attempt, so the UI stops waiting after this long. */
+// Short window: a fast server answer (success or conflict) still reaches the sheet;
+// a slow or offline write is already durable in the queue and shows as pending.
+const SAVE_SYNC_WAIT_MS = 1_500;
 
 export function computePaydayCycle(today: Date, paydayDay: number) {
   const thisMonthPayday = paydayDateForMonth(today, paydayDay);
@@ -136,6 +176,9 @@ function categoryToPayload(cat: BudgetCategory): Record<string, unknown> {
 export type UseBudgetReturn = {
   state: BudgetState | null;
   queue: BudgetQueue | null;
+  historyHydration: { status: "idle" | "loading" | "partial" | "complete" | "error" | "unavailable"; error: string | null };
+  historyCoverage: BudgetHistoryCoverage | null;
+  cycleAggregates: Record<string, BudgetAggregateState<BudgetCycleAggregate>>;
   isLoading: boolean;
   /** True from sync run start until the last item in the current pass is attempted (UI updates only on this boundary). */
   isSyncing: boolean;
@@ -154,9 +197,9 @@ export type UseBudgetReturn = {
     needsLimit: number;
     wantsLimit: number;
     savingsLimit: number;
-    spentTotal: number;
-    unspentThisMonth: number;
-    spentByBucket: Record<BudgetBucket, number>;
+    spentTotal: number | null;
+    unspentThisMonth: number | null;
+    spentByBucket: Record<BudgetBucket, number | null>;
   } | null;
   setupBudget: (params: {
     paydayDay: number;
@@ -176,9 +219,8 @@ export type UseBudgetReturn = {
       limitAmount: number;
     }[];
     lifeStage?: "student" | "young_professional" | "family" | "retiree" | null;
-    seedMode?: BudgetSeedMode;
     skipPlanValidation?: boolean;
-  }) => Promise<void>;
+  }) => Promise<{ mutationIds: string[]; syncError?: string } | undefined>;
   computeNewCyclePreview: () => {
     rollover: { needs: number; wants: number; savings: number };
     savingsCategories: { id: string; name: string }[];
@@ -213,7 +255,7 @@ export type UseBudgetReturn = {
     type: IncomeSourceType;
     amount: number;
     applyDeductions: boolean;
-  }) => Promise<{ syncError?: string } | void>;
+  }) => Promise<{ mutationIds: string[]; syncError?: string } | undefined>;
   updateIncomeSource: (
     incomeSourceId: string,
     patch: {
@@ -222,7 +264,7 @@ export type UseBudgetReturn = {
       amount: number;
       applyDeductions: boolean;
     },
-  ) => Promise<{ syncError?: string } | void>;
+  ) => Promise<{ mutationIds: string[]; syncError?: string } | undefined>;
   addTransaction: (params: {
     bucket: BudgetBucket;
     categoryId?: string | null;
@@ -240,9 +282,12 @@ export type UseBudgetReturn = {
       amount: number;
       note?: string;
       occurredAt?: string;
+      expectedVersion?: number;
+      /** The row the user is editing, so an offline edit can queue without a lookup. */
+      seenRow?: BudgetTransaction;
     },
-  ) => Promise<void>;
-  deleteTransaction: (id: string) => Promise<void>;
+  ) => Promise<{ saved: true; syncError?: undefined } | { syncError: string; retryable?: boolean } | void>;
+  deleteTransaction: (id: string, expectedVersion?: number, seenRow?: BudgetTransaction) => Promise<{ syncError?: string } | undefined | void>;
   deleteIncomeSource: (
     incomeSourceId: string,
   ) => Promise<{ syncError?: string } | void>;
@@ -282,8 +327,8 @@ export type UseBudgetReturn = {
   /** Delete all budget data on server then clear local; optionally clear profile (payday, interests). */
   deleteAllBudgetData: (removeProfile: boolean) => Promise<void>;
   syncNow: () => Promise<void>;
-  hydrateFromRemote: (options?: { force?: boolean }) => Promise<void>;
-  recalculateBudget: (overrideState?: BudgetState) => Promise<void>;
+  hydrateFromRemote: (options?: { force?: boolean }) => Promise<HydrateResult | undefined>;
+  recalculateBudget: (overrideState?: BudgetState) => Promise<string[]>;
   retryMutation: (id: string) => Promise<void>;
   clearLocal: () => Promise<void>;
   reload: () => Promise<void>;
@@ -297,9 +342,15 @@ export type UseBudgetReturn = {
 
 export function useBudget(userId?: string | null): UseBudgetReturn {
   const store = useBudgetStore();
-  const { state, queue, isLoading, isSyncing, lastSyncRunEndedAt, retryIn } =
+  const { state, queue, isLoading, isSyncing, lastSyncRunEndedAt, retryIn, hydrationStatus } =
     store;
   const retryIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const retryAttemptRef = useRef(0);
+  const syncNowRef = useRef<(() => Promise<void>) | null>(null);
+  // Loaded once by `useBudgetAggregateSync`; every instance only reads it.
+  const cycleAggregates = useBudgetAggregateStore((store) =>
+    store.userId === (userId ?? null) ? store.cycleAggregates : NO_CYCLE_AGGREGATES,
+  );
 
   const clearSyncRunResult = useCallback(() => {
     useBudgetStore.getState().clearSyncRunResult();
@@ -326,33 +377,32 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     await useBudgetStore.getState().reload();
   }, []);
 
+  const hydrateFromRemote = useCallback(
+    async (options?: { force?: boolean }) => {
+      if (!userId || useBudgetStore.getState().userId !== userId) return undefined;
+      const res = await hydrateBudgetStateWithRetry(() => hydrateBudgetStateFromRemote(userId, {
+        onStatus: (status, error) => {
+          useBudgetStore.getState().setHydrationStatus(userId, status, error);
+        },
+      }));
+      if (res.ok && res.hydrated) {
+        // Ensure we re-read (and update derived totals/cycle) after hydration.
+        await reload();
+      }
+      return res;
+    },
+    [reload, userId],
+  );
+
   useEffect(() => {
-    void useBudgetStore.getState().initForUser(userId ?? null);
+    void useBudgetStore.getState().initForUser(userId ?? null).catch((error) => {
+      log.error("[budget] local store initialization failed", error);
+    });
   }, [userId]);
 
   const pendingCount = queue?.items.length ?? 0;
 
-  const [taxConfig, setTaxConfig] = useState<TaxConfig | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    void getActiveTaxConfig()
-      .then((tc) => {
-        if (!cancelled) setTaxConfig(tc);
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          reportError(e, {
-            feature: "budget",
-            operation: "tax_config_load",
-          });
-          setTaxConfig(GHANA_TAX_FALLBACK_2026);
-        }
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+  const taxConfig = useTaxConfig();
 
   const recurringSnapshot = useRecurringExpensesStore(
     (s) => s.recurringExpenses,
@@ -368,14 +418,15 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
 
   const activeCycle: BudgetCycle | null = useMemo(() => {
     if (!state) return null;
-    // Prefer most recent cycle (by start_date)
-    const sorted = [...state.cycles].sort(
-      (a, b) =>
-        new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
-    );
-    return sorted[0] ?? null;
+    return selectActiveBudgetCycle(state.cycles);
   }, [state]);
 
+  const aggregateMutationItems = useMemo(
+    () => (queue?.items ?? []).filter((item) => [
+      ...BUDGET_AGGREGATE_MUTATION_KINDS,
+    ].includes(item.kind)),
+    [queue?.items],
+  );
   const cycle = useMemo(() => {
     if (!state?.prefs?.paydayDay) return null;
     const { start, end } = computePaydayCycle(
@@ -409,21 +460,19 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     const wantsLimit = limitsBase * activeCycle.wantsPct;
     const savingsLimit = limitsBase * activeCycle.savingsPct;
 
-    const txs = state.transactions.filter((t) => t.cycleId === activeCycle.id);
-    const spentByBucket: Record<BudgetBucket, number> = {
-      needs: 0,
-      wants: 0,
-      savings: 0,
-    };
-    for (const t of txs) {
-      // Back-compat: older local/remote data may still have utilities bucket.
-      const bucket = (t.bucket as any) === "utilities" ? "needs" : t.bucket;
-      spentByBucket[bucket] += t.amount;
-    }
-
-    const spentTotal =
-      spentByBucket.needs + spentByBucket.wants + spentByBucket.savings;
-    const unspentThisMonth = Math.max(0, disposableIncome - spentTotal);
+    const aggregate = cycleAggregates[activeCycle.id];
+    const exactAggregate = !aggregateMutationItems.length && !hasPendingBudgetAggregateMutation() &&
+      state.historyCoverage?.revision != null &&
+      isBudgetAggregateDisplayable(aggregate, state.historyCoverage.revision) ? aggregate.value : null;
+    // The on-device ledger is the source when its history window is complete;
+    // the server aggregate is only a fallback (it is unavailable offline).
+    const localTotals = computeLocalCycleTotals(state.transactions, activeCycle, state.historyCoverage);
+    const cycleSpend = localTotals ?? exactAggregate ?? null;
+    const spentByBucket: Record<BudgetBucket, number | null> = cycleSpend
+      ? cycleSpend.buckets
+      : { needs: null, wants: null, savings: null };
+    const spentTotal = cycleSpend ? cycleSpend.total : null;
+    const unspentThisMonth = cycleSpend ? Math.max(0, disposableIncome - cycleSpend.total) : null;
 
     return {
       monthlyNetIncome,
@@ -437,7 +486,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       unspentThisMonth,
       spentByBucket,
     };
-  }, [state, activeCycle, taxConfig, recurringSnapshot]);
+  }, [state, activeCycle, taxConfig, recurringSnapshot, cycleAggregates, aggregateMutationItems.length]);
 
   const budgetEngineMode = useMemo(
     () => normalizeBudgetEngineMode(state?.prefs?.budgetEngineMode ?? null),
@@ -456,14 +505,42 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     async (mutation: Omit<BudgetMutation, "retryCount">) => {
       if (!userId) return;
       const queued = await enqueueMutation(userId, mutation);
-      await refreshQueue();
-
-      // Attempt immediately
-      const result = await trySyncMutation(userId, queued);
-      await refreshQueue();
-      return result;
+      // Optimistic: the write is durable in the queue; the attempt runs behind the screen.
+      void refreshQueue().catch(() => undefined);
+      void trySyncMutation(userId, queued)
+        .catch(() => undefined)
+        .finally(() => { void refreshQueue().catch(() => undefined); });
+      return { ok: true as const, pending: true as const };
     },
     [refreshQueue, userId],
+  );
+
+  const commitAndTry = useCallback(
+    async (mutation: Omit<BudgetMutation, "retryCount">, optimisticState: BudgetState) => {
+      if (!userId) return;
+      const [queued] = await commitBudgetMutations(userId, [mutation], optimisticState);
+      // Optimistic: the write is durable in the queue. The attempt runs behind the screen;
+      // conflicts and terminal failures reach the UI through the queue and its events.
+      void refreshQueue().catch(() => undefined);
+      void trySyncMutation(userId, queued)
+        .catch(() => undefined)
+        .finally(() => { void refreshQueue().catch(() => undefined); });
+      return { ok: true as const, pending: true as const };
+    },
+    [refreshQueue, userId],
+  );
+
+  /** Optimistic: writes are already queued; sync them in order behind the screen. */
+  const syncQueuedInBackground = useCallback(
+    (userId: string, mutations: readonly BudgetMutation[]) => {
+      void (async () => {
+        for (const mutation of mutations) {
+          try { await trySyncMutation(userId, mutation); } catch { /* Durable queue retains failed writes. */ }
+        }
+        await refreshQueue().catch(() => undefined);
+      })();
+    },
+    [refreshQueue],
   );
 
   const setupBudget = useCallback(
@@ -567,7 +644,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         mergedFixed[key] = (mergedFixed[key] ?? 0) + monthly;
       }
 
-      const categories =
+      const generatedCategories =
         seedMode === "none"
           ? []
           : buildSetupBudgetCategories({
@@ -586,7 +663,25 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
               mergedFixed,
               state: current,
               skipValidation: skipPlanValidation,
+              taxConfig: taxConfig ?? undefined,
             });
+      const categoryPool = new Map<string, BudgetCategory[]>();
+      for (const existing of current.categories.filter((category) => category.cycleId === cycleId)) {
+        const key = `${existing.bucket}:${existing.name.trim().toLowerCase()}`;
+        categoryPool.set(key, [...(categoryPool.get(key) ?? []), existing]);
+      }
+      const categories = generatedCategories.map((category) => {
+        const key = `${category.bucket}:${category.name.trim().toLowerCase()}`;
+        const existing = categoryPool.get(key)?.shift();
+        return existing
+          ? { ...category, id: existing.id, createdAt: existing.createdAt, icon: existing.icon ?? category.icon }
+          : category;
+      });
+      const retainedCategoryIds = new Set(categories.map((category) => category.id));
+      const archivedCategories = current.categories
+        .filter((category) => category.cycleId === cycleId && !retainedCategoryIds.has(category.id))
+        .map((category) => ({ ...category, isArchived: true, updatedAt: createdAt }));
+      const cycleCategories = [...categories, ...archivedCategories];
 
       const next: BudgetState = {
         ...current,
@@ -603,57 +698,52 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           ),
         },
         cycles: [cycle, ...current.cycles.filter((c) => c.id !== cycleId)],
-        categories: [
-          ...categories,
-          ...current.categories.filter((c) => c.cycleId !== cycleId),
-        ],
+        categories: [...cycleCategories, ...current.categories.filter((c) => c.cycleId !== cycleId)],
       };
-      await persistState(next);
-
-      // Queue + attempt remote writes
-      await enqueueAndTry({
-        id: makeQueueId(),
-        userId,
-        createdAt,
-        kind: "upsert_profile",
-        payload: {
-          id: userId,
-          payday_day: paydayDay,
-          enable_auto_reallocation: isAutoApplySafeRules(
-            current.prefs?.budgetEngineMode ?? null,
-          ),
-          ...(Array.isArray(interests) ? { interests } : {}),
+      const intents: Omit<BudgetMutation, "retryCount">[] = [
+        {
+          id: makeQueueId(), userId, createdAt, kind: "upsert_profile",
+          payload: {
+            id: userId,
+            payday_day: paydayDay,
+            enable_auto_reallocation: isAutoApplySafeRules(current.prefs?.budgetEngineMode ?? null),
+            ...(Array.isArray(interests) ? { interests } : {}),
+            local_prefs: {
+              ...(next.prefs.lifeStage !== current.prefs.lifeStage ? { lifeStage: next.prefs.lifeStage ?? null } : {}),
+              ...(next.prefs.budgetEngineMode !== current.prefs.budgetEngineMode ? { budgetEngineMode: next.prefs.budgetEngineMode } : {}),
+              ...(next.prefs.budgetEnforcement !== current.prefs.budgetEnforcement ? { budgetEnforcement: next.prefs.budgetEnforcement } : {}),
+            },
+          },
         },
-      });
-      await enqueueAndTry({
-        id: makeQueueId(),
-        userId,
-        createdAt,
-        kind: "upsert_cycle",
-        payload: {
-          id: cycle.id,
-          user_id: userId,
-          start_date: cycle.startDate,
-          end_date: cycle.endDate,
-          payday_day: paydayDay,
-          needs_pct: needsPct,
-          wants_pct: wantsPct,
-          savings_pct: savingsPct,
+        {
+          id: makeQueueId(), userId, createdAt, kind: "upsert_cycle",
+          payload: {
+            id: cycle.id, user_id: userId, start_date: cycle.startDate, end_date: cycle.endDate,
+            payday_day: paydayDay, needs_pct: needsPct, wants_pct: wantsPct, savings_pct: savingsPct,
+            rollover_from_previous: cycle.rolloverFromPrevious,
+            created_at: cycle.createdAt, updated_at: cycle.updatedAt,
+          },
         },
-      });
-      if (categories.length > 0) {
-        for (const cat of categories) {
-          await enqueueAndTry({
-            id: makeQueueId(),
-            userId,
-            createdAt,
-            kind: "upsert_category",
-            payload: categoryToPayload(cat),
-          });
+        ...cycleCategories.map((cat) => ({
+          id: makeQueueId(), userId, createdAt: cat.createdAt, kind: "upsert_category" as const,
+          payload: { ...categoryToPayload(cat), intent_uuid: uuidv4() },
+        })),
+      ];
+      const queued = await commitBudgetMutations(userId, intents, next);
+      await refreshQueue();
+      let syncError: string | undefined;
+      for (const mutation of queued) {
+        try {
+          const result = await trySyncMutation(userId, mutation);
+          if (!result.ok) syncError ??= result.error;
+        } catch (error) {
+          syncError ??= error instanceof Error ? error.message : "Budget setup is saved locally and queued for sync.";
         }
       }
+      await refreshQueue();
+      return { mutationIds: queued.map((mutation) => mutation.id), syncError };
     },
-    [enqueueAndTry, persistState, taxConfig, userId],
+    [refreshQueue, taxConfig, userId],
   );
 
   /**
@@ -689,23 +779,31 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       recurringSnap,
       taxConfig ?? undefined,
     );
+    const cycleDisposableIncome = prorateMonthlyIncomeForCycle(
+      disposableIncome,
+      prevCycle.startDate,
+      prevCycle.endDate,
+    );
 
-    const totalSpent = current.transactions
-      .filter((t) => t.cycleId === prevCycle.id)
-      .reduce((sum, t) => sum + t.amount, 0);
-    if (disposableIncome <= 0 || totalSpent >= disposableIncome) {
-      return null;
-    }
+    const previousCycleAggregate = cycleAggregates[prevCycle.id];
+      if (aggregateMutationItems.length > 0 || hasPendingBudgetAggregateMutation() || hasPendingBudgetIncomeMutation() || !current.historyCoverage?.revision ||
+        previousCycleAggregate?.revision !== current.historyCoverage.revision ||
+        (previousCycleAggregate.status !== "exact" && previousCycleAggregate.status !== "empty") ||
+        !previousCycleAggregate.value) return null;
+    const totalSpent = previousCycleAggregate.value.total;
+    const exactTotalSpent = previousCycleAggregate.value.exactTotal ?? String(totalSpent);
+    const rolloverAmount = calculateRolloverAmount(cycleDisposableIncome, exactTotalSpent);
+    if (rolloverAmount <= 0) return null;
 
     const rollover = {
       needs: 0,
       wants: 0,
-      savings: Math.max(0, disposableIncome - totalSpent),
+      savings: rolloverAmount,
     };
     const totalRollover = rollover.savings;
 
     const prevCategories = current.categories.filter(
-      (c) => c.cycleId === prevCycle.id,
+      (c) => c.cycleId === prevCycle.id && !c.isArchived,
     );
     const savingsCats = prevCategories.filter((c) => c.bucket === "savings");
     const savingsCategories =
@@ -741,7 +839,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       durationMonths: useMonths ? durationMonths : undefined,
       paydayDay: prevCycle.paydayDay,
     };
-  }, [activeCycle, state, taxConfig, userId]);
+  }, [activeCycle, aggregateMutationItems.length, cycleAggregates, state, taxConfig, userId]);
 
   /**
    * Create cycle + categories with rollover baked into savings limits.
@@ -773,13 +871,59 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       const prevCycle = activeCycle ?? current.cycles[0];
       if (!prevCycle) return null;
 
+      const revision = current.historyCoverage?.revision;
+      const previousCycleAggregate = cycleAggregates[prevCycle.id];
+      if (aggregateMutationItems.length > 0 || hasPendingBudgetAggregateMutation() || hasPendingBudgetIncomeMutation() || !revision ||
+          previousCycleAggregate?.revision !== revision ||
+          (previousCycleAggregate.status !== "exact" && previousCycleAggregate.status !== "empty") ||
+          !previousCycleAggregate.value) {
+        throw new Error("Exact spending totals are unavailable. Refresh the budget before creating the next cycle.");
+      }
+      let totalSpent = previousCycleAggregate.value.total;
+      let exactTotalSpent = previousCycleAggregate.value.exactTotal ?? String(totalSpent);
+      const expectedIncomeRevision = await readBudgetRolloverIncomeRevision();
+      try {
+        const fresh = await readBudgetCycleTotals([prevCycle.id], revision);
+        const durableQueue = await loadBudgetQueue(userId);
+        const latest = useBudgetStore.getState();
+        if (hasPendingBudgetAggregateMutation() || latest.userId !== userId ||
+            hasBudgetAggregateMutation(durableQueue.items) || durableQueue.items.some((item) => BUDGET_INCOME_MUTATION_KINDS.has(item.kind)) ||
+            latest.state?.historyCoverage?.revision !== revision) {
+          throw new Error("Budget spending changed while verifying the rollover.");
+        }
+        totalSpent = fresh.cycles[0].total;
+        exactTotalSpent = fresh.cycles[0].exactTotal ?? String(totalSpent);
+      } catch {
+        void hydrateFromRemote({ force: true }).catch(() => undefined);
+        throw new Error("Spending could not be verified. Refresh the budget and review the rollover again.");
+      }
+
       const monthlyNetIncome = getMonthlyNetIncome(
         current.incomeSources,
         taxConfig ?? undefined,
       );
       if (monthlyNetIncome <= 0) return null;
 
-      const { rollover } = preview;
+      const recurringSnap = useRecurringExpensesStore.getState().recurringExpenses;
+      const { disposableIncome } = getMonthlyDisposableIncome(
+        current.incomeSources,
+        recurringSnap,
+        taxConfig ?? undefined,
+      );
+      const cycleDisposableIncome = prorateMonthlyIncomeForCycle(
+        disposableIncome,
+        prevCycle.startDate,
+        prevCycle.endDate,
+      );
+      const normalizedDisposableIncome = roundMoneyExact(cycleDisposableIncome);
+      const rollover = {
+        needs: 0,
+        wants: 0,
+        savings: calculateRolloverAmount(cycleDisposableIncome, exactTotalSpent),
+      };
+      if (Math.abs(rollover.savings - preview.rollover.savings) > 0.01) {
+        throw new Error("Spending changed after this preview. Review the updated rollover before continuing.");
+      }
       const savingsIdByName = new Map<string, string>();
       preview.savingsCategories.forEach((s) =>
         savingsIdByName.set(s.name, s.id),
@@ -823,7 +967,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       };
 
       const prevCategories = current.categories.filter(
-        (c) => c.cycleId === prevCycle.id,
+        (c) => c.cycleId === prevCycle.id && !c.isArchived,
       );
       const catCreatedAt = new Date(baseTime).toISOString();
       const categories: BudgetCategory[] = prevCategories.map((cat, idx) => {
@@ -850,8 +994,6 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           ...current.categories.filter((c) => c.cycleId !== cycleId),
         ],
       };
-      await persistState(next);
-
       const cyclePayload = {
         id: cycle.id,
         user_id: userId,
@@ -863,40 +1005,49 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         savings_pct: cycle.savingsPct,
         rollover_from_previous: rollover,
       };
-      const cycleResult = await syncCycleDirect(cyclePayload);
-      if (!cycleResult.ok) {
-        throw new Error(cycleResult.error ?? "Failed to sync cycle");
+      const queued = await commitBudgetMutations(userId, [
+        {
+          id: makeQueueId(), userId, createdAt: cycle.createdAt, kind: "upsert_cycle",
+          payload: { ...cyclePayload, created_at: cycle.createdAt, updated_at: cycle.updatedAt },
+        },
+        ...categories.map((cat) => ({
+          id: makeQueueId(), userId, createdAt: cat.createdAt, kind: "upsert_category" as const,
+          payload: { ...categoryToPayload(cat), intent_uuid: uuidv4() },
+        })),
+      ], next);
+      await refreshQueue();
+      for (const mutation of queued) {
+        const result = await trySyncMutation(userId, mutation);
+        if (!result.ok) throw new Error(result.error ?? "Failed to sync budget cycle or categories");
       }
-
-      for (const cat of categories) {
-        await enqueueMutation(userId, {
-          id: makeQueueId(),
-          userId,
-          createdAt: cat.createdAt,
-          kind: "upsert_category",
-          payload: categoryToPayload(cat),
-        });
-      }
-      await flushBudgetQueue(userId);
       await refreshQueue();
 
       if (rollover.savings > 0) {
+        const rolloverRevision = await readBudgetHistoryRevision();
+        const verifiedTotals = await readBudgetCycleTotals([prevCycle.id], rolloverRevision);
+        const verifiedAmount = calculateRolloverAmount(cycleDisposableIncome, verifiedTotals.cycles[0].exactTotal ?? String(verifiedTotals.cycles[0].total));
+        if (Math.abs(verifiedAmount - rollover.savings) > 0.001) {
+          throw new Error("Budget spending changed while saving the rollover. Review the updated amount before continuing.");
+        }
         await useVaultStore.getState().addCycleRolloverDeposit({
           userId,
           sourceCycleId: prevCycle.id,
-          amount: rollover.savings,
+          amount: verifiedAmount,
           note: `Cycle ${prevCycle.startDate} – ${prevCycle.endDate}`,
+          expectedHistoryRevision: rolloverRevision,
+          expectedIncomeRevision,
+          disposableIncome: normalizedDisposableIncome,
         });
         if (Platform.OS !== "web") {
           void Haptics.notificationAsync(
             Haptics.NotificationFeedbackType.Success,
-          );
+          ).catch(() => undefined);
         }
       }
 
       return { newCycleId: cycleId };
     },
-    [activeCycle, persistState, state, userId, refreshQueue],
+    [activeCycle, aggregateMutationItems.length, cycleAggregates, hydrateFromRemote, persistState, state, taxConfig, userId, refreshQueue],
   );
 
   /**
@@ -909,8 +1060,35 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     const prevCycle = activeCycle ?? current.cycles[0];
     if (!prevCycle) return null;
 
+    const revision = current.historyCoverage?.revision;
+    const previousCycleAggregate = cycleAggregates[prevCycle.id];
+    if (aggregateMutationItems.length > 0 || hasPendingBudgetAggregateMutation() || hasPendingBudgetIncomeMutation() || !revision ||
+        previousCycleAggregate?.revision !== revision ||
+        (previousCycleAggregate.status !== "exact" && previousCycleAggregate.status !== "empty") ||
+        !previousCycleAggregate.value) {
+      throw new Error("Exact spending totals are unavailable. Refresh the budget before creating the next cycle.");
+    }
+    let totalSpent = previousCycleAggregate.value.total;
+    let exactTotalSpent = previousCycleAggregate.value.exactTotal ?? String(totalSpent);
+    const expectedIncomeRevision = await readBudgetRolloverIncomeRevision();
+    try {
+      const fresh = await readBudgetCycleTotals([prevCycle.id], revision);
+      const durableQueue = await loadBudgetQueue(userId);
+      const latest = useBudgetStore.getState();
+      if (hasPendingBudgetAggregateMutation() || latest.userId !== userId ||
+          hasBudgetAggregateMutation(durableQueue.items) || durableQueue.items.some((item) => BUDGET_INCOME_MUTATION_KINDS.has(item.kind)) ||
+          latest.state?.historyCoverage?.revision !== revision) {
+        throw new Error("Budget spending changed while verifying the rollover.");
+      }
+      totalSpent = fresh.cycles[0].total;
+      exactTotalSpent = fresh.cycles[0].exactTotal ?? String(totalSpent);
+    } catch {
+      void hydrateFromRemote({ force: true }).catch(() => undefined);
+      throw new Error("Spending could not be verified. Refresh the budget before creating the next cycle.");
+    }
+
     const prevCategories = current.categories.filter(
-      (c) => c.cycleId === prevCycle.id,
+      (c) => c.cycleId === prevCycle.id && !c.isArchived,
     );
 
     const baseTime = Date.now();
@@ -923,13 +1101,17 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       recurringSnap,
       taxConfig ?? undefined,
     );
-    const totalSpent = current.transactions
-      .filter((t) => t.cycleId === prevCycle.id)
-      .reduce((sum, t) => sum + t.amount, 0);
-    const rollover =
-      disposableIncome > 0 && totalSpent < disposableIncome
-        ? { needs: 0, wants: 0, savings: disposableIncome - totalSpent }
-        : { needs: 0, wants: 0, savings: 0 };
+    const cycleDisposableIncome = prorateMonthlyIncomeForCycle(
+      disposableIncome,
+      prevCycle.startDate,
+      prevCycle.endDate,
+    );
+    const normalizedDisposableIncome = roundMoneyExact(cycleDisposableIncome);
+    const rollover = {
+      needs: 0,
+      wants: 0,
+      savings: calculateRolloverAmount(cycleDisposableIncome, exactTotalSpent),
+    };
 
     const paydayDay = prevCycle.paydayDay;
     const durationDays =
@@ -977,8 +1159,6 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         ...current.categories.filter((c) => c.cycleId !== cycleId),
       ],
     };
-    await persistState(next);
-
     const cyclePayload = {
       id: cycle.id,
       user_id: userId,
@@ -990,39 +1170,48 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       savings_pct: cycle.savingsPct,
       rollover_from_previous: rollover,
     };
-    const cycleResult = await syncCycleDirect(cyclePayload);
-    if (!cycleResult.ok) {
-      throw new Error(cycleResult.error ?? "Failed to sync cycle");
+    const queued = await commitBudgetMutations(userId, [
+      {
+        id: makeQueueId(), userId, createdAt: cycle.createdAt, kind: "upsert_cycle",
+        payload: { ...cyclePayload, created_at: cycle.createdAt, updated_at: cycle.updatedAt },
+      },
+      ...categories.map((cat) => ({
+        id: makeQueueId(), userId, createdAt: cat.createdAt, kind: "upsert_category" as const,
+        payload: { ...categoryToPayload(cat), intent_uuid: uuidv4() },
+      })),
+    ], next);
+    await refreshQueue();
+    for (const mutation of queued) {
+      const result = await trySyncMutation(userId, mutation);
+      if (!result.ok) throw new Error(result.error ?? "Failed to sync budget cycle or categories");
     }
-
-    for (const cat of categories) {
-      await enqueueMutation(userId, {
-        id: makeQueueId(),
-        userId,
-        createdAt: cat.createdAt,
-        kind: "upsert_category",
-        payload: categoryToPayload(cat),
-      });
-    }
-    await flushBudgetQueue(userId);
     await refreshQueue();
 
     if (rollover.savings > 0) {
+      const rolloverRevision = await readBudgetHistoryRevision();
+      const verifiedTotals = await readBudgetCycleTotals([prevCycle.id], rolloverRevision);
+      const verifiedAmount = calculateRolloverAmount(cycleDisposableIncome, verifiedTotals.cycles[0].exactTotal ?? String(verifiedTotals.cycles[0].total));
+      if (Math.abs(verifiedAmount - rollover.savings) > 0.001) {
+        throw new Error("Budget spending changed while saving the rollover. Review the updated amount before continuing.");
+      }
       await useVaultStore.getState().addCycleRolloverDeposit({
         userId,
         sourceCycleId: prevCycle.id,
-        amount: rollover.savings,
+        amount: verifiedAmount,
         note: `Cycle ${prevCycle.startDate} – ${prevCycle.endDate}`,
+        expectedHistoryRevision: rolloverRevision,
+        expectedIncomeRevision,
+        disposableIncome: normalizedDisposableIncome,
       });
       if (Platform.OS !== "web") {
         void Haptics.notificationAsync(
           Haptics.NotificationFeedbackType.Success,
-        );
+        ).catch(() => undefined);
       }
     }
 
     return { newCycleId: cycleId };
-  }, [activeCycle, persistState, state, taxConfig, userId, refreshQueue]);
+  }, [activeCycle, aggregateMutationItems.length, cycleAggregates, hydrateFromRemote, persistState, state, taxConfig, userId, refreshQueue]);
 
   const addIncomeSource = useCallback(
     async ({
@@ -1081,55 +1270,32 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         incomeSources: nextIncomeSources,
         categories: nextCategories,
       };
-      await persistState(next);
-
-      const syncResult = await enqueueAndTry({
-        id: makeQueueId(),
-        userId,
-        createdAt: now,
-        kind: "upsert_income_source",
+      const writes: Omit<BudgetMutation, "retryCount">[] = [{
+        id: makeQueueId(), userId, createdAt: now, kind: "upsert_income_source",
         payload: {
-          id: source.id,
-          user_id: userId,
-          name: source.name,
-          type: source.type,
-          amount: source.amount,
-          apply_deductions: source.applyDeductions,
+          id: source.id, user_id: userId, name: source.name, type: source.type,
+          amount: source.amount, apply_deductions: source.applyDeductions,
+          created_at: source.createdAt, updated_at: source.updatedAt,
         },
-      });
-
-      // Persist recomputed category limits (if any); always enqueue so offline/failed sync still queues limits.
+      }];
+      const categoriesToSync = getCategoriesToSync(current, next);
       if (activeCycleId && activeCycle) {
-        const changed = nextCategories.filter(
-          (c) => c.cycleId === activeCycleId,
-        );
-        for (const cat of changed) {
-          await enqueueAndTry({
-            id: makeQueueId(),
-            userId,
-            createdAt: now,
-            kind: "upsert_category",
-            payload: {
-              id: cat.id,
-              user_id: userId,
-              cycle_id: cat.cycleId,
-              bucket: cat.bucket,
-              name: cat.name,
-              limit_amount: cat.limitAmount,
-            },
-          });
-        }
+        writes.push(...categoriesToSync.map((category) => ({
+          id: makeQueueId(), userId, createdAt: now, kind: "upsert_category" as const,
+          payload: { ...categoryToPayload(category), intent_uuid: uuidv4() },
+        })));
       }
-      if (syncResult && !syncResult.ok) {
-        return { syncError: syncResult.error };
-      }
+      const queued = await commitBudgetMutations(userId, writes, next);
+      await refreshQueue();
+      syncQueuedInBackground(userId, queued);
+      return { mutationIds: queued.map((mutation) => mutation.id) };
     },
     [
       activeCycle,
       budgetRecalcOptions,
-      enqueueAndTry,
-      persistState,
+      refreshQueue,
       state,
+      syncQueuedInBackground,
       taxConfig,
       userId,
     ],
@@ -1179,61 +1345,39 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         incomeSources: updatedIncome,
         categories: nextCategories,
       };
-      await persistState(next);
-
-      // Persist income source to Supabase
-      let syncError: string | undefined;
       const src = updatedIncome.find((s) => s.id === incomeSourceId);
-      if (src) {
-        const syncResult = await enqueueAndTry({
-          id: makeQueueId(),
-          userId,
-          createdAt: now,
-          kind: "upsert_income_source",
-          payload: {
-            id: src.id,
-            user_id: userId,
-            name: src.name,
-            type: src.type,
-            amount: src.amount,
-            apply_deductions: src.applyDeductions,
-          },
-        });
-        if (syncResult && !syncResult.ok) syncError = syncResult.error;
-      }
-
-      // Persist recomputed category limits; always enqueue so offline/failed sync still queues limits.
+      if (!src) return;
+      const writes: Omit<BudgetMutation, "retryCount">[] = [{
+        id: makeQueueId(), userId, createdAt: now, kind: "upsert_income_source",
+        payload: {
+          id: src.id, user_id: userId, name: src.name, type: src.type,
+          amount: src.amount, apply_deductions: src.applyDeductions,
+          created_at: src.createdAt, updated_at: src.updatedAt,
+        },
+      }];
+      const categoriesToSync = getCategoriesToSync(current, next);
       if (activeCycleId && activeCycle) {
-        const changed = nextCategories.filter(
-          (c) => c.cycleId === activeCycleId,
-        );
-        for (const cat of changed) {
-          await enqueueAndTry({
-            id: makeQueueId(),
-            userId,
-            createdAt: now,
-            kind: "upsert_category",
-            payload: {
-              id: cat.id,
-              user_id: userId,
-              cycle_id: cat.cycleId,
-              bucket: cat.bucket,
-              name: cat.name,
-              limit_amount: cat.limitAmount,
-            },
-          });
-        }
+        writes.push(...categoriesToSync.map((category) => ({
+          id: makeQueueId(), userId, createdAt: now, kind: "upsert_category" as const,
+          payload: { ...categoryToPayload(category), intent_uuid: uuidv4() },
+        })));
       }
-      if (syncError) return { syncError };
+      const queued = await commitBudgetMutations(userId, writes, next);
+      await refreshQueue();
+      syncQueuedInBackground(userId, queued);
+      return {
+        mutationIds: queued.map((mutation) => mutation.id),
+      };
     },
     [
       activeCycle,
       budgetRecalcOptions,
-      enqueueAndTry,
-      persistState,
+      refreshQueue,
       state,
       taxConfig,
+      trySyncMutation,
       userId,
+      syncQueuedInBackground,
     ],
   );
 
@@ -1263,51 +1407,32 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         incomeSources: nextIncome,
         categories: nextCategories,
       };
-      await persistState(next);
-
-      // Queue delete in DB
-      const syncResult = await enqueueAndTry({
-        id: makeQueueId(),
-        userId,
-        createdAt: new Date().toISOString(),
-        kind: "delete_income_source",
+      const now = new Date().toISOString();
+      const writes: Omit<BudgetMutation, "retryCount">[] = [{
+        id: makeQueueId(), userId, createdAt: now, kind: "delete_income_source",
         payload: { id: incomeSourceId, user_id: userId },
-      });
-
-      // If we recomputed limits, queue upserts for affected categories; always enqueue so offline/failed sync still queues limits.
+      }];
+      const categoriesToSync = getCategoriesToSync(current, next);
       if (activeCycleId && activeCycle) {
-        const changed = nextCategories.filter(
-          (c) => c.cycleId === activeCycleId,
-        );
-        for (const cat of changed) {
-          await enqueueAndTry({
-            id: makeQueueId(),
-            userId,
-            createdAt: new Date().toISOString(),
-            kind: "upsert_category",
-            payload: {
-              id: cat.id,
-              user_id: userId,
-              cycle_id: cat.cycleId,
-              bucket: cat.bucket,
-              name: cat.name,
-              limit_amount: cat.limitAmount,
-            },
-          });
-        }
+        writes.push(...categoriesToSync.map((category) => ({
+          id: makeQueueId(), userId, createdAt: now, kind: "upsert_category" as const,
+          payload: { ...categoryToPayload(category), intent_uuid: uuidv4() },
+        })));
       }
-      if (syncResult && !syncResult.ok) {
-        return { syncError: syncResult.error };
-      }
+      const queued = await commitBudgetMutations(userId, writes, next);
+      await refreshQueue();
+      syncQueuedInBackground(userId, queued);
     },
     [
       activeCycle,
       budgetRecalcOptions,
-      enqueueAndTry,
-      persistState,
+      refreshQueue,
       state,
       taxConfig,
+      trySyncMutation,
       userId,
+      syncQueuedInBackground,
+      syncQueuedInBackground,
     ],
   );
 
@@ -1319,6 +1444,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       note,
       occurredAt,
       debtId,
+      id,
+      cycleId: requestedCycleId,
     }: {
       bucket: BudgetBucket;
       categoryId?: string | null;
@@ -1326,17 +1453,21 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       note?: string;
       occurredAt?: Date;
       debtId?: string | null;
+      /** Stable ID for a saved draft, so a retry cannot create a second expense. */
+      id?: string;
+      /** Cycle the draft was written in; defaults to the active one. */
+      cycleId?: string;
     }) => {
       if (!userId) return { mutationId: null };
       const current =
         useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
-      const cycleId = activeCycle?.id ?? current.cycles[0]?.id;
+      const cycleId = requestedCycleId ?? activeCycle?.id ?? current.cycles[0]?.id;
       if (!cycleId) {
         return { mutationId: null };
       }
       const now = new Date().toISOString();
       const tx: BudgetTransaction = {
-        id: uuidv4(),
+        id: id ?? uuidv4(),
         userId,
         cycleId,
         bucket,
@@ -1349,46 +1480,34 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         createdAt: now,
       };
 
-      const next: BudgetState = {
-        ...current,
-        transactions: [tx, ...current.transactions],
-      };
-      await persistState(next);
-
-      await logActivity({
-        userId,
-        cycleId,
-        actionType: "transaction_added",
-        entityType: "transaction",
-        entityId: tx.id,
-        intendedAmount: tx.amount,
-        metadata: { bucket, categoryId: categoryId ?? null },
-      });
-
       const wouldExceedNeeds = (() => {
         if (bucket !== "needs" || !categoryId) return false;
         const category = current.categories.find((c) => c.id === categoryId);
         if (!category) return false;
         if (category.limitAmount <= 0) return false;
-        const spent = current.transactions
-          .filter(
-            (t) =>
-              t.cycleId === cycleId &&
-              t.bucket === "needs" &&
-              t.categoryId === categoryId,
-          )
-          .reduce((s, t) => s + t.amount, 0);
+        const aggregate = cycleAggregates[cycleId];
+        if (aggregateMutationItems.length > 0 || hasPendingBudgetAggregateMutation() || !current.historyCoverage?.revision ||
+            aggregate?.revision !== current.historyCoverage.revision ||
+            (aggregate.status !== "exact" && aggregate.status !== "empty") || !aggregate.value) return false;
+        const spent = aggregate.value.categories.find((item) =>
+          item.bucket === "needs" && item.categoryId === categoryId,
+        )?.amount ?? 0;
         return spent + tx.amount > category.limitAmount;
       })();
 
       const mutationId = makeQueueId();
+      const optimisticState: BudgetState = {
+        ...current,
+        transactions: [tx, ...current.transactions.filter((item) => item.id !== tx.id)],
+      };
 
-      await enqueueAndTry({
+      await commitAndTry({
         id: mutationId,
         userId,
         createdAt: now,
         kind: "insert_transaction",
         payload: {
+          intent_uuid: id ?? uuidv4(),
           id: tx.id,
           user_id: userId,
           cycle_id: tx.cycleId,
@@ -1400,6 +1519,17 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           source: tx.source,
           debt_id: tx.debtId ?? null,
         },
+      }, optimisticState);
+
+      // Audit logging is a network write that never affects the saved expense; do not hold the save open for it.
+      void logActivity({
+        userId,
+        cycleId,
+        actionType: "transaction_added",
+        entityType: "transaction",
+        entityId: tx.id,
+        intendedAmount: tx.amount,
+        metadata: { bucket, categoryId: categoryId ?? null },
       });
 
       if (wouldExceedNeeds) {
@@ -1414,10 +1544,10 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
 
       return { wouldExceedNeeds, mutationId };
     },
-    [activeCycle?.id, enqueueAndTry, persistState, state, userId],
+    [activeCycle?.id, aggregateMutationItems.length, cycleAggregates, commitAndTry, state, userId],
   );
 
-  const updateTransaction = useCallback(
+  const updateTransactionOnce = useCallback(
     async (
       id: string,
       updates: {
@@ -1426,13 +1556,18 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         amount: number;
         note?: string;
         occurredAt?: string;
+        /** Version of the row the user was looking at. */
+        expectedVersion?: number;
+        /** The row the user was editing (from the list), used when the ledger is not local. */
+        seenRow?: BudgetTransaction;
       },
     ) => {
-      if (!userId) return;
-      const current =
-        useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
-      const existing = current.transactions.find((t) => t.id === id);
-      if (!existing) return;
+      if (!userId) return { syncError: "Sign in again to save your change." };
+      const current = selectMutationBase(
+        useBudgetStore.getState().state,
+        await loadBudgetState(userId),
+      );
+      const existing = await resolveBudgetTransactionForMutation(userId, id, current.transactions, updates.seenRow);
 
       const now = new Date().toISOString();
       const updated: BudgetTransaction = {
@@ -1443,58 +1578,94 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         note: updates.note?.trim() ? updates.note.trim() : undefined,
         occurredAt: updates.occurredAt ?? existing.occurredAt,
       };
-
-      const next: BudgetState = {
+      const expectedVersion = updates.expectedVersion ?? existing.version;
+      if (expectedVersion !== undefined) updated.version = expectedVersion + 1;
+      const optimisticState: BudgetState = {
         ...current,
-        transactions: current.transactions.map((t) =>
-          t.id === id ? updated : t,
-        ),
+        transactions: [updated, ...current.transactions.filter((item) => item.id !== updated.id)],
       };
-      await persistState(next);
 
-      await enqueueAndTry({
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: now,
         kind: "update_transaction",
         payload: {
+          intent_uuid: uuidv4(),
           id: updated.id,
           user_id: userId,
+          cycle_id: updated.cycleId,
           bucket: updated.bucket,
           category_id: updated.categoryId,
           amount: updated.amount,
           note: updated.note ?? null,
           occurred_at: updated.occurredAt,
+          source: updated.source,
+          debt_id: updated.debtId ?? null,
+          created_at: updated.createdAt,
+          ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
         },
-      });
+      }, optimisticState);
+      return { saved: true as const };
     },
-    [enqueueAndTry, persistState, state, userId],
+    [commitAndTry, state, userId],
   );
 
-  const deleteTransaction = useCallback(
-    async (id: string) => {
-      if (!userId) return;
-      const current =
-        useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
-      const existing = current.transactions.find((t) => t.id === id);
-      if (!existing) return;
+  // A stale base makes the commit guard refuse before anything is queued, so a
+  // retry re-reads the persisted state.
+  const updateTransaction = useCallback(
+    (...args: Parameters<typeof updateTransactionOnce>) =>
+      retryOnStateRevisionChange(
+        () => updateTransactionOnce(...args),
+        3,
+        () => useBudgetStore.getState().reload(),
+      ),
+    [updateTransactionOnce],
+  );
 
-      const next: BudgetState = {
+  const deleteTransactionOnce = useCallback(
+    async (id: string, seenVersion?: number, seenRow?: BudgetTransaction) => {
+      if (!userId) return;
+      const current = selectMutationBase(
+        useBudgetStore.getState().state,
+        await loadBudgetState(userId),
+      );
+      const existing = await resolveBudgetTransactionForMutation(userId, id, current.transactions, seenRow);
+      const optimisticState: BudgetState = {
         ...current,
-        transactions: current.transactions.filter((t) => t.id !== id),
+        transactions: current.transactions.filter((item) => item.id !== existing.id),
       };
-      await persistState(next);
 
       const now = new Date().toISOString();
-      await enqueueAndTry({
+      // Version the user saw; the server refuses to delete a newer one.
+      const expectedVersion = seenVersion ?? existing.version;
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: now,
         kind: "delete_transaction",
-        payload: { id, user_id: userId },
-      });
+        payload: {
+          id, user_id: userId, intent_uuid: uuidv4(),
+          // Keep a local-only copy so a failed, not-yet-applied delete can be
+          // canceled without losing the expense. budgetSync never sends this
+          // field to the server.
+          local_transaction_snapshot: existing,
+          ...(expectedVersion !== undefined ? { expected_version: expectedVersion } : {}),
+        },
+      }, optimisticState);
+      return undefined;
     },
-    [enqueueAndTry, persistState, state, userId],
+    [commitAndTry, state, userId],
+  );
+
+  const deleteTransaction = useCallback(
+    (...args: Parameters<typeof deleteTransactionOnce>) =>
+      retryOnStateRevisionChange(
+        () => deleteTransactionOnce(...args),
+        3,
+        () => useBudgetStore.getState().reload(),
+      ),
+    [deleteTransactionOnce],
   );
 
   const addCategory = useCallback(
@@ -1516,7 +1687,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       if (!activeCycleId) return;
 
       const cycleCats = current.categories.filter(
-        (c) => c.cycleId === activeCycleId && c.bucket === bucket,
+        (c) => c.cycleId === activeCycleId && c.bucket === bucket && !c.isArchived,
       );
       const nextSortOrder =
         cycleCats.length > 0
@@ -1546,12 +1717,18 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         createdAt: now,
         updatedAt: now,
       };
-
-      const next: BudgetState = {
+      const optimisticState: BudgetState = {
         ...current,
-        categories: [...current.categories, newCat],
+        categories: [newCat, ...current.categories.filter((item) => item.id !== newCat.id)],
       };
-      await persistState(next);
+
+      await commitAndTry({
+        id: makeQueueId(),
+        userId,
+        createdAt: now,
+        kind: "upsert_category",
+        payload: { ...categoryToPayload(newCat), intent_uuid: uuidv4() },
+      }, optimisticState);
 
       await logActivity({
         userId,
@@ -1562,75 +1739,47 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         intendedAmount: limit,
         metadata: { name: newCat.name, bucket },
       });
-
-      await enqueueAndTry({
-        id: makeQueueId(),
-        userId,
-        createdAt: now,
-        kind: "upsert_category",
-        payload: categoryToPayload(newCat),
-      });
     },
-    [activeCycle?.id, enqueueAndTry, persistState, state, userId],
+    [activeCycle?.id, commitAndTry, state, userId],
   );
 
   const deleteCategory = useCallback(
     async (categoryId: string) => {
       if (!userId) return;
-      const current =
-        useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
-
-      // Remove category locally + null out any tx categoryId
-      const next: BudgetState = {
+      const current = useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
+      const optimisticState: BudgetState = {
         ...current,
-        categories: current.categories.filter((c) => c.id !== categoryId),
-        transactions: current.transactions.map((t) =>
-          t.categoryId === categoryId ? { ...t, categoryId: null } : t,
-        ),
+        categories: current.categories.filter((item) => item.id !== categoryId),
+        transactions: current.transactions.map((transaction) => transaction.categoryId === categoryId
+          ? { ...transaction, categoryId: null }
+          : transaction),
       };
-      await persistState(next);
-
-      await enqueueAndTry({
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: new Date().toISOString(),
         kind: "delete_category",
-        payload: { id: categoryId, user_id: userId },
-      });
+        payload: { id: categoryId, user_id: userId, intent_uuid: uuidv4() },
+      }, optimisticState);
     },
-    [enqueueAndTry, persistState, state, userId],
+    [commitAndTry, state, userId],
   );
 
   const deleteCategories = useCallback(
     async (categoryIds: string[]) => {
       if (!userId || categoryIds.length === 0) return;
-      const idsSet = new Set(categoryIds);
-      const current =
-        useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
-
-      const next: BudgetState = {
-        ...current,
-        categories: current.categories.filter((c) => !idsSet.has(c.id)),
-        transactions: current.transactions.map((t) =>
-          t.categoryId && idsSet.has(t.categoryId)
-            ? { ...t, categoryId: null }
-            : t,
-        ),
-      };
-      await persistState(next);
-
       const now = new Date().toISOString();
-      for (const id of categoryIds) {
-        await enqueueAndTry({
+      const queued = await commitBudgetMutations(userId, categoryIds.map((id) => ({
           id: makeQueueId(),
           userId,
           createdAt: now,
           kind: "delete_category",
-          payload: { id, user_id: userId },
-        });
-      }
+          payload: { id, user_id: userId, intent_uuid: uuidv4() },
+        })));
+      await refreshQueue();
+      syncQueuedInBackground(userId, queued);
     },
-    [enqueueAndTry, persistState, state, userId],
+    [refreshQueue, state, syncQueuedInBackground, userId],
   );
 
   const updateCategoryLimit = useCallback(
@@ -1660,31 +1809,26 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           : c,
       );
       const updated = nextCategories.find((c) => c.id === categoryId);
-      const next: BudgetState = { ...current, categories: nextCategories };
-      await persistState(next);
-
-      if (updated) {
-        await logActivity({
-          userId,
-          cycleId: updated.cycleId,
-          actionType: "category_limit_updated",
-          entityType: "category",
-          entityId: categoryId,
-          intendedAmount: limit,
-          metadata: { name: updated.name, bucket: updated.bucket },
-        });
-      }
-
       if (!updated) return;
-      await enqueueAndTry({
+      const optimisticState: BudgetState = { ...current, categories: nextCategories };
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: now,
         kind: "upsert_category",
-        payload: categoryToPayload(updated),
+        payload: { ...categoryToPayload(updated), intent_uuid: uuidv4() },
+      }, optimisticState);
+      await logActivity({
+        userId,
+        cycleId: updated.cycleId,
+        actionType: "category_limit_updated",
+        entityType: "category",
+        entityId: categoryId,
+        intendedAmount: limit,
+        metadata: { name: updated.name, bucket: updated.bucket },
       });
     },
-    [enqueueAndTry, persistState, state, userId],
+    [commitAndTry, state, userId],
   );
 
   const updateCycleDay = useCallback(
@@ -1831,8 +1975,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           budgetEngineMode: normalized,
         },
       };
-      await persistState(next);
-      await enqueueAndTry({
+      await commitAndTry({
         id: makeQueueId(),
         userId,
         createdAt: now,
@@ -1840,6 +1983,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         payload: {
           id: userId,
           enable_auto_reallocation: isAutoApplySafeRules(normalized),
+          local_prefs: { budgetEngineMode: normalized },
+          budget_engine_mode: normalized,
           ...(current.prefs.paydayDay
             ? { payday_day: current.prefs.paydayDay }
             : {}),
@@ -1847,9 +1992,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
             ? { interests: current.prefs.interests }
             : {}),
         },
-      });
+      }, next);
     },
-    [enqueueAndTry, persistState, userId],
+    [commitAndTry, userId],
   );
 
   const updateBudgetEnforcement = useCallback(
@@ -1865,9 +2010,15 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           budgetEnforcement: normalized,
         },
       };
-      await persistState(next);
+      await commitAndTry({
+        id: makeQueueId(),
+        userId,
+        createdAt: new Date().toISOString(),
+        kind: "upsert_profile",
+        payload: { id: userId, local_prefs: { budgetEnforcement: normalized } },
+      }, next);
     },
-    [persistState, userId],
+    [commitAndTry, userId],
   );
 
   const insertDebt = useCallback(
@@ -1905,9 +2056,10 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     if (!userId) return;
 
     // Clear local immediately
-    await clearBudgetLocal(userId);
-    const empty = createEmptyBudgetState(userId);
-    await useBudgetStore.getState().persistState(empty);
+    const empty = await clearBudgetLocal(userId);
+    if (useBudgetStore.getState().userId === userId) {
+      useBudgetStore.setState({ state: empty });
+    }
     await refreshQueue();
 
     // Queue remote reset so it can retry offline
@@ -1924,9 +2076,10 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     async (removeProfile: boolean) => {
       if (!userId) return;
       // Local-first: clear local state now, queue remote reset for eventual sync.
-      await clearBudgetLocal(userId);
-      const empty = createEmptyBudgetState(userId);
-      await useBudgetStore.getState().persistState(empty);
+      const empty = await clearBudgetLocal(userId);
+      if (useBudgetStore.getState().userId === userId) {
+        useBudgetStore.setState({ state: empty });
+      }
       await refreshQueue();
 
       await enqueueAndTry({
@@ -1943,8 +2096,12 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       if (removeProfile) {
         await clearProfileVitalsCache(userId);
         await writePersonalizationStatusCache(userId, false);
-        void usePersonalizationStore.getState().refresh();
-        void useProfileVitalsStore.getState().refresh();
+        void usePersonalizationStore.getState().refresh().catch((error) => {
+          log.error("[budget] personalization refresh after profile change failed", error);
+        });
+        void useProfileVitalsStore.getState().refresh({ force: true }).catch((error) => {
+          log.error("[budget] profile refresh after profile change failed", error);
+        });
       }
     },
     [enqueueAndTry, refreshQueue, userId],
@@ -1961,79 +2118,92 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     try {
       const first = await flushBudgetQueue(userId);
       firstFailCount = first.failCount;
+    } catch (error) {
+      firstFailCount = 1;
+      log.error("[budget] sync run failed", error);
     } finally {
-      await refreshQueue(); // queue state updates only at end (no per-item UI churn)
+      try {
+        await refreshQueue(); // queue state updates only at end (no per-item UI churn)
+      } catch (error) {
+        firstFailCount = Math.max(firstFailCount, 1);
+        log.error("[budget] queue refresh after sync failed", error);
+      }
       setLastSyncRunEndedAt(Date.now()); // end tag: UI can show toast / final state
       setSyncing(false);
     }
 
-    // If anything failed, wait before trying again.
+    // Keep retrying while writes are pending: 10 s, 20 s, 40 s, then every 60 s.
+    // Reconnect and refresh also run a sync, so a retry never waits on a timer alone.
     if (firstFailCount > 0) {
-      let remaining = 10;
+      retryAttemptRef.current += 1;
+      let remaining = Math.min(60, 10 * 2 ** (retryAttemptRef.current - 1));
       setRetryIn(remaining);
-
       retryIntervalRef.current = setInterval(() => {
         remaining -= 1;
         setRetryIn(remaining);
-
         if (remaining <= 0) {
           if (retryIntervalRef.current) {
             clearInterval(retryIntervalRef.current);
             retryIntervalRef.current = null;
           }
           setRetryIn(null);
-
-          // Retry once (delayed), then stop (queue remains if still failing).
-          void (async () => {
-            if (!userId) return;
-            const store = useBudgetStore.getState();
-            store.setSyncing(true); // start tag (retry run)
-            try {
-              await flushBudgetQueue(userId);
-            } finally {
-              await store.refreshQueue();
-              store.setLastSyncRunEndedAt(Date.now()); // end tag
-              store.setSyncing(false);
-            }
-          })();
+          void syncNowRef.current?.();
         }
       }, 1000);
+    } else {
+      retryAttemptRef.current = 0;
     }
   }, [cancelScheduledRetry, refreshQueue, userId]);
+  useEffect(() => {
+    syncNowRef.current = syncNow;
+  }, [syncNow]);
 
   const recalculateBudget = useCallback(
     async (overrideState?: BudgetState) => {
-      if (!userId) return;
+      if (!userId) return [];
       const current = overrideState ?? (await loadBudgetState(userId)) ?? state;
       const next = recalculateBudgetFromAllocations(
         current,
         budgetRecalcOptions(taxConfig),
       );
       const activeCycleId = activeCycle?.id ?? current.cycles[0]?.id;
-      await persistState(next);
       const now = new Date().toISOString();
       const cycleCats = next.categories.filter(
-        (c) => c.cycleId === activeCycleId,
+        (c) => c.cycleId === activeCycleId && !c.isArchived,
       );
+      const writes: Omit<BudgetMutation, "retryCount">[] = [];
       for (const cat of cycleCats) {
         const prev = current.categories.find((x) => x.id === cat.id);
         if (prev && prev.limitAmount === cat.limitAmount) continue;
-        await enqueueAndTry({
+        writes.push({
           id: makeQueueId(),
           userId,
           createdAt: now,
           kind: "upsert_category",
-          payload: categoryToPayload(cat),
+          payload: { ...categoryToPayload(cat), intent_uuid: uuidv4() },
         });
       }
+      if (writes.length === 0) {
+        await persistState(next);
+        return [];
+      }
+      const queued = await commitBudgetMutations(userId, writes, next);
+      await refreshQueue();
+      for (const mutation of queued) {
+        try { await trySyncMutation(userId, mutation); } catch { /* Durable queue retains failed writes. */ }
+      }
+      await refreshQueue();
+      return queued.map((mutation) => mutation.id);
     },
     [
       activeCycle?.id,
       budgetRecalcOptions,
-      enqueueAndTry,
+      commitBudgetMutations,
       persistState,
+      refreshQueue,
       state,
       taxConfig,
+      trySyncMutation,
       userId,
     ],
   );
@@ -2064,7 +2234,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         ],
       };
       await persistState(next);
-      await recalculateBudget(next);
+      await recalculateBudget();
       await enqueueAndTry({
         id: makeQueueId(),
         userId,
@@ -2079,25 +2249,6 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       });
     },
     [enqueueAndTry, persistState, recalculateBudget, state, userId],
-  );
-
-  const hydrateFromRemote = useCallback(
-    async (options?: { force?: boolean }) => {
-      if (!userId) return;
-      // Don't clobber local offline-first changes while there are unsynced mutations.
-      const q = await loadBudgetQueue(userId);
-      if (q.items.length > 0 && !options?.force) return;
-
-      const res = await hydrateBudgetStateFromRemote(userId, persistState, {
-        mode: q.items.length > 0 ? "merge" : "replace",
-        getLocalState: () => loadBudgetState(userId),
-      });
-      if (res.ok && res.hydrated) {
-        // Ensure we re-read (and update derived totals/cycle) after hydration.
-        await reload();
-      }
-    },
-    [persistState, reload, userId],
   );
 
   const retryMutation = useCallback(
@@ -2124,32 +2275,59 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     mutationIds: string[];
   }> => {
     if (!userId) return { success: false, count: 0, mutationIds: [] };
-    const drafts = useBudgetStore.getState().getDraftBatchTransactions();
-    if (drafts.length === 0)
+    if (useBudgetStore.getState().getDraftBatchTransactions().length === 0)
       return { success: true, count: 0, mutationIds: [] };
 
     let successCount = 0;
     const mutationIds: string[] = [];
 
-    for (const draft of drafts) {
-      try {
-        const { mutationId } = await addTransaction({
-          bucket: draft.bucket,
-          categoryId: draft.categoryId,
-          amount: draft.amount,
-          note: draft.note ?? undefined,
-          occurredAt: draft.occurredAt
-            ? new Date(draft.occurredAt)
-            : new Date(),
-        });
-        if (mutationId) {
+    const { beginBatchHandoff, completeBatchDraft } = useBudgetStore.getState();
+    let release: () => void;
+    try {
+      release = await beginBatchHandoff(userId);
+    } catch {
+      return { success: false, count: 0, mutationIds };
+    }
+
+    // Read the drafts only after the handoff: an in-progress edit or removal must
+    // finish first, so a stale or removed draft cannot be posted.
+    const drafts = useBudgetStore.getState().getDraftBatchTransactions();
+    if (drafts.length === 0) {
+      release();
+      return { success: true, count: 0, mutationIds: [] };
+    }
+
+    try {
+      for (const draft of drafts) {
+        try {
+          // An earlier attempt may have saved this draft without removing it.
+          const queued = (await loadBudgetQueue(userId)).items.find(
+            (item) => item.payload.id === draft.tempId,
+          );
+          const saved = queued ||
+            useBudgetStore.getState().state?.transactions.some((item) => item.id === draft.tempId);
+          let mutationId = queued?.id ?? null;
+          if (!saved) {
+            ({ mutationId } = await addTransaction({
+              id: draft.tempId,
+              cycleId: draft.cycleId,
+              bucket: draft.bucket,
+              categoryId: draft.categoryId,
+              amount: draft.amount,
+              note: draft.note ?? undefined,
+              occurredAt: draft.occurredAt ? new Date(draft.occurredAt) : new Date(),
+            }));
+            if (!mutationId) continue;
+          }
+          await completeBatchDraft(draft.tempId, userId);
           successCount++;
-          mutationIds.push(mutationId);
-          useBudgetStore.getState().removeFromDraftBatch(draft.tempId);
+          if (mutationId) mutationIds.push(mutationId);
+        } catch {
+          // Keep the draft; saving again reuses its ID.
         }
-      } catch {
-        // Continue with remaining items; queue will retry failed ones
       }
+    } finally {
+      release();
     }
 
     return {
@@ -2183,6 +2361,14 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
   return {
     state,
     queue,
+    historyHydration: { status: hydrationStatus.status, error: hydrationStatus.error },
+    historyCoverage: state?.historyCoverage ?? null,
+    cycleAggregates: aggregateMutationItems.length > 0 || hasPendingBudgetAggregateMutation()
+      ? Object.fromEntries(Object.entries(cycleAggregates).map(([cycleId, aggregate]) => [
+          cycleId,
+          markBudgetAggregatePending(aggregate),
+        ]))
+      : cycleAggregates,
     isLoading,
     isSyncing,
     lastSyncRunEndedAt,

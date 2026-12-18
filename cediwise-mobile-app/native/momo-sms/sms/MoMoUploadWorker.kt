@@ -25,7 +25,8 @@ class MoMoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
     if (!settings.optBoolean("enabled")) return@withContext Result.success()
     val userId = settings.optString("userId").takeIf { it.isNotBlank() && it != "null" } ?: return@withContext Result.success()
     val token = settings.optString("token").takeIf { it.isNotBlank() && it != "null" } ?: return@withContext Result.success()
-    val apiUrl = settings.optString("apiUrl").takeIf { it.startsWith("https://") } ?: return@withContext Result.success()
+    val apiUrl = settings.optString("apiUrl").takeIf(::isAllowedMoMoSmsImportUrl)
+      ?: return@withContext Result.success()
     if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.RECEIVE_SMS) != PackageManager.PERMISSION_GRANTED) {
       MoMoQueueStore.pause(applicationContext, userId)
       return@withContext Result.success()
@@ -63,7 +64,15 @@ class MoMoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
           connection.setRequestProperty("Authorization", "Bearer $token")
           connection.setRequestProperty("X-Supabase-Access-Token", token)
           connection.setRequestProperty("Content-Type", "application/json")
-          connection.outputStream.use { it.write(JSONObject().put("candidate", candidate).toString().toByteArray()) }
+          connection.outputStream.use {
+            it.write(
+              JSONObject()
+                .put("candidate", candidate)
+                .put("captureMethod", "automatic")
+                .toString()
+                .toByteArray()
+            )
+          }
           val status = connection.responseCode
           val responseStream = if (status in 200..299) connection.inputStream else connection.errorStream
           val response = responseStream?.bufferedReader()?.use { it.readText() }.orEmpty()
@@ -76,7 +85,8 @@ class MoMoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
             return@withContext Result.success()
           }
           if (status in 200..299) {
-            val outcome = runCatching { JSONObject(response).optString("status") }.getOrNull()
+            val responseJson = runCatching { JSONObject(response) }.getOrNull()
+            val outcome = responseJson?.optString("status")
             when (outcome) {
               "parsed", "duplicate", "skipped", "reversed" -> MoMoQueueStore.complete(applicationContext, key)
               "needs_review" -> MoMoQueueStore.mark(applicationContext, key, "review")
@@ -84,7 +94,10 @@ class MoMoUploadWorker(context: Context, params: WorkerParameters) : CoroutineWo
                 MoMoQueueStore.mark(applicationContext, key, "retryable")
                 shouldRetry = true
               }
-              else -> MoMoQueueStore.mark(applicationContext, key, "failed_terminal")
+              else -> {
+                val errorCode = responseJson?.optString("errorCode")?.takeIf { it.isNotBlank() }
+                MoMoQueueStore.mark(applicationContext, key, "failed_terminal", errorCode)
+              }
             }
           } else if (status == 401 || status == 403) {
             MoMoQueueStore.mark(applicationContext, key, "auth_required")

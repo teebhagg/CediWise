@@ -12,6 +12,9 @@ import {
 import type { ReportEmailPayload } from './reports'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
+beforeEach(() => { process.env.SUPABASE_SERVICE_ROLE_KEY = 'unit-test-only-secret' })
+afterEach(() => { delete process.env.SUPABASE_SERVICE_ROLE_KEY })
+
 const validInput = {
   category: 'app_problem' as const,
   name: '  Ama  ',
@@ -39,6 +42,12 @@ function fakeAdmin(options: FakeOptions = {}) {
   let updatesToFail = options.updateFailures ?? 0
 
   const client = {
+    rpc(_name: string, _args: { p_subject_hash: string }) {
+      const isGlobalReached = (options.recentOverall ?? 0) >= REPORT_RATE_LIMIT.overall
+      const isEmailReached = (options.recentByEmail ?? 0) >= REPORT_RATE_LIMIT.perEmail
+      const allowed = !isGlobalReached && !isEmailReached
+      return { abortSignal: () => Promise.resolve({ data: [{ allowed, retry_after_seconds: 60 }], error: null }) }
+    },
     from(table: string) {
       return {
         select(_columns: string, _options?: unknown) {
@@ -136,6 +145,7 @@ describe('submitWebsiteReport', () => {
       message: 'The budget tab crashes after saving a category.',
       page: null,
       source: 'website_report_page',
+      client_submission_id: null,
     })
 
     expect(sent).toEqual([

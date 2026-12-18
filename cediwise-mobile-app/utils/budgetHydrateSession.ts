@@ -1,9 +1,17 @@
-/**
- * In-memory flag: has the app run budget hydrate once this session?
- * Used to avoid duplicate hydrate when both Home and Budget mount.
- * Resets on every app launch (no AsyncStorage).
- */
+import { beginBudgetHistoryGeneration, isBudgetHistoryGenerationActive } from "./budgetHistoryGeneration";
+
 let hydratedThisSession = false;
+
+/** "unavailable": the remote could not be read (offline / no client), so local setup may proceed. */
+export type BudgetHydrationStatus = "idle" | "loading" | "partial" | "complete" | "error" | "unavailable";
+
+export function beginBudgetHydrationSession(userId: string): number {
+  return beginBudgetHistoryGeneration(userId);
+}
+
+export function isBudgetHydrationSessionActive(userId: string, generation: number): boolean {
+  return isBudgetHistoryGenerationActive(userId, generation);
+}
 
 export function hasHydratedThisSession(): boolean {
   return hydratedThisSession;

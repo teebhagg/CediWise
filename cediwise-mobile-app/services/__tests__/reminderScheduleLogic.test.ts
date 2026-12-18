@@ -1,6 +1,9 @@
 import {
   DEFAULT_WEEKLY_WEEKDAY,
   evaluateShouldRescheduleReminders,
+  getAIGeneratedReminderNotificationIds,
+  hasExplicitReminderOptIn,
+  hasReminderOptInAfterProfileRead,
   normalizeLegacyReminderFrequency,
   pickAiReminderForDay,
   REMINDER_SCHEDULE_VERSION,
@@ -9,6 +12,31 @@ import {
 } from "../reminderScheduleLogic";
 
 describe("reminderScheduleLogic", () => {
+  it("requires an explicit reminder opt-in", () => {
+    expect(hasExplicitReminderOptIn({ "N-REMINDER": true })).toBe(true);
+    expect(hasExplicitReminderOptIn({ "N-REMINDER": false })).toBe(false);
+    expect(hasExplicitReminderOptIn({})).toBe(false);
+    expect(hasExplicitReminderOptIn(null)).toBe(false);
+    expect(hasExplicitReminderOptIn(undefined)).toBe(false);
+    expect(hasExplicitReminderOptIn({ "N-REMINDER": "true" })).toBe(false);
+  });
+
+  it("fails closed when the profile preference read errors or returns no profile", () => {
+    expect(
+      hasReminderOptInAfterProfileRead(
+        { notification_preferences: { "N-REMINDER": true } },
+        new Error("profile read failed"),
+      ),
+    ).toBe(false);
+    expect(hasReminderOptInAfterProfileRead(null, null)).toBe(false);
+    expect(
+      hasReminderOptInAfterProfileRead(
+        { notification_preferences: { "N-REMINDER": true } },
+        null,
+      ),
+    ).toBe(true);
+  });
+
   it("normalizes all legacy frequencies to twice_weekly", () => {
     expect(normalizeLegacyReminderFrequency("daily")).toBe("twice_weekly");
     expect(normalizeLegacyReminderFrequency("weekly")).toBe("twice_weekly");
@@ -50,6 +78,17 @@ describe("reminderScheduleLogic", () => {
     ];
     expect(pickAiReminderForDay(rows, "monday")?.title).toBe("Mon");
     expect(pickAiReminderForDay(rows, "thursday")?.title).toBe("Thu");
+  });
+
+  it("selects only scheduled expense reminders linked to generated server copy", () => {
+    const requests = [
+      { identifier: "ai-monday", content: { data: { type: "expense_reminder", scheduled_reminder_id: "server-1" } } },
+      { identifier: "generic-thursday", content: { data: { type: "expense_reminder" } } },
+      { identifier: "unrelated", content: { data: { type: "announcement" } } },
+      { identifier: "invalid", content: { data: null } },
+    ];
+
+    expect(getAIGeneratedReminderNotificationIds(requests)).toEqual(["ai-monday"]);
   });
 
   it("uses fixed Monday and Thursday slots only", () => {

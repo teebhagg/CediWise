@@ -1,7 +1,8 @@
 import { Card } from "@/components/Card";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { CalendarClock, Repeat } from "lucide-react-native";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 function formatCycleRange(startDate: string, endDate: string): string {
   const start = new Date(startDate);
@@ -47,7 +48,7 @@ export function StartNewCycleCard({
 
   return (
     <Card
-      className="p-4! gap-3.5 border border-amber-500/25 bg-amber-500/10"
+      tone="warning" padding="sm" className="gap-3.5"
       blurred
     >
       <View className="flex-row items-start gap-3">
@@ -65,7 +66,7 @@ export function StartNewCycleCard({
       </View>
 
       {showRecurring ? (
-        <View className="flex-row items-start gap-2.5 rounded-xl border border-cyan-500/20 bg-cyan-500/5 px-3 py-2.5">
+        <Card tone="info" padding="sm" className="flex-row items-start gap-2.5">
           <Repeat size={16} color="#22D3EE" style={{ marginTop: 2 }} />
           <View className="flex-1 min-w-0">
             <Text className="text-cyan-200/90 text-xs font-semibold uppercase tracking-wide">
@@ -77,7 +78,7 @@ export function StartNewCycleCard({
               <Text className="text-slate-500"> / month total</Text>
             </Text>
           </View>
-        </View>
+        </Card>
       ) : null}
 
       <Pressable

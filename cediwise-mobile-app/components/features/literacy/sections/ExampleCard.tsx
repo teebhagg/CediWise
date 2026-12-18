@@ -1,6 +1,8 @@
 import type { LessonSection } from "@/types/literacy";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
+import { Surface } from "heroui-native";
+import { Card } from "@/components/Card";
 
 type ExampleSection = Extract<LessonSection, { type: "example" }>;
 
@@ -10,7 +12,7 @@ type ExampleCardProps = {
 
 export function ExampleCard({ section }: ExampleCardProps) {
   return (
-    <View style={styles.container}>
+    <Card tone="warning" padding="none" style={styles.container}>
       {/* Ghana gold accent strip */}
       <View style={styles.accentStrip} />
 
@@ -24,20 +26,12 @@ export function ExampleCard({ section }: ExampleCardProps) {
         <Text style={styles.title}>{section.title}</Text>
         <Text style={styles.content}>{section.content}</Text>
       </View>
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    marginVertical: 8,
-    borderRadius: 10,
-    overflow: "hidden",
-    backgroundColor: "rgba(201,168,76,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(201,168,76,0.25)",
-    flexDirection: "row",
-  },
+  container: { marginVertical: 8, overflow: "hidden", flexDirection: "row" },
   accentStrip: {
     width: 4,
     backgroundColor: "#C9A84C",

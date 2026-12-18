@@ -7,7 +7,7 @@ import {
 import { HugeiconsIcon } from '@hugeicons/react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { motion } from 'framer-motion'
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { WebsiteReportCategory } from '@/lib/websiteReport'
 import { Footer } from '@/components/layout/Footer'
 import { Button } from '@/components/ui/button'
@@ -38,7 +38,7 @@ export const Route = createFileRoute('/report')({
       path: '/report',
       title: 'Report an issue',
       description:
-        'Report a problem with the CediWise app, your account, or our content. Reports go straight to the CediWise team.',
+        'Tell the CediWise team about a problem with the app, your account, or website content.',
     }),
 })
 
@@ -70,11 +70,13 @@ const categoryOptions: Array<{ label: string; value: WebsiteReportCategory }> =
   }))
 
 function ReportPage() {
+  const requestRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const [formState, setFormState] = useState<FormState>(initialFormState)
   const [errors, setErrors] = useState<FormErrors>({})
   const [busy, setBusy] = useState(false)
   const [globalError, setGlobalError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
+  const [receiptReference, setReceiptReference] = useState<string | null>(null)
 
   function updateField<TField extends keyof FormState>(
     key: TField,
@@ -105,13 +107,19 @@ function ReportPage() {
 
     setBusy(true)
     try {
-      const result = await submitReport({ data: parsed.data })
+      const fingerprint = JSON.stringify(parsed.data)
+      if (!requestRef.current || requestRef.current.fingerprint !== fingerprint) {
+        requestRef.current = { fingerprint, id: crypto.randomUUID() }
+      }
+      const result = await submitReport({ data: { ...parsed.data, client_submission_id: requestRef.current.id } })
       if (!result.success) {
         setGlobalError(result.message)
         return
       }
 
       setSubmitted(true)
+      requestRef.current = null
+      setReceiptReference(result.reportId)
       setFormState(initialFormState)
       setErrors({})
     } catch {
@@ -167,9 +175,15 @@ function ReportPage() {
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 text-emerald-300">
                   <HugeiconsIcon icon={CheckmarkCircle01Icon} className="size-5" />
-                  <span className="text-sm font-medium">Thanks. Your report reached the team.</span>
+                  <span className="text-sm font-medium">Thanks. Your report was received.</span>
                 </div>
-                <p className="text-sm text-zinc-400">We read every report.</p>
+                <p className="text-sm text-zinc-400">Keep the reference below if you contact us about this report.</p>
+                {receiptReference ? (
+                  <div className="rounded-xl border border-white/10 px-4 py-3 text-sm" role="status" aria-live="polite">
+                    <p>Status: received.</p>
+                    <p className="mt-1 text-zinc-400">Reference: <code>{receiptReference}</code></p>
+                  </div>
+                ) : null}
                 <Button onClick={() => setSubmitted(false)} className="h-10 rounded-xl">
                   Send another report
                 </Button>

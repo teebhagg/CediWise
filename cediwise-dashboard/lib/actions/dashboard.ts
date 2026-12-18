@@ -1,6 +1,7 @@
 "use server";
 
 import { getCachedAuthUsers } from "@/lib/data/auth-users";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
   CompletionsByDay,
@@ -13,6 +14,7 @@ import type {
 } from "@/lib/types/dashboard";
 
 export async function fetchDashboardKpis(): Promise<DashboardKpis> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const users = await getCachedAuthUsers();
@@ -55,6 +57,7 @@ export async function fetchCompletionsWeekOverWeek(): Promise<{
   current: number;
   previous: number;
 }> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const now = new Date();
@@ -89,6 +92,7 @@ export async function fetchCompletionsWeekOverWeek(): Promise<{
 export async function fetchCompletionsByDay(
   days = 14
 ): Promise<CompletionsByDay> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const start = new Date();
@@ -122,6 +126,7 @@ export async function fetchCompletionsByDay(
 }
 
 export async function fetchCompletionsByModule(): Promise<CompletionsByModule> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const { data: progress } = await admin
@@ -156,6 +161,7 @@ export async function fetchCompletionsByModule(): Promise<CompletionsByModule> {
 }
 
 export async function fetchUserMetrics(): Promise<UserMetrics> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const now = new Date();
@@ -212,6 +218,7 @@ export async function fetchUserMetrics(): Promise<UserMetrics> {
 export async function fetchRegistrationsByDay(
   days = 30
 ): Promise<RegistrationsByDay> {
+  await requireAdminActionUser();
   try {
     const users = await getCachedAuthUsers();
     const start = new Date();
@@ -239,6 +246,7 @@ export async function fetchRegistrationsByDay(
 }
 
 export async function fetchProfileBreakdown(): Promise<ProfileBreakdown> {
+  await requireAdminActionUser();
   try {
     const metrics = await fetchUserMetrics();
     if (metrics.totalUsers === 0) return [];
@@ -274,6 +282,7 @@ export async function fetchProfileBreakdown(): Promise<ProfileBreakdown> {
 }
 
 export async function fetchRecentUsers(limit = 10): Promise<RecentUser[]> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const allUsers = await getCachedAuthUsers();

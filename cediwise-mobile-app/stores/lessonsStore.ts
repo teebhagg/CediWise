@@ -2,9 +2,12 @@ import { LESSON_MAP } from "@/constants/lessons";
 import { MODULES } from "@/constants/literacy";
 import type { Lesson } from "@/types/literacy";
 import { supabase } from "@/utils/supabase";
+import { withReadTimeout } from "@/utils/withReadTimeout";
 import { create } from "zustand";
 
 const MODULE_IDS = MODULES.map((m) => m.id);
+/** Offline, the request can wait on a stalled auth refresh; fall back to bundled lessons instead of "Loading...". */
+const LESSONS_READ_TIMEOUT_MS = 10_000;
 
 function getBundledFallbackLessons(): Lesson[] {
   return MODULES.flatMap((mod) =>
@@ -30,6 +33,21 @@ function getBundledFallbackLessons(): Lesson[] {
   );
 }
 
+/** Preserve the complete curriculum when a partially seeded server returns rows. */
+export function mergeLessonsWithBundledFallback(
+  remoteLessons: Lesson[],
+  bundledLessons: Lesson[] = getBundledFallbackLessons(),
+): Lesson[] {
+  const remoteById = new Map(remoteLessons.map((lesson) => [lesson.id, lesson]));
+  const merged = bundledLessons.map((lesson) => remoteById.get(lesson.id) ?? lesson);
+  const bundledIds = new Set(bundledLessons.map((lesson) => lesson.id));
+
+  return [
+    ...merged,
+    ...remoteLessons.filter((lesson) => !bundledIds.has(lesson.id)),
+  ];
+}
+
 export type LessonsStoreState = {
   lessons: Lesson[];
   loading: boolean;
@@ -51,12 +69,15 @@ export const useLessonsStore = create<LessonsStore>((set) => ({
     set({ loading: true, error: null });
     try {
       if (supabase) {
-        const { data, error: sbError } = await supabase
-          .from("lessons")
-          .select("*")
-          .in("module", MODULE_IDS)
-          .order("module")
-          .order("id");
+        const { data, error: sbError } = await withReadTimeout(
+          supabase
+            .from("lessons")
+            .select("*")
+            .in("module", MODULE_IDS)
+            .order("module")
+            .order("id"),
+          LESSONS_READ_TIMEOUT_MS,
+        );
 
         if (sbError) throw sbError;
 
@@ -75,14 +96,11 @@ export const useLessonsStore = create<LessonsStore>((set) => ({
           verified_by: row.verified_by,
           version: row.version,
           last_updated: row.last_updated,
+          last_verified_at: row.last_verified_at ?? null,
           content: row.content ?? null,
         }));
 
-        if (mapped.length === 0) {
-          set({ lessons: getBundledFallbackLessons() });
-        } else {
-          set({ lessons: mapped });
-        }
+        set({ lessons: mergeLessonsWithBundledFallback(mapped) });
       } else {
         set({ lessons: getBundledFallbackLessons() });
       }

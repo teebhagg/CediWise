@@ -7,6 +7,7 @@ let deferredQueue: { resolve: (v: any) => void; promise: Promise<any> };
 
 const mockLoadBudgetState = jest.fn();
 const mockLoadBudgetQueue = jest.fn();
+const mockSaveBudgetState = jest.fn();
 
 jest.mock("@/utils/budgetStorage", () => ({
   BUDGET_CHANGED_EVENT: "cediwise_budget_changed",
@@ -28,7 +29,11 @@ jest.mock("@/utils/budgetStorage", () => ({
   })),
   loadBudgetState: (...args: any[]) => mockLoadBudgetState(...args),
   loadBudgetQueue: (...args: any[]) => mockLoadBudgetQueue(...args),
-  saveBudgetState: jest.fn().mockResolvedValue(undefined),
+  loadBudgetStateAndQueue: async (...args: any[]) => {
+    const [state, queue] = await Promise.all([mockLoadBudgetState(...args), mockLoadBudgetQueue(...args)]);
+    return { state, queue };
+  },
+  saveBudgetState: (...args: any[]) => mockSaveBudgetState(...args),
 }));
 
 function makeDeferred() {
@@ -45,6 +50,7 @@ describe("budgetStore logout race", () => {
     deferredQueue = makeDeferred();
     mockLoadBudgetState.mockReturnValue(deferredState.promise);
     mockLoadBudgetQueue.mockReturnValue(deferredQueue.promise);
+    mockSaveBudgetState.mockReset().mockResolvedValue(undefined);
 
     useBudgetStore.setState({
       userId: null,
@@ -119,5 +125,33 @@ describe("budgetStore logout race", () => {
     expect(state.userId).toBeNull();
     expect(state.state).toBeNull();
     expect(state.queue).toBeNull();
+  });
+
+  it("keeps a newer in-memory snapshot when an older persistence request fails", async () => {
+    const initial = { version: 1, userId: "user-A", prefs: {}, incomeSources: [], cycles: [], categories: [], transactions: [], updatedAt: "now" };
+    const optimistic = { ...initial, prefs: { paydayDay: 10 } };
+    const newer = { ...initial, prefs: { paydayDay: 15 } };
+    let rejectSave!: (error: Error) => void;
+    mockSaveBudgetState.mockReturnValue(new Promise((_resolve, reject) => { rejectSave = reject; }));
+    useBudgetStore.setState({ userId: "user-A", state: initial as any });
+
+    const pending = useBudgetStore.getState().persistState(optimistic as any);
+    useBudgetStore.setState({ state: newer as any });
+    rejectSave(new Error("disk write failed"));
+
+    await expect(pending).rejects.toThrow("disk write failed");
+    expect(useBudgetStore.getState().state).toBe(newer);
+  });
+
+  it("publishes the canonical persisted snapshot after a successful write", async () => {
+    const initial = { version: 1, userId: "user-A", prefs: {}, incomeSources: [], cycles: [], categories: [], transactions: [], updatedAt: "before" };
+    const optimistic = { ...initial, prefs: { paydayDay: 10 } };
+    const persisted = { ...optimistic, persistenceRevision: 1, updatedAt: "after", historyCoverage: { windowStart: "", windowEnd: "", state: "stale" } };
+    mockSaveBudgetState.mockResolvedValue(persisted);
+    useBudgetStore.setState({ userId: "user-A", state: initial as any });
+
+    await useBudgetStore.getState().persistState(optimistic as any);
+
+    expect(useBudgetStore.getState().state).toEqual(persisted);
   });
 });

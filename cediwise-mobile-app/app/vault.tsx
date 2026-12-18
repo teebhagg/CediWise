@@ -1,17 +1,16 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { FlashList } from "@shopify/flash-list";
 import { Stack } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Landmark, Plus } from "lucide-react-native";
 import { useCallback, useMemo, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
+import { KeyboardAvoidingView, Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppDialog } from "@/components/AppDialog";
@@ -29,13 +28,14 @@ import {
   type InitialBalanceInputRef,
 } from "@/components/features/vault/InitialBalanceInput";
 import { VaultSparkline } from "@/components/features/vault/VaultSparkline";
-import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { useAuth } from "@/hooks/useAuth";
 import { useVaultStore } from "@/stores/vaultStore";
 import { waitWhile } from "@/utils/waitWhile";
 import type { VaultDeposit } from "@/types/budget";
 import { computeVaultTotal } from "@/utils/vaultCalculator";
 import { formatCurrency } from "@/utils/formatCurrency";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { getVaultSyncStatus } from "@/utils/vaultSyncStatus";
 
 const FILTERS: { key: VaultDepositFilter; label: string }[] = [
   { key: "all", label: "All" },
@@ -53,10 +53,16 @@ const headerActionStyles = StyleSheet.create({
 });
 
 function VaultScreenInner() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
+  const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const vaultIntro = useFeatureIntro("savings-vault", user?.id);
   const deposits = useVaultStore((s) => s.deposits);
   const summary = useVaultStore((s) => s.summary);
+  const isLoading = useVaultStore((s) => s.isLoading);
+  const lastSyncedAt = useVaultStore((s) => s.lastSyncedAt);
+  const lastError = useVaultStore((s) => s.lastError);
   const refreshFromRemote = useVaultStore((s) => s.refreshFromRemote);
   const setInitialBalance = useVaultStore((s) => s.setInitialBalance);
   const startingBalanceRef = useRef<InitialBalanceInputRef>(null);
@@ -96,7 +102,12 @@ function VaultScreenInner() {
 
   const total = summary?.totalBalance ?? 0;
   const initialBal = summary?.initialBalance ?? 0;
-  const HEADER_HEIGHT = 100;
+  const syncStatus = getVaultSyncStatus({
+    isLoading,
+    isRefreshing: refreshing,
+    lastError,
+    lastSyncedAt,
+  });
 
   const closeStartingBalanceDialog = useCallback(() => {
     setStartingBalanceOpen(false);
@@ -134,11 +145,19 @@ function VaultScreenInner() {
   const listHeader = useMemo(
     () => (
       <View className="pb-4">
-        <Card className="border border-emerald-500/20">
+        <Card className="border-emerald-500/20">
           <Text className="text-white/60 text-xs uppercase tracking-wider mb-1">
-            Total in vault
+            Tracked savings deposits
           </Text>
           <Text className="text-white text-4xl font-bold">₵{formatCurrency(total)}</Text>
+          <Text className="text-white/55 text-xs mt-1">
+            This CediWise record may differ from your bank or MoMo balance.
+          </Text>
+          <Text
+            className={lastError ? "text-amber-300 text-xs mt-2" : "text-white/45 text-xs mt-2"}
+            accessibilityRole="text">
+            {syncStatus}
+          </Text>
           <View className="items-center mt-4">
             <VaultSparkline points={sparkPoints} width={320} height={120} />
           </View>
@@ -165,7 +184,7 @@ function VaultScreenInner() {
         </View>
       </View>
     ),
-    [filter, sparkPoints, total],
+    [filter, lastError, sparkPoints, syncStatus, total],
   );
 
   const listEmpty = useCallback(
@@ -189,11 +208,13 @@ function VaultScreenInner() {
   return (
     <View className="flex-1 bg-black">
       <Stack.Screen options={{ headerShown: false }} />
+      <FeatureIntroSheet intro={FEATURE_INTROS["savings-vault"]} isOpen={vaultIntro.isOpen} onOpenChange={vaultIntro.onOpenChange} />
       <StandardHeader
         title="Savings Vault"
         leading={<BackButton />}
         centered
         actions={[
+        <FeatureIntroButton key="intro" title="Savings Vault" onPress={vaultIntro.open} />,
           <Pressable
             key="vault-starting-balance"
             onPress={openStartingBalanceDialog}
@@ -201,7 +222,7 @@ function VaultScreenInner() {
             className="rounded-full bg-emerald-500"
             accessibilityLabel="Set or edit starting balance"
             accessibilityRole="button">
-            <Plus size={22} color="#020617" />
+            <Plus size={22} color="#000000" />
           </Pressable>,
         ]}
       />
@@ -213,24 +234,28 @@ function VaultScreenInner() {
           style={{ flex: 1 }}
           data={listData}
           keyExtractor={(item) => item.id}
-          ListHeaderComponent={listHeader}
+          ListHeaderComponent={<>
+            <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+            {listHeader}
+          </>}
           ListEmptyComponent={listEmpty}
           ItemSeparatorComponent={itemSeparator}
           renderItem={renderItem}
+          onScroll={onPullScroll}
+          scrollEventThrottle={16}
           refreshControl={
-            <RefreshControl
+            <PullRefreshControl
+              pullY={pullY} scrollY={pullScrollY}
               refreshing={refreshing}
               onRefresh={onRefresh}
-              tintColor={PULL_REFRESH_EMERALD}
-              colors={[PULL_REFRESH_EMERALD]}
             />
           }
           contentContainerStyle={{
             paddingHorizontal: 20,
-            paddingTop: insets.top + HEADER_HEIGHT,
+            paddingTop: getStandardHeaderBodyOffsetTop(insets.top),
             paddingBottom: insets.bottom + 32,
           }}
-          showsVerticalScrollIndicator={false}
+          showsVerticalScrollIndicator={false} {...headerScrollIndicator}
         />
       </KeyboardAvoidingView>
 
@@ -246,6 +271,7 @@ function VaultScreenInner() {
         description="How much have you already saved? (Bank, Momo, Susu, cash — your best estimate.) This is only used inside CediWise; it does not connect to your accounts. You can update this anytime."
         primaryLabel="Save starting balance"
         onPrimary={onStartingBalancePrimary}
+        primaryDisabled={isLoading}
         secondaryLabel="Cancel"
         onSecondary={closeStartingBalanceDialog}
         loading={startingBalanceSubmitting}
@@ -257,7 +283,7 @@ function VaultScreenInner() {
           initialValue={initialBal}
           onSave={saveStartingBalance}
           onSaved={closeStartingBalanceDialog}
-          disabled={!user?.id}
+          disabled={!user?.id || isLoading}
         />
       </AppDialog>
     </View>

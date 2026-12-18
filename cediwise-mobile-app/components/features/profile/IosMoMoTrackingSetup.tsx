@@ -1,14 +1,16 @@
-import Constants from "expo-constants";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
-import { ClipboardPaste, ExternalLink, Smartphone } from "lucide-react-native";
+import { ClipboardPaste, Smartphone } from "lucide-react-native";
 import { useEffect, useState } from "react";
-import { Linking, Pressable, Switch, Text, View } from "react-native";
+import { Switch, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 import { AppDialog } from "@/components/AppDialog";
 import { Card } from "@/components/Card";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useSmsImport } from "@/hooks/useSmsImport";
+import { SecondaryButton } from "@/components/SecondaryButton";
+import { IOS_MOMO_SHORTCUT_LINK } from "@/services/iosMomoHistoryHandoff";
 import { isMoMoSmsLiveImportEnabled } from "@/utils/featureFlags";
 import { ListGroup } from "heroui-native";
 
@@ -33,13 +35,6 @@ function IconPrefix({
   );
 }
 
-function getAppScheme(): string {
-  const scheme = Constants.expoConfig?.scheme;
-  if (typeof scheme === "string") return scheme;
-  if (Array.isArray(scheme) && scheme[0]) return scheme[0];
-  return Constants.expoConfig?.ios?.bundleIdentifier ?? "com.cediwise.app";
-}
-
 export function IosMoMoTrackingSetup({ userId }: IosMoMoTrackingSetupProps) {
   const router = useRouter();
   const { showError, showInfo, showSuccess } = useAppToast();
@@ -51,8 +46,6 @@ export function IosMoMoTrackingSetup({ userId }: IosMoMoTrackingSetupProps) {
   const hydrateUserTracking = sms.hydrateUserTracking;
   const enableIosShortcutTracking = sms.enableIosShortcutTracking;
   const disableTracking = sms.disableTracking;
-  const scheme = getAppScheme();
-  const shortcutUrl = `${scheme}://profile/import-sms?momoMessage=[URL-encoded message]&momoSender=[URL-encoded sender]`;
 
   useEffect(() => {
     if (!userId) {
@@ -104,12 +97,8 @@ export function IosMoMoTrackingSetup({ userId }: IosMoMoTrackingSetupProps) {
     }
   };
 
-  const openShortcuts = () => {
-    void Haptics.selectionAsync().catch(() => {});
-    void Linking.openURL("shortcuts://").catch(() => {
-      showInfo("Shortcuts is unavailable", "Open the Shortcuts app on this iPhone to create the automation.");
-    });
-  };
+  // Without a ready-made Shortcut or automatic import there is only pasting.
+  const showShortcuts = !!IOS_MOMO_SHORTCUT_LINK || liveImportAvailable || enabled;
 
   return (
     <View>
@@ -117,71 +106,57 @@ export function IosMoMoTrackingSetup({ userId }: IosMoMoTrackingSetupProps) {
         MoMo expense import
       </Text>
 
-      <Card className="mb-3 border border-slate-700/60">
-        <View className="flex-row items-start gap-3">
-          <IconPrefix icon={Smartphone} color="#60A5FA" />
-          <View className="flex-1">
-            <Text className="text-base font-semibold text-white">Import with Apple Shortcuts</Text>
-            <Text className="mt-1 text-sm leading-5 text-slate-400">
-              iPhone does not let CediWise scan your Messages inbox. A Message automation can pass new payment texts to the app. CediWise opens for each message the automation sends.
-            </Text>
+      {showShortcuts ? (
+        <Card className="mb-3">
+          <View className="flex-row items-start gap-3">
+            <IconPrefix icon={Smartphone} color="#60A5FA" />
+            <View className="flex-1">
+              <Text className="text-base font-semibold text-white">Import with Apple Shortcuts</Text>
+              <Text className="mt-1 text-sm leading-5 text-slate-400">
+                iPhone does not let CediWise scan your Messages inbox. Set up Shortcuts once and each new MoMo message is sent to CediWise.
+              </Text>
+            </View>
           </View>
-        </View>
-      </Card>
+        </Card>
+      ) : null}
 
       <ListGroup
         variant="tertiary"
         className="overflow-hidden rounded-xl bg-[rgba(18,22,33,0.9)]"
       >
-        <ListGroup.Item>
-          <ListGroup.ItemPrefix>
-            <IconPrefix icon={Smartphone} color={enabled ? "#34D399" : "#64748B"} />
-          </ListGroup.ItemPrefix>
-          <ListGroup.ItemContent>
-            <ListGroup.ItemTitle>Automatic MoMo import</ListGroup.ItemTitle>
-            <ListGroup.ItemDescription>
-              {liveImportAvailable
-                ? enabled
-                  ? "Waiting for a Message automation in Shortcuts"
-                  : "Pass selected new payment texts to CediWise"
-                : "Automatic import is unavailable in this release"}
-            </ListGroup.ItemDescription>
-          </ListGroup.ItemContent>
-          <ListGroup.ItemSuffix>
-            <Switch
-              value={enabled}
-              disabled={(!liveImportAvailable && !enabled) || !userId || saving}
-              onValueChange={(value) => void handleToggle(value)}
-              trackColor={{ false: "#334155", true: "#22C55E" }}
-              thumbColor="#fff"
-              accessibilityLabel="Automatic MoMo import with Shortcuts"
-            />
-          </ListGroup.ItemSuffix>
-        </ListGroup.Item>
+      {showShortcuts ? (
+          <ListGroup.Item>
+            <ListGroup.ItemPrefix>
+              <IconPrefix icon={Smartphone} color={enabled ? "#34D399" : "#64748B"} />
+            </ListGroup.ItemPrefix>
+            <ListGroup.ItemContent>
+              <ListGroup.ItemTitle>Automatic MoMo import</ListGroup.ItemTitle>
+              <ListGroup.ItemDescription>
+                {liveImportAvailable
+                  ? enabled
+                    ? "On. Tap Finish setup below"
+                    : "Add new MoMo payments as they arrive"
+                  : "Automatic import is unavailable in this release"}
+              </ListGroup.ItemDescription>
+            </ListGroup.ItemContent>
+            <ListGroup.ItemSuffix>
+              <Switch
+                value={enabled}
+                disabled={(!liveImportAvailable && !enabled) || !userId || saving}
+                onValueChange={(value) => void handleToggle(value)}
+                trackColor={{ false: "#334155", true: "#22C55E" }}
+                thumbColor="#fff"
+                accessibilityLabel="Automatic MoMo import with Shortcuts"
+              />
+            </ListGroup.ItemSuffix>
+          </ListGroup.Item>
+      ) : null}
 
         {enabled ? (
           <View className="border-t border-slate-700/70 p-4">
-            <Text className="text-sm font-semibold text-white">Set up the automation</Text>
-            <Text className="mt-2 text-sm leading-5 text-slate-300">
-              In Shortcuts, create a Personal Automation for Message. Choose a sender or a message phrase that matches your MoMo alerts, then set it to Run Immediately.
-            </Text>
-            <Text className="mt-2 text-sm leading-5 text-slate-300">
-              Add actions to get the message content and sender, URL Encode both values, then open this URL with those encoded values:
-            </Text>
-            <Text selectable className="mt-2 rounded-lg bg-black/50 p-3 text-xs leading-5 text-slate-200">
-              {shortcutUrl}
-            </Text>
-            <Text className="mt-2 text-xs leading-5 text-slate-400">
-              Use Open URLs for the final action. Only new messages are passed; older texts can still be pasted below.
-            </Text>
-            <Pressable
-              accessibilityRole="button"
-              onPress={openShortcuts}
-              className="mt-3 min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-blue-500/15 px-4"
-            >
-              <ExternalLink size={16} color="#93C5FD" />
-              <Text className="font-semibold text-blue-200">Open Shortcuts</Text>
-            </Pressable>
+            <SecondaryButton onPress={() => router.push("/profile/import-sms" as never)}>
+              Finish setup
+            </SecondaryButton>
           </View>
         ) : null}
 
@@ -197,7 +172,7 @@ export function IosMoMoTrackingSetup({ userId }: IosMoMoTrackingSetupProps) {
           <ListGroup.ItemContent>
             <ListGroup.ItemTitle>Import or paste messages</ListGroup.ItemTitle>
             <ListGroup.ItemDescription>
-              Review recent messages from Shortcuts, or paste one payment text
+              {showShortcuts ? "Review recent messages from Shortcuts, or paste one payment text" : "Paste one payment text"}
             </ListGroup.ItemDescription>
           </ListGroup.ItemContent>
           <ListGroup.ItemSuffix />

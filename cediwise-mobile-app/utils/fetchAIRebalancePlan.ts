@@ -5,6 +5,7 @@ import { isCategoryRelevantForProfile } from "@/utils/categoryProfileRelevance";
 import { getStoredAuthData, refreshStoredSession } from "@/utils/auth";
 import { supabase } from "@/utils/supabase";
 import { log } from "@/utils/logger";
+import { getAIErrorCategory } from "@/utils/aiSuggestionError";
 
 export type FetchAIRebalancePlanParams = {
   categories: BudgetCategory[];
@@ -25,15 +26,6 @@ function isRpcErrorPayload(payload: unknown): boolean {
   if (!payload || typeof payload !== "object") return false;
   const p = payload as Record<string, unknown>;
   return typeof p.error === "string" || typeof p.detail === "string";
-}
-
-function rpcErrorMessage(payload: unknown, fallback?: string): string {
-  if (payload && typeof payload === "object") {
-    const p = payload as Record<string, unknown>;
-    if (typeof p.detail === "string") return p.detail;
-    if (typeof p.error === "string") return p.error;
-  }
-  return fallback ?? "ai_rebalance_failed";
 }
 
 /**
@@ -117,13 +109,13 @@ export async function fetchAIRebalancePlan(
     if (error || isRpcErrorPayload(payload)) {
       log.warn(
         "[rebalance] AI plan unavailable",
-        rpcErrorMessage(payload, error?.message),
+        getAIErrorCategory(error ?? payload),
       );
       return null;
     }
 
     if (!payload?.adjustments) {
-      log.warn("[rebalance] AI plan empty response", payload);
+      log.warn("[rebalance] AI plan empty response", "invalid_response");
       return null;
     }
 
@@ -147,7 +139,7 @@ export async function fetchAIRebalancePlan(
         typeof payload.rationale === "string" ? payload.rationale : undefined,
     };
   } catch (e) {
-    log.warn("[rebalance] AI plan failed", e);
+    log.warn("[rebalance] AI plan failed", getAIErrorCategory(e));
     return null;
   }
 }

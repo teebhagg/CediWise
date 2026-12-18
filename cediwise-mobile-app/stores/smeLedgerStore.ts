@@ -20,11 +20,12 @@ import {
   enqueueSMEMutation,
   loadSMEState,
   makeQueueId,
-  saveSMEState,
+  updateSMEState,
 } from "@/utils/smeStorage";
 import { trySyncSMEMutation } from "@/utils/smeSync";
 import { uuidv4 } from "@/utils/uuid";
 import { calculateVAT } from "@/utils/vatEngine";
+import { didSMEVatInputsChange } from "@/utils/smeLegacyEdit";
 import { create } from "zustand";
 
 // ─── Params ─────────────────────────────────────────
@@ -56,6 +57,7 @@ export type UpdateTransactionParams = {
   transactionDate?: string;
   paymentMethod?: PaymentMethod | null;
   vatApplicable?: boolean;
+  auditReason?: string;
   notes?: string | null;
 };
 
@@ -94,13 +96,14 @@ export type SMELedgerStoreActions = {
   updateTransaction: (
     id: string,
     params: UpdateTransactionParams,
-  ) => Promise<void>;
+  ) => Promise<{ synced: boolean; error?: string; noOp?: boolean }>;
   deleteTransaction: (id: string) => Promise<void>;
   addCategory: (params: AddCategoryParams) => Promise<void>;
   addCategories: (categories: AddCategoryParams[]) => Promise<void>;
   deleteCategory: (id: string) => Promise<void>;
   clearLocal: () => Promise<void>;
   addToDraftBatch: (draft: Omit<DraftSMETransaction, "tempId">) => void;
+  updateDraftBatch: (tempId: string, draft: Omit<DraftSMETransaction, "tempId">) => void;
   removeFromDraftBatch: (tempId: string) => void;
   clearDraftBatch: () => void;
   getDraftBatchTransactions: () => DraftSMETransaction[];
@@ -159,7 +162,7 @@ function toSMEProfileRow(profile: SMEProfile): Record<string, unknown> {
 }
 
 function toSMETransactionRow(tx: SMETransaction): Record<string, unknown> {
-  return {
+  const row: Record<string, unknown> = {
     id: tx.id,
     user_id: tx.userId,
     type: tx.type,
@@ -174,6 +177,8 @@ function toSMETransactionRow(tx: SMETransaction): Record<string, unknown> {
     created_at: tx.createdAt,
     updated_at: tx.updatedAt,
   };
+  if (tx.auditReason?.trim()) row.audit_reason = tx.auditReason.trim();
+  return row;
 }
 
 function toSMECategoryRow(cat: SMECategory): Record<string, unknown> {
@@ -193,11 +198,14 @@ function toSMECategoryRow(cat: SMECategory): Record<string, unknown> {
 // ─── Store ───────────────────────────────────────────
 
 export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
-  const persistSMEState = async () => {
-    const s = get();
-    if (!s.userId) return;
+  const persistSMEState = async (expectedUserId?: string) => {
+    const userId = expectedUserId ?? get().userId;
+    if (!userId || get().userId !== userId) return;
     try {
-      await saveSMEState(buildSMEStateForPersist(s));
+      await updateSMEState(userId, (current) => {
+        const latest = get();
+        return latest.userId === userId ? buildSMEStateForPersist(latest) : current;
+      });
     } catch (err) {
       log.error("Failed to persist SME state:", err);
     }
@@ -304,7 +312,7 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
       };
 
       set({ profile });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      await persistSMEState(userId);
 
       // Enqueue + sync
       const mutation = await enqueueSMEMutation(userId, {
@@ -350,12 +358,15 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
         userId,
         createdAt: now,
         kind: "sme_insert_transaction",
-        payload: toSMETransactionRow(tx),
+        payload: {
+          ...toSMETransactionRow(tx),
+          operation_id: uuidv4(),
+        },
       });
 
       const nextTxs = [tx, ...get().transactions];
       set({ transactions: nextTxs });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      await persistSMEState(userId);
 
       return { mutationId: mutation.id, mutation };
     },
@@ -375,13 +386,39 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
 
       const existing = transactions.find((t) => t.id === id);
       if (!existing) throw new Error("Transaction not found");
+      const auditReason = params.auditReason?.trim();
+      if (!auditReason || auditReason.length < 3) {
+        throw new Error("Enter a correction reason of at least 3 characters.");
+      }
+
+      const candidate = {
+        type: params.type ?? existing.type,
+        amount: params.amount ?? existing.amount,
+        description: params.description ?? existing.description,
+        category: params.category ?? existing.category,
+        transactionDate: params.transactionDate ?? existing.transactionDate,
+        paymentMethod: params.paymentMethod === undefined ? existing.paymentMethod : params.paymentMethod,
+        vatApplicable: params.vatApplicable ?? existing.vatApplicable,
+        notes: params.notes === undefined ? existing.notes : params.notes,
+      };
+      const hasBusinessChange =
+        candidate.type !== existing.type ||
+        candidate.amount !== existing.amount ||
+        candidate.description !== existing.description ||
+        candidate.category !== existing.category ||
+        candidate.transactionDate !== existing.transactionDate ||
+        candidate.paymentMethod !== existing.paymentMethod ||
+        candidate.vatApplicable !== existing.vatApplicable ||
+        (candidate.notes ?? null) !== (existing.notes ?? null);
+      if (!hasBusinessChange) return { synced: true, noOp: true };
 
       const now = new Date().toISOString();
       const updated: SMETransaction = {
         ...existing,
         ...params,
+        auditReason,
         vatAmount:
-          params.amount !== undefined || params.vatApplicable !== undefined
+          didSMEVatInputsChange(existing, params)
             ? calculateVAT(
                 params.amount ?? existing.amount,
                 params.vatApplicable ?? existing.vatApplicable,
@@ -389,38 +426,62 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
             : existing.vatAmount,
         updatedAt: now,
       };
-
-      const nextTxs = get().transactions.map((t) =>
-        t.id === id ? updated : t,
-      );
-      set({ transactions: nextTxs });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      const correctionPatch: Record<string, unknown> = {};
+      if (candidate.type !== existing.type) correctionPatch.type = candidate.type;
+      if (candidate.amount !== existing.amount) correctionPatch.amount = candidate.amount;
+      if (candidate.description !== existing.description) correctionPatch.description = candidate.description;
+      if (candidate.category !== existing.category) correctionPatch.category = candidate.category;
+      if (candidate.transactionDate !== existing.transactionDate) correctionPatch.transaction_date = candidate.transactionDate;
+      if (candidate.paymentMethod !== existing.paymentMethod) correctionPatch.payment_method = candidate.paymentMethod;
+      if (candidate.vatApplicable !== existing.vatApplicable) correctionPatch.vat_applicable = candidate.vatApplicable;
+      if ((candidate.notes ?? null) !== (existing.notes ?? null)) correctionPatch.notes = candidate.notes;
 
       const mutation = await enqueueSMEMutation(userId, {
         id: makeQueueId(),
         userId,
         createdAt: now,
         kind: "sme_update_transaction",
-        payload: toSMETransactionRow(updated),
+        payload: {
+          ...toSMETransactionRow(updated),
+          patch: correctionPatch,
+          operation_id: uuidv4(),
+          expected_revision: existing.revision ?? 1,
+        },
       });
 
-      await trySyncSMEMutation(userId, mutation);
+      const nextTxs = get().transactions.map((t) =>
+        t.id === id ? updated : t,
+      );
+      set({ transactions: nextTxs });
+      await persistSMEState(userId);
+
+      const syncResult = await trySyncSMEMutation(userId, mutation);
+      return syncResult.ok
+        ? { synced: true }
+        : { synced: false, error: syncResult.error };
     },
 
     deleteTransaction: async (id) => {
-      const { userId } = get();
+      const { userId, transactions } = get();
       if (!userId) throw new Error("User not authenticated");
+      const existing = transactions.find((transaction) => transaction.id === id);
+      if (!existing) throw new Error("Transaction not found");
 
       const nextTxs = get().transactions.filter((t) => t.id !== id);
       set({ transactions: nextTxs });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      await persistSMEState(userId);
 
       const mutation = await enqueueSMEMutation(userId, {
         id: makeQueueId(),
         userId,
         createdAt: new Date().toISOString(),
         kind: "sme_delete_transaction",
-        payload: { id, user_id: userId },
+        payload: {
+          id,
+          user_id: userId,
+          operation_id: uuidv4(),
+          expected_revision: existing.revision ?? 1,
+        },
       });
 
       await trySyncSMEMutation(userId, mutation);
@@ -447,7 +508,7 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
 
       const nextCats = [...get().categories, cat];
       set({ categories: nextCats });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      await persistSMEState(userId);
 
       const mutation = await enqueueSMEMutation(userId, {
         id: makeQueueId(),
@@ -479,7 +540,7 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
 
       const nextAllCats = [...get().categories, ...newCats];
       set({ categories: nextAllCats });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      await persistSMEState(userId);
 
       for (const cat of newCats) {
         const mutation = await enqueueSMEMutation(userId, {
@@ -500,7 +561,7 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
 
       const nextCats = get().categories.filter((c) => c.id !== id);
       set({ categories: nextCats });
-      await saveSMEState(buildSMEStateForPersist(get()));
+      await persistSMEState(userId);
 
       const mutation = await enqueueSMEMutation(userId, {
         id: makeQueueId(),
@@ -539,6 +600,17 @@ export const useSMELedgerStore = create<SMELedgerStore>((set, get) => {
         tempId: uuidv4(),
       };
       set({ draftBatchTransactions: [...draftBatchTransactions, newItem] });
+      void persistSMEState();
+    },
+
+    updateDraftBatch: (tempId, draft) => {
+      const { draftBatchTransactions } = get();
+      if (!draftBatchTransactions.some((item) => item.tempId === tempId)) return;
+      set({
+        draftBatchTransactions: draftBatchTransactions.map((item) =>
+          item.tempId === tempId ? { ...draft, tempId } : item,
+        ),
+      });
       void persistSMEState();
     },
 

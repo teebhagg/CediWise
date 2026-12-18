@@ -1,5 +1,6 @@
 import { Platform, PermissionsAndroid } from "react-native";
 
+import { isMoMoSmsLiveImportEnvEnabled } from "@/constants/smsImport";
 import { log } from "@/utils/logger";
 
 export type SmsPermissionStatus = "granted" | "denied" | "blocked" | "unavailable";
@@ -43,7 +44,7 @@ function toSnapshot(
 }
 
 export function isAndroidSmsSupported(): boolean {
-  return Platform.OS === "android";
+  return Platform.OS === "android" && isMoMoSmsLiveImportEnvEnabled();
 }
 
 export async function getReadSmsPermissionGranted(): Promise<boolean> {

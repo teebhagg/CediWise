@@ -1,4 +1,5 @@
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { BarChart3, Activity, PieChart } from 'lucide-react-native';
 
 export type ChartType = 'bar' | 'line' | 'donut';

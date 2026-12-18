@@ -1,3 +1,4 @@
+import { DEFAULT_BOTTOM_HEIGHT } from "@/components/CediWiseHeader";
 /**
  * Financial Glossary Screen
  * Route: /literacy/glossary
@@ -16,32 +17,28 @@ import {
 } from "@/components/CediWiseHeader";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import {
-  GLOSSARY,
   getGlossarySections,
   type GlossaryTerm,
 } from "@/constants/glossary";
+import { useLiteracyContent } from "@/hooks/useLiteracyContent";
 import { useAppToast } from "@/hooks/useAppToast";
 import * as Haptics from "expo-haptics";
-import { router } from "expo-router";
 import { ChevronRight, ExternalLink, Search, X } from "lucide-react-native";
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Linking,
-  Platform,
-  Pressable,
-  SectionList,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { KeyboardAvoidingView, Linking, Platform, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   FadeInDown,
-  useAnimatedScrollHandler,
-  useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 // ─── Glossary Term Card ───────────────────────────────────────────────────────
 
@@ -55,7 +52,7 @@ const TermCard = memo(function TermCard({
   index: number;
 }) {
   return (
-    <Animated.View entering={FadeInDown.delay(index * 20).duration(250)}>
+    <Animated.View entering={FadeInDown.delay(Math.min(index * 20, 160)).duration(200)}>
       <Pressable
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -157,25 +154,23 @@ function TermDetailModal({
 const AnimatedSectionList = Animated.createAnimatedComponent(SectionList);
 
 export default function GlossaryScreen() {
+  const { glossary } = useLiteracyContent();
+  const headerScrollIndicator = useHeaderScrollIndicator(DEFAULT_BOTTOM_HEIGHT);
   const [query, setQuery] = useState("");
   const [selectedTerm, setSelectedTerm] = useState<GlossaryTerm | null>(null);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
-
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
 
   const filtered = useMemo(() => {
-    if (!query.trim()) return GLOSSARY;
+    if (!query.trim()) return glossary;
     const q = query.toLowerCase();
-    return GLOSSARY.filter((t) =>
+    return glossary.filter((t) =>
       `${t.term} ${t.full_form ?? ""} ${t.definition} ${t.tags.join(" ")}`
         .toLowerCase()
         .includes(q),
     );
-  }, [query]);
+  }, [query, glossary]);
 
   const sections = useMemo(() => getGlossarySections(filtered), [filtered]);
 
@@ -218,7 +213,7 @@ export default function GlossaryScreen() {
   };
 
   const searchBar = (
-    <View style={{ width: "100%" }}>
+    <View style={{ width: "100%", paddingHorizontal: 20 }}>
       <AppTextField
         containerClassName="w-full"
         prefixIcon={<Search size={16} color="#64748b" />}
@@ -246,15 +241,16 @@ export default function GlossaryScreen() {
 
   return (
     <KeyboardAvoidingView
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <ExpandedHeader
         scrollY={scrollY}
         title="Financial Glossary"
-        subtitle={`${GLOSSARY.length} terms tailored for Ghana`}
-        centered={true}
-        leading={<BackButton onPress={() => router.back()} />}
+        subtitle={`${glossary.length} terms tailored for Ghana`}
+        centered={false}
+        leading={<BackButton />}
         bottom={searchBar}
       />
 
@@ -286,9 +282,10 @@ export default function GlossaryScreen() {
         <AnimatedSectionList
           onScroll={scrollHandler}
           scrollEventThrottle={16}
-          snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+          snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
           snapToEnd={false}
           decelerationRate="fast"
+          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
           sections={sections}
@@ -302,10 +299,14 @@ export default function GlossaryScreen() {
           contentContainerStyle={[
             styles.listContent,
             {
-              paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 60,
+              paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+                expandedHeight,
+                contentGap: 60,
+              }),
             },
           ]}
-          showsVerticalScrollIndicator={false}
+          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+          showsVerticalScrollIndicator={false} {...headerScrollIndicator}
         />
       )}
 

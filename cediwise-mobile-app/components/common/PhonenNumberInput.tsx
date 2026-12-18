@@ -41,7 +41,7 @@ function PhonenNumberInput({ phoneNumber, setPhoneNumber, error }: PhonenNumberI
 
   return (
     <TextField isInvalid={!!error}>
-      <InputGroup className="bg-slate-900/40 border-slate-700 h-[56px] rounded-[18px]">
+      <InputGroup className="bg-slate-900/40 border-slate-700 h-[56px] rounded-input">
         <InputGroup.Prefix className="pl-4">
           <View className="h-full justify-center">
             <Text className="text-white font-medium text-base">+233</Text>
@@ -57,6 +57,8 @@ function PhonenNumberInput({ phoneNumber, setPhoneNumber, error }: PhonenNumberI
           returnKeyType="done"
           textContentType="telephoneNumber"
           textAlignVertical='center'
+          accessibilityLabel="Phone number, Ghana, plus 2 3 3"
+          accessibilityHint="Enter your 9 digit mobile number"
           className="flex-1 text-white font-medium text-base"
           style={{ lineHeight: 20, fontSize: 16 }}
         />

@@ -3,11 +3,11 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, TransitionEvent } from 'react'
 
-const WORDMARK_HOLD_MS = 650
-const COLLAPSE_DURATION_MS = 1050
-const MONOGRAM_HOLD_MS = 850
-const LOGO_HOLD_MS = 600
-const FLIGHT_DURATION_MS = 1850
+const WORDMARK_HOLD_MS = 120
+const COLLAPSE_DURATION_MS = 200
+const MONOGRAM_HOLD_MS = 150
+const LOGO_HOLD_MS = 100
+const FLIGHT_DURATION_MS = 300
 const INTRO_LOGO_SIZE = 128
 const LOGO_ARTWORK_SIZE = 520
 const LOGO_ARTWORK_CENTER_X = 260

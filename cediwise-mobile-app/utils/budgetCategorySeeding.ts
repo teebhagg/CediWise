@@ -133,6 +133,14 @@ export function buildMinimalCategoryNames(params: {
     push("needs", "Debt Payments");
   }
 
+  // A manual setup supplies no categories; start with a few so spending can be logged.
+  if (out.length === 0) {
+    push("needs", "Groceries");
+    push("needs", "Transport");
+    push("savings", "Savings");
+    if (!interests?.length) push("wants", "Others");
+  }
+
   const hasNeeds = out.some((c) => c.bucket === "needs");
   const hasWants = out.some((c) => c.bucket === "wants");
   const hasSavings = out.some((c) => c.bucket === "savings");

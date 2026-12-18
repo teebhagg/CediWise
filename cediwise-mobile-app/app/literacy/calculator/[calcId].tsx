@@ -3,32 +3,59 @@ import {
   calculateCashFlow,
   calculateLoanAmortization,
   calculatePayeSsnit,
+  payeBandsFromTaxConfig,
   calculateSavingsGoal,
+  assessTbillRate,
+  annualRateFractionFromPercent,
   calculateTbillProjection,
+  parseTbillDecimal,
+  TBILL_TENORS_DAYS,
+  type TbillRateAssessment,
 } from "@/calculators";
 import { BackButton } from "@/components/BackButton";
 import {
-  DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
   ExpandedHeader,
 } from "@/components/CediWiseHeader";
 import { formatCurrency } from "@/utils/formatCurrency";
-import { router, useLocalSearchParams } from "expo-router";
-import React, { useState } from "react";
-import {
-  KeyboardAvoidingView,
-  Platform,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import Animated, {
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from "react-native-reanimated";
+import { useIsFocused, useLocalSearchParams } from "expo-router";
+import React, { useEffect, useState } from "react";
+import { AppState, KeyboardAvoidingView, Platform, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
+import { Card } from "@/components/Card";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { useTaxConfig } from "@/hooks/useTaxConfig";
+import { supabase } from "@/utils/supabase";
+
+type TbillRateLookupState =
+  | { status: "loading"; tenor: string; attempt: number }
+  | (TbillRateAssessment & { tenor: string; attempt: number })
+  | { status: "error"; tenor: string; attempt: number };
+
+const TBILL_RATE_LOOKUP_TIMEOUT_MS = 12_000;
+const UTC_DAY_MS = 86_400_000;
+
+function withTimeout<T>(request: PromiseLike<T>, timeoutMs: number): Promise<T> {
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timeoutId = setTimeout(() => reject(new Error("T-Bill rate lookup timed out.")), timeoutMs);
+  });
+  return Promise.race([Promise.resolve(request), timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
 
 export default function CalculatorScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { calcId } = useLocalSearchParams<{ calcId: string }>();
   const [income, setIncome] = useState("");
   const [grossSalary, setGrossSalary] = useState("");
@@ -41,17 +68,70 @@ export default function CalculatorScreen() {
   const [tbillPrincipal, setTbillPrincipal] = useState("");
   const [tbillRate, setTbillRate] = useState("");
   const [tbillTenor, setTbillTenor] = useState("91");
+  const [tbillRateLookup, setTbillRateLookup] = useState<TbillRateLookupState>({ status: "loading", tenor: "91", attempt: 0 });
+  const [tbillRateLookupAttempt, setTbillRateLookupAttempt] = useState(0);
   const [cashIncome, setCashIncome] = useState("");
   const [fixedExpenses, setFixedExpenses] = useState("");
   const [variablePct, setVariablePct] = useState("");
   const [cashMonths, setCashMonths] = useState("6");
+  const taxConfig = useTaxConfig();
+  const isFocused = useIsFocused();
 
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
 
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  useEffect(() => {
+    if (calcId !== "tbill-simulator-v1" || !isFocused) return;
+    let active = true;
+    let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+
+    async function loadRate() {
+      if (!supabase) {
+        if (active) setTbillRateLookup({ status: "error", tenor: tbillTenor, attempt: tbillRateLookupAttempt });
+        return;
+      }
+      const request = supabase
+        .from("live_tbill_rates")
+        .select("tenor, rate, source_name, source_url, issue_date, rate_basis")
+        .eq("tenor", `${tbillTenor}-day`)
+        .order("issue_date", { ascending: false, nullsFirst: false })
+        .order("fetched_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      const { data, error } = await withTimeout(request, TBILL_RATE_LOOKUP_TIMEOUT_MS);
+      if (!active) return;
+      if (error) {
+        setTbillRateLookup({ status: "error", tenor: tbillTenor, attempt: tbillRateLookupAttempt });
+        return;
+      }
+      const assessment = assessTbillRate(data, Number(tbillTenor));
+      setTbillRateLookup({ ...assessment, tenor: tbillTenor, attempt: tbillRateLookupAttempt });
+      if (assessment.status === "fresh") {
+        const expiresAt = Date.parse(`${assessment.issueDate}T00:00:00.000Z`) + 15 * UTC_DAY_MS;
+        expiryTimer = setTimeout(() => {
+          if (active) setTbillRateLookupAttempt((attempt) => attempt + 1);
+        }, Math.max(0, expiresAt - Date.now()));
+      }
+    }
+
+    void loadRate().catch(() => {
+      if (active) setTbillRateLookup({ status: "error", tenor: tbillTenor, attempt: tbillRateLookupAttempt });
+    });
+    return () => {
+      active = false;
+      if (expiryTimer) clearTimeout(expiryTimer);
+    };
+  }, [calcId, isFocused, tbillRateLookupAttempt, tbillTenor]);
+
+  useEffect(() => {
+    if (calcId !== "tbill-simulator-v1") return;
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active" && isFocused) {
+        setTbillRateLookupAttempt((attempt) => attempt + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, [calcId, isFocused]);
 
   const title =
     calcId === "budget-builder-v1"
@@ -78,9 +158,28 @@ export default function CalculatorScreen() {
   const principalNum = parseFloat(principal.replace(/,/g, "")) || 0;
   const interestNum = parseFloat(interestRate.replace(/,/g, "")) || 0;
   const termNum = parseInt(termMonths, 10) || 0;
-  const tbillPrincipalNum = parseFloat(tbillPrincipal.replace(/,/g, "")) || 0;
-  const tbillRateNum = parseFloat(tbillRate.replace(/,/g, "")) || 0;
-  const tenorNum = parseInt(tbillTenor, 10) || 91;
+  const tbillPrincipalNum = parseTbillDecimal(tbillPrincipal);
+  const tbillManualRateNum = parseTbillDecimal(tbillRate);
+  const tenorNum = Number(tbillTenor);
+  const assessedStoredRate = tbillRateLookup.status === "fresh"
+    ? assessTbillRate({
+        tenor: `${tbillRateLookup.tenor}-day`,
+        rate: tbillRateLookup.annualRatePercent,
+        source_name: "Bank of Ghana",
+        source_url: tbillRateLookup.sourceUrl,
+        issue_date: tbillRateLookup.issueDate,
+        rate_basis: "interest_rate",
+      }, tenorNum)
+    : tbillRateLookup;
+  const isTbillRateLoading =
+    !isFocused ||
+    tbillRateLookup.status === "loading" ||
+    tbillRateLookup.tenor !== tbillTenor ||
+    tbillRateLookup.attempt !== tbillRateLookupAttempt ||
+    (tbillRateLookup.status === "fresh" && assessedStoredRate.status !== "fresh");
+  const tbillRateDisplayStatus = isTbillRateLoading
+    ? "loading"
+    : assessedStoredRate.status;
   const cashIncomeNum = parseFloat(cashIncome.replace(/,/g, "")) || 0;
   const fixedExpNum = parseFloat(fixedExpenses.replace(/,/g, "")) || 0;
   const variableNum = parseFloat(variablePct.replace(/,/g, "")) || 0;
@@ -92,7 +191,12 @@ export default function CalculatorScreen() {
       : null;
   const payeResult =
     calcId === "paye-ssnit-v1"
-      ? calculatePayeSsnit({ grossSalary: grossNum })
+      ? calculatePayeSsnit({
+          grossSalary: grossNum,
+          ssnitRate: taxConfig.employee_ssnit_rate,
+          ssnitMonthlyCap: taxConfig.ssnit_monthly_cap,
+          payeBands: payeBandsFromTaxConfig(taxConfig),
+        })
       : null;
   const loanResult =
     calcId === "loan-amortization-v1" && principalNum > 0 && termNum > 0
@@ -102,11 +206,18 @@ export default function CalculatorScreen() {
           termMonths: termNum,
         })
       : null;
+  const selectedTbillRate = tbillRateDisplayStatus === "fresh" && assessedStoredRate.status === "fresh"
+    ? assessedStoredRate.annualRatePercent
+    : tbillManualRateNum;
+  const selectedTbillRateFraction = selectedTbillRate === null
+    ? null
+    : annualRateFractionFromPercent(selectedTbillRate);
   const tbillResult =
-    calcId === "tbill-simulator-v1" && tbillPrincipalNum > 0
+    calcId === "tbill-simulator-v1" && !isTbillRateLoading &&
+    tbillPrincipalNum !== null && selectedTbillRateFraction !== null
       ? calculateTbillProjection({
           principal: tbillPrincipalNum,
-          annualRate: tbillRateNum / 100,
+          annualRate: selectedTbillRateFraction,
           tenorDays: tenorNum,
         })
       : null;
@@ -138,32 +249,40 @@ export default function CalculatorScreen() {
     "bg-slate-800 border border-slate-600 rounded-lg px-4 py-3 text-white text-base";
 
   return (
-    <View style={{ flex: 1, backgroundColor: "black" }}>
+    <View
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
+      style={{ flex: 1, backgroundColor: "black" }}>
       <ExpandedHeader
         scrollY={scrollY}
         title={title}
         subtitle="For educational purposes only"
-        centered={true}
-        leading={<BackButton onPress={() => router.back()} />}
+        centered={false}
+        leading={<BackButton />}
       />
 
       <KeyboardAvoidingView
+        collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={{ flex: 1 }}
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         keyboardVerticalOffset={Platform.OS === "ios" ? 0 : insets.top}>
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
-          snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+          snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
           snapToEnd={false}
           decelerationRate="fast"
+          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           style={{ flex: 1 }}
           contentContainerStyle={{
             paddingHorizontal: 20,
             paddingBottom: 40,
-            paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 20,
+            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+              expandedHeight,
+              contentGap: 12,
+            }),
           }}
-          keyboardShouldPersistTaps="handled">
+          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+          keyboardShouldPersistTaps="handled" {...headerScrollIndicator}>
           {calcId === "budget-builder-v1" && (
             <>
               <Text className="text-slate-300 mt-6 mb-2">
@@ -178,7 +297,7 @@ export default function CalculatorScreen() {
                 className={inputStyle}
               />
               {budgetResult && incomeNum > 0 && (
-                <View className="mt-6 p-4 rounded-lg bg-slate-800/80 border border-slate-600">
+                <Card padding="sm" className="mt-6">
                   <Text className="text-emerald-400 font-semibold mb-3">
                     50/30/20 split
                   </Text>
@@ -202,7 +321,7 @@ export default function CalculatorScreen() {
                       </Text>
                     </View>
                   </View>
-                </View>
+                </Card>
               )}
             </>
           )}
@@ -221,7 +340,7 @@ export default function CalculatorScreen() {
                 className={inputStyle}
               />
               {payeResult && grossNum > 0 && (
-                <View className="mt-6 p-4 rounded-lg bg-slate-800/80 border border-slate-600">
+                <Card padding="sm" className="mt-6">
                   <View className="gap-2">
                     <View className="flex-row justify-between">
                       <Text className="text-slate-400">SSNIT (5.5%)</Text>
@@ -243,7 +362,7 @@ export default function CalculatorScreen() {
                       </Text>
                     </View>
                   </View>
-                </View>
+                </Card>
               )}
             </>
           )}
@@ -286,7 +405,7 @@ export default function CalculatorScreen() {
               {savingsResult &&
                 (contributionNum > 0 || monthsNum > 0) &&
                 targetNum > 0 && (
-                  <View className="mt-6 p-4 rounded-lg bg-slate-800/80 border border-slate-600">
+                  <Card padding="sm" className="mt-6">
                     <View className="gap-2">
                       <View className="flex-row justify-between">
                         <Text className="text-slate-400">Monthly to save</Text>
@@ -301,7 +420,7 @@ export default function CalculatorScreen() {
                         </Text>
                       </View>
                     </View>
-                  </View>
+                  </Card>
                 )}
             </>
           )}
@@ -340,7 +459,7 @@ export default function CalculatorScreen() {
                 className={inputStyle}
               />
               {loanResult && (
-                <View className="mt-6 p-4 rounded-lg bg-slate-800/80 border border-slate-600">
+                <Card padding="sm" className="mt-6">
                   <View className="gap-2">
                     <View className="flex-row justify-between">
                       <Text className="text-slate-400">Monthly payment</Text>
@@ -355,7 +474,7 @@ export default function CalculatorScreen() {
                       </Text>
                     </View>
                   </View>
-                </View>
+                </Card>
               )}
             </>
           )}
@@ -366,33 +485,113 @@ export default function CalculatorScreen() {
               <TextInput
                 value={tbillPrincipal}
                 onChangeText={setTbillPrincipal}
-                placeholder="0"
+                placeholder="Enter a positive amount"
                 placeholderTextColor="#64748b"
-                keyboardType="numeric"
+                keyboardType="decimal-pad"
+                accessibilityLabel="Principal amount in Ghana cedis"
                 className={inputStyle}
               />
-              <Text className="text-slate-300 mt-4 mb-2">
-                Annual rate (%) - override if live data stale
-              </Text>
-              <TextInput
-                value={tbillRate}
-                onChangeText={setTbillRate}
-                placeholder="e.g. 25"
-                placeholderTextColor="#64748b"
-                keyboardType="numeric"
-                className={inputStyle}
-              />
-              <Text className="text-slate-300 mt-4 mb-2">Tenor (days)</Text>
-              <TextInput
-                value={tbillTenor}
-                onChangeText={setTbillTenor}
-                placeholder="91, 182, or 364"
-                placeholderTextColor="#64748b"
-                keyboardType="numeric"
-                className={inputStyle}
-              />
+              {tbillPrincipal.trim() !== "" &&
+                (tbillPrincipalNum === null || !Number.isFinite(tbillPrincipalNum) || tbillPrincipalNum <= 0) && (
+                  <Text className="text-red-400 text-sm mt-2" accessibilityRole="alert">
+                    Enter a positive finite principal amount.
+                  </Text>
+                )}
+              <Text className="text-slate-300 mt-4 mb-2">Tenor</Text>
+              <View className="flex-row gap-2">
+                {TBILL_TENORS_DAYS.map((days) => {
+                  const selected = tbillTenor === String(days);
+                  return (
+                    <Pressable
+                      key={days}
+                      onPress={() => {
+                        if (tbillTenor === String(days)) return;
+                        setTbillRateLookup({
+                          status: "loading",
+                          tenor: String(days),
+                          attempt: tbillRateLookupAttempt,
+                        });
+                        setTbillRate("");
+                        setTbillTenor(String(days));
+                      }}
+                      accessibilityRole="radio"
+                      accessibilityState={{ checked: selected }}
+                      accessibilityLabel={`${days} day tenor`}
+                      className={`rounded-full border px-4 py-3 ${selected ? "border-emerald-400 bg-emerald-500/15" : "border-slate-600 bg-slate-800"}`}
+                    >
+                      <Text className={selected ? "text-emerald-300" : "text-slate-300"}>{days} days</Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              <View className="mt-4">
+                {tbillRateDisplayStatus === "loading" && (
+                  <Text className="text-slate-400" accessibilityLiveRegion="polite">Loading Bank of Ghana rate…</Text>
+                )}
+                {tbillRateDisplayStatus === "fresh" && tbillRateLookup.status === "fresh" && (
+                  <View className="gap-1">
+                    <Text className="text-emerald-300" accessibilityLiveRegion="polite">
+                      Bank of Ghana interest rate: {tbillRateLookup.annualRatePercent}%
+                    </Text>
+                    <Text className="text-slate-400 text-sm" accessibilityLiveRegion="polite">
+                      BoG issue date: {tbillRateLookup.issueDate}. Rate is within the 14-day freshness window.
+                    </Text>
+                  </View>
+                )}
+                {tbillRateDisplayStatus === "stale" && (
+                  <Text className="text-amber-300" accessibilityLiveRegion="polite">
+                    The latest recorded rate is stale or its source details could not be verified.
+                  </Text>
+                )}
+                {tbillRateDisplayStatus === "unavailable" && (
+                  <Text className="text-amber-300" accessibilityLiveRegion="polite">
+                    No published rate is available for this tenor.
+                  </Text>
+                )}
+                {tbillRateDisplayStatus === "error" && (
+                  <View className="gap-2">
+                    <Text className="text-red-300" accessibilityLiveRegion="polite">
+                      Could not load a Bank of Ghana rate. You can retry or enter a manual estimate.
+                    </Text>
+                    <Pressable
+                      onPress={() => {
+                        const attempt = tbillRateLookupAttempt + 1;
+                        setTbillRateLookup({ status: "loading", tenor: tbillTenor, attempt });
+                        setTbillRateLookupAttempt(attempt);
+                      }}
+                      accessibilityRole="button"
+                      className="self-start rounded-lg border border-slate-600 px-3 py-2"
+                    >
+                      <Text className="text-slate-200">Retry rate lookup</Text>
+                    </Pressable>
+                  </View>
+                )}
+              </View>
+              {tbillRateDisplayStatus !== "loading" && tbillRateDisplayStatus !== "fresh" && (
+                <>
+                  <Text className="text-slate-300 mt-4 mb-2">Manual annual rate (%)</Text>
+                  <TextInput
+                    value={tbillRate}
+                    onChangeText={setTbillRate}
+                    placeholder="Enter an unverified rate"
+                    placeholderTextColor="#64748b"
+                    keyboardType="decimal-pad"
+                    accessibilityLabel="Manual annual interest rate percentage"
+                    className={inputStyle}
+                  />
+                  <Text className="text-amber-300 text-sm mt-2">
+                    Manual estimate — source not verified.
+                  </Text>
+                  {tbillRate.trim() !== "" &&
+                    (tbillManualRateNum === null || !Number.isFinite(tbillManualRateNum) || tbillManualRateNum < 0 || tbillManualRateNum > 100) && (
+                      <Text className="text-red-400 text-sm mt-2" accessibilityRole="alert">
+                        Enter a rate from 0 to 100%.
+                      </Text>
+                    )}
+                </>
+              )}
               {tbillResult && (
-                <View className="mt-6 p-4 rounded-lg bg-slate-800/80 border border-slate-600">
+                <Card padding="sm" className="mt-6">
                   <View className="gap-2">
                     <View className="flex-row justify-between">
                       <Text className="text-slate-400">Interest earned</Text>
@@ -407,8 +606,22 @@ export default function CalculatorScreen() {
                       </Text>
                     </View>
                   </View>
-                </View>
+                  <Text className="text-slate-400 text-sm mt-4">
+                    Educational estimate using simple interest: principal × annual rate × (days ÷ 365). Auction pricing, taxes, fees, and reinvestment are not included.
+                  </Text>
+                </Card>
               )}
+              {!isTbillRateLoading &&
+                tbillPrincipalNum !== null && Number.isFinite(tbillPrincipalNum) && tbillPrincipalNum > 0 &&
+                selectedTbillRate !== null && Number.isFinite(selectedTbillRate) && selectedTbillRate >= 0 && selectedTbillRate <= 100 &&
+                !tbillResult && (
+                  <Text className="text-red-400 text-sm mt-3" accessibilityRole="alert">
+                    This amount is too large to estimate safely. Enter a smaller principal.
+                  </Text>
+                )}
+              <Text className="text-slate-400 text-sm mt-4">
+                This is an educational estimate only, not an offer, quote, guaranteed return, or personalized investment advice.
+              </Text>
             </>
           )}
 
@@ -459,7 +672,7 @@ export default function CalculatorScreen() {
                 className={inputStyle}
               />
               {cashFlowResult && (
-                <View className="mt-6 p-4 rounded-lg bg-slate-800/80 border border-slate-600">
+                <Card padding="sm" className="mt-6">
                   <View className="gap-2">
                     <View className="flex-row justify-between">
                       <Text className="text-slate-400">Avg monthly net</Text>
@@ -476,18 +689,18 @@ export default function CalculatorScreen() {
                       </Text>
                     </View>
                   </View>
-                </View>
+                </Card>
               )}
             </>
           )}
 
-          <View className="mt-8 p-3 rounded-lg bg-amber-500/10 border border-amber-500/30">
+          <Card tone="warning" padding="sm" className="mt-8">
             <Text className="text-amber-400 text-sm">
               For educational purposes only. This is not financial, legal, or
               tax advice. Verify with the Bank of Ghana, GRA, or a qualified
               advisor.
             </Text>
-          </View>
+          </Card>
         </Animated.ScrollView>
       </KeyboardAvoidingView>
     </View>

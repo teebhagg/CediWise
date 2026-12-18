@@ -10,12 +10,16 @@
 
 import {
   getMonthlyBudgetIncome,
+  fromMonthlySalary,
   toMonthlySalary,
   toMoney,
   inferTemplateFromPercentages,
+  recurringStoreToWizardLines,
   vitalsToInitialDraft,
 } from "@/components/features/vitals/utils";
 import type { ProfileVitals } from "@/utils/profileVitals";
+import type { RecurringExpense as StoreRecurringExpense } from "@/types/budget";
+import { GHANA_TAX_FALLBACK_2026 } from "@/utils/taxSync";
 
 // ─── Shared fixture ────────────────────────────────────────────────────────────
 
@@ -104,6 +108,43 @@ describe("toMonthlySalary", () => {
   it("preserves fractional amounts", () => {
     const result = toMonthlySalary(1500.5, "monthly");
     expect(result).toBe(1500.5);
+  });
+});
+
+describe("recurringStoreToWizardLines", () => {
+  it("preserves the stored frequency so an unchanged edit does not become monthly", () => {
+    const rows = [{
+      id: "rec-1",
+      userId: "u1",
+      name: "Transport",
+      amount: 100,
+      frequency: "weekly",
+      bucket: "needs",
+      startDate: "2020-01-01",
+      endDate: null,
+      isActive: true,
+      autoAllocate: true,
+      createdAt: "2020-01-01T00:00:00.000Z",
+      updatedAt: "2020-01-01T00:00:00.000Z",
+    }] satisfies StoreRecurringExpense[];
+
+    expect(recurringStoreToWizardLines(rows)).toEqual([{
+      id: "rec-1",
+      name: "Transport",
+      bucket: "needs",
+      amount: "100",
+      frequency: "weekly",
+      categoryId: undefined,
+      autoAllocate: true,
+    }]);
+  });
+});
+
+describe("fromMonthlySalary", () => {
+  it("inverts each supported pay period conversion", () => {
+    expect(fromMonthlySalary(toMonthlySalary(1000, "weekly"), "weekly")).toBeCloseTo(1000, 5);
+    expect(fromMonthlySalary(toMonthlySalary(1000, "bi_weekly"), "bi_weekly")).toBeCloseTo(1000, 5);
+    expect(fromMonthlySalary(1000, "monthly")).toBe(1000);
   });
 });
 
@@ -239,9 +280,9 @@ describe("vitalsToInitialDraft", () => {
   });
 
   describe("stableSalary mapping", () => {
-    it("stringifies a positive stable_salary directly", () => {
+    it("converts stored monthly salary back to the selected pay period", () => {
       const draft = vitalsToInitialDraft(FULL_VITALS);
-      expect(draft.stableSalary).toBe("5000");
+      expect(Number(draft.stableSalary)).toBeCloseTo(5000 * (12 / 26), 5);
     });
 
     it("returns empty string when stable_salary is 0", () => {
@@ -256,7 +297,7 @@ describe("vitalsToInitialDraft", () => {
 
     it("preserves fractional salary values", () => {
       const draft = vitalsToInitialDraft({ ...FULL_VITALS, stable_salary: 4500.75 });
-      expect(draft.stableSalary).toBe("4500.75");
+      expect(Number(draft.stableSalary)).toBeCloseTo(4500.75 * (12 / 26), 5);
     });
   });
 
@@ -348,6 +389,7 @@ describe("vitalsToInitialDraft", () => {
     it('falls back to "smart" for a custom split that matches no named template', () => {
       const draft = vitalsToInitialDraft({ ...FULL_VITALS, needs_pct: 0.55, wants_pct: 0.25, savings_pct: 0.2 });
       expect(draft.selectedTemplate).toBe("smart");
+      expect(draft.customBudgetSplit).toEqual({ needsPct: 0.55, wantsPct: 0.25, savingsPct: 0.2 });
     });
   });
 
@@ -375,7 +417,7 @@ describe("vitalsToInitialDraft", () => {
       const draft = vitalsToInitialDraft(FULL_VITALS);
       expect(draft).toMatchObject({
         step: 0,
-        stableSalary: "5000",
+        stableSalary: String(5000 * (12 / 26)),
         autoTax: true,
         paydayDay: 25,
         incomeFrequency: "bi_weekly",
@@ -430,5 +472,16 @@ describe("getMonthlyBudgetIncome", () => {
     const net = getMonthlyBudgetIncome("5000", "monthly", true);
     expect(net).toBeGreaterThan(0);
     expect(net).toBeLessThan(5000);
+  });
+
+  it("uses the supplied shared tax config for the net estimate", () => {
+    const config = {
+      ...GHANA_TAX_FALLBACK_2026,
+      employee_ssnit_rate: 0,
+    };
+    const bundled = getMonthlyBudgetIncome("5000", "monthly", true);
+    const configured = getMonthlyBudgetIncome("5000", "monthly", true, config);
+
+    expect(configured).toBeGreaterThan(bundled);
   });
 });

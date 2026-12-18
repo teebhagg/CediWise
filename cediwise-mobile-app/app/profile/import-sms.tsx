@@ -1,13 +1,15 @@
-import Constants from "expo-constants";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { BookOpen, CalendarDays, Check, ClipboardPaste, Cog, ExternalLink, MessageSquareText, RefreshCw, ShieldCheck, Smartphone } from "lucide-react-native";
+import { BookOpen, CalendarDays, Check, ClipboardPaste, Cog, MessageSquareText, RefreshCw, ShieldCheck, Smartphone } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, Platform, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppTextField } from "@/components/AppTextField";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { BackButton } from "@/components/BackButton";
+import { IosAutomationSetupCard } from "@/components/features/momo/IosAutomationSetupCard";
+import { IosShortcutImportCard } from "@/components/features/momo/IosShortcutImportCard";
 import { Card } from "@/components/Card";
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
@@ -15,6 +17,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { getScanButtonState, PASTE_TOO_SHORT_MESSAGE } from "@/constants/smsImport";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
+import { useTierContext } from "@/contexts/TierContext";
 import { useSmsImport } from "@/hooks/useSmsImport";
 import { formatSyncResultMessage, MoMoSmsPermissionDisclosureDialog } from "@/components/features/profile/MoMoTrackingDialogs";
 import type { NativeMoMoQueueItem } from "@/services/androidMoMoQueue";
@@ -30,9 +33,17 @@ import { useSmsTrackingStore } from "@/stores/smsTrackingStore";
 import {
   IOS_MOMO_HISTORY_MAX_DAYS,
   IOS_MOMO_HISTORY_MAX_MESSAGES,
+  IOS_MOMO_SHORTCUT_LINK,
   parseShortcutHistoryParams,
   type ShortcutHistoryParams,
 } from "@/services/iosMomoHistoryHandoff";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+
+/** Both platforms show these when the only way in is pasting. */
+const PASTE_STEPS = [
+  { icon: ClipboardPaste, color: "#60A5FA", title: "Paste one message", detail: "Copy a MoMo payment text from Messages and paste it below." },
+  { icon: Check, color: "#34D399", title: "Check it, then add", detail: "Nothing is saved to your budget until you tap Add." },
+] as const;
 
 const IMPORT_STEPS = [
   { icon: CalendarDays, color: "#34D399", title: "Choose a window", detail: "Look back 2, 7, or 30 days for MoMo expenses." },
@@ -44,7 +55,7 @@ const IMPORT_STEPS = [
 ] as const;
 
 const IOS_IMPORT_STEPS = [
-  { icon: Smartphone, color: "#60A5FA", title: "Find recent messages", detail: "On iOS 26 or later, use Find Messages in a Shortcut. Filter to a MoMo sender and the last 30 days, then limit results to 10." },
+  { icon: Smartphone, color: "#60A5FA", title: "Find recent messages", detail: "On iOS 26 or later, use Find Messages in a Shortcut. Filter to a MoMo sender and the number of days CediWise sends (2, 7 or 30), then limit results to 10." },
   { icon: MessageSquareText, color: "#60A5FA", title: "Send one batch", detail: "For each result, URL Encode the body, sender, and received date in ISO 8601 format. Join the repeated query fields and open the CediWise link shown below." },
   { icon: Check, color: "#34D399", title: "Review, then log", detail: "CediWise filters supported Ghana MoMo payments and shows the expenses for review before saving." },
   { icon: Smartphone, color: "#E2E8F0", title: "Capture new messages", detail: "A Message automation can send each new alert to CediWise. The app opens to process every match." },
@@ -65,16 +76,6 @@ function addBarHeight(bottomInset: number) {
 function searchParamValues(value: string | string[] | undefined): string[] {
   if (Array.isArray(value)) return value;
   return typeof value === "string" ? [value] : [];
-}
-
-function getHistoryShortcutUrl(): string {
-  const configuredScheme = Constants.expoConfig?.scheme;
-  const scheme = typeof configuredScheme === "string"
-    ? configuredScheme
-    : Array.isArray(configuredScheme) && configuredScheme[0]
-      ? configuredScheme[0]
-      : Constants.expoConfig?.ios?.bundleIdentifier ?? "com.cediwise.app";
-  return scheme + "://profile/import-sms?";
 }
 
 function reviewPayee(description: string): { name: string; reference: string | null } {
@@ -169,6 +170,7 @@ function ReviewTransactionCard({
 }
 
 export default function ImportSmsScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const router = useRouter();
   const searchParams = useLocalSearchParams<{
     momoMessage?: string | string[];
@@ -180,6 +182,7 @@ export default function ImportSmsScreen() {
   const insets = useSafeAreaInsets();
   const barHeight = addBarHeight(insets.bottom);
   const { user, isLoading: authLoading } = useAuth();
+  const { effectiveTier, isLoading: tierLoading } = useTierContext();
   const { showError, showInfo, showSuccess } = useAppToast();
   const sms = useSmsImport({ userId: user?.id });
   const hydrateUserTracking = sms.hydrateUserTracking;
@@ -232,9 +235,9 @@ export default function ImportSmsScreen() {
   const processedShortcutRef = useRef<string | null>(null);
   const shortcutOperationRef = useRef(0);
   const processedShortcutHistoryRef = useRef(false);
-  const steps = Platform.OS === "ios" ? IOS_IMPORT_STEPS : IMPORT_STEPS;
+  const canFetch = Platform.OS === "ios" ? !!IOS_MOMO_SHORTCUT_LINK : liveImportAvailable;
+  const steps = !canFetch ? PASTE_STEPS : Platform.OS === "ios" ? IOS_IMPORT_STEPS : IMPORT_STEPS;
   const prepareShortcutHistory = sms.prepareShortcutHistory;
-  const historyShortcutUrl = getHistoryShortcutUrl();
 
   const openSteps = useCallback(() => {
     if (user?.id && stepsMarkedFor.current !== user.id) {
@@ -387,7 +390,7 @@ export default function ImportSmsScreen() {
 
         const result = await importOneMessage(
           { body: shortcutMessage, address: shortcutSender || undefined, date: Date.now() },
-          { notify: true },
+          { notify: true, captureMethod: "automatic" },
         );
         // Only the newest Shortcut message may clear the paste box, and only once the payment is
         // settled. Anything else (needs review, retryable) keeps the text so it can be added by hand.
@@ -424,10 +427,11 @@ export default function ImportSmsScreen() {
 
   const status = useMemo(() => {
     if (Platform.OS === "ios") {
-      if (!liveImportAvailable) return { label: "Shortcut import unavailable", detail: "Automatic MoMo import is not enabled in this release. You can still paste a payment text.", color: "#94A3B8" };
+      if (!liveImportAvailable) return { label: "MoMo import available", detail: "Paste a payment text. You check it before it is saved.", color: "#34D399" };
       if (!sms.optedIn || !sms.liveListenerEnabled) return { label: "Shortcut import paused", detail: "Enable Automatic MoMo import in Profile, then pass new payment texts through Shortcuts.", color: "#94A3B8" };
-      return { label: "Shortcut import enabled", detail: "Create a Message automation in Shortcuts. CediWise opens for each matching message it receives.", color: "#34D399" };
+      return { label: "Shortcut import enabled", detail: "Finish the steps below once. Each new MoMo message is then added for you.", color: "#34D399" };
     }
+    if (!liveImportAvailable) return { label: "MoMo import available", detail: "Paste a payment text. You check it before it is saved.", color: "#34D399" };
     if (permission !== "granted") return { label: "Permission required", detail: "Allow SMS access so CediWise can find MoMo expenses and log them in your budget.", color: "#FBBF24" };
     if (!sms.optedIn) return { label: "Automatic capture paused", detail: "You can still scan SMS or paste one MoMo expense.", color: "#94A3B8" };
     if (queueCount > 0) return { label: `${queueCount} waiting`, detail: "Captured securely and waiting to sync or review.", color: "#FBBF24" };
@@ -438,11 +442,10 @@ export default function ImportSmsScreen() {
     return { label: "Automatic capture active", detail: sms.lastSyncAt ? `Last checked ${new Date(sms.lastSyncAt).toLocaleString()}` : "Ready to log MoMo expenses from MTN, Telecel, and AT Money.", color: "#34D399" };
   }, [liveImportAvailable, permission, queueCount, receivePermissionGranted, savingReview, scanningInbox, sms.lastSyncAt, sms.liveListenerEnabled, sms.optedIn]);
 
-  const openShortcuts = useCallback(() => {
-    void Linking.openURL("shortcuts://").catch(() => {
-      showInfo("Shortcuts is unavailable", "Open the Shortcuts app on this iPhone to create the import Shortcut.");
-    });
-  }, [showInfo]);
+  const dayPicker = (
+    <View className="mt-4 flex-row gap-2">{([2, 7, 30] as ScanDays[]).map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setDays(value)} className={`min-h-12 flex-1 items-center justify-center rounded-xl border ${days === value ? "border-emerald-400 bg-emerald-500/15" : "border-slate-700 bg-slate-900"}`}><Text className={days === value ? "font-semibold text-emerald-300" : "font-medium text-slate-300"}>{value} days</Text></Pressable>)}</View>
+  );
+
 
   const selectedItems = useMemo(() => reviewItems.filter((item) => selectedIds.has(item.id)), [reviewItems, selectedIds]);
   const selectedNeedsClassification = selectedItems.some((item) => item.eventType === "p2p_send" && item.classification == null);
@@ -464,6 +467,10 @@ export default function ImportSmsScreen() {
   }, [days, refreshStatus, showError, showInfo, sms]);
 
   const scanHistory = useCallback(async () => {
+    if (Platform.OS === "android" && !liveImportAvailable) {
+      showInfo("Inbox scan unavailable", "Paste a payment text to import it in this release.");
+      return;
+    }
     if (busyRef.current) return;
     busyRef.current = "scan";
     // Busy from the first tap, so Add is disabled while the permission check is pending.
@@ -478,9 +485,14 @@ export default function ImportSmsScreen() {
       busyRef.current = null;
       setScanningInbox(false);
     }
-  }, [runScan]);
+  }, [liveImportAvailable, runScan, showInfo]);
 
   const confirmReadPermission = useCallback(async () => {
+    if (Platform.OS === "android" && !liveImportAvailable) {
+      setShowReadDisclosure(false);
+      showInfo("Inbox scan unavailable", "Paste a payment text to import it in this release.");
+      return;
+    }
     setShowReadDisclosure(false);
     if (busyRef.current) return;
     busyRef.current = "scan";
@@ -502,7 +514,7 @@ export default function ImportSmsScreen() {
       setRequestingReadPermission(false);
       await refreshStatus();
     }
-  }, [refreshStatus, runScan, showError, showInfo, sms]);
+  }, [liveImportAvailable, refreshStatus, runScan, showError, showInfo, sms]);
 
   const saveReview = useCallback(async () => {
     if (!selectedItems.length || busyRef.current) return;
@@ -515,6 +527,14 @@ export default function ImportSmsScreen() {
     try {
       const result = await sms.saveCapturedExpenses(selectedItems);
       const message = formatSyncResultMessage(result);
+      if (result.quotaMessage) {
+        const added = result.parsed > 0
+          ? `${result.parsed} payment${result.parsed === 1 ? " was" : "s were"} added. `
+          : "";
+        showInfo("Free SMS import limit reached", `${added}${result.quotaMessage}`);
+        await refreshStatus();
+        return;
+      }
       if (result.noActiveBudgetCycle) {
         const added = result.parsed > 0
           ? `${result.parsed} payment${result.parsed === 1 ? " was" : "s were"} added. `
@@ -619,6 +639,10 @@ export default function ImportSmsScreen() {
         return;
       }
       const result = await sms.importOneMessage({ body: trimmed, address });
+      if (result.errorCode === "sms_import_total_limit_exceeded" || result.errorCode === "sms_import_automatic_limit_exceeded") {
+        showInfo("Free SMS import limit reached", result.error ?? "Upgrade to Smart Budget for unlimited imports.");
+        return;
+      }
       if (result.status === "parsed" || result.status === "duplicate") {
         showSuccess(result.status === "parsed" ? "Transaction added" : "Already imported", "Your budget is up to date.");
         clearPaste();
@@ -651,7 +675,7 @@ export default function ImportSmsScreen() {
     <View className="flex-1 bg-black">
       <StandardHeader
         title="Import MoMo"
-        leading={<BackButton onPress={() => router.back()} />}
+        leading={<BackButton />}
         centered
         centeredSideWidth={HEADER_ACTIONS_WIDTH}
         actions={[
@@ -682,10 +706,27 @@ export default function ImportSmsScreen() {
           </Pressable>,
         ]}
       />
-      <KeyboardAwareScrollView className="px-5" contentContainerStyle={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top, DEFAULT_STANDARD_HEIGHT), paddingBottom: reviewItems.length > 0 ? 12 : insets.bottom + 36 }} keyboardShouldPersistTaps="handled">
-        <Card className="mb-5 border border-slate-700/70 bg-slate-950">
+      <KeyboardAwareScrollView className="px-5" contentContainerStyle={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top, DEFAULT_STANDARD_HEIGHT), paddingBottom: reviewItems.length > 0 ? 12 : insets.bottom + 36 }} keyboardShouldPersistTaps="handled" {...headerScrollIndicator}>
+        <Card className="mb-5">
           <View className="flex-row items-center gap-3"><View className="h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10"><ShieldCheck color={status.color} size={23} /></View><View className="flex-1"><Text className="text-base font-semibold text-white">{status.label}</Text><Text className="mt-1 text-sm leading-5 text-slate-400">{status.detail}</Text></View></View>
         </Card>
+
+        {!tierLoading && effectiveTier === "free" ? (
+          <Card tone="accent" className="mb-5">
+            <Text className="text-sm leading-5 text-slate-200">
+              {liveImportAvailable
+                ? "Free includes up to 20 MoMo imports each month, with up to 10 automatic captures. Pasted and reviewed imports use the same 20-import allowance."
+                : "Free includes up to 20 manually pasted or reviewed MoMo imports each month. Automatic capture is not available in this release."}
+            </Text>
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => router.push("/upgrade" as never)}
+              className="mt-3 min-h-10 items-center justify-center rounded-lg bg-emerald-500/15 px-3"
+            >
+              <Text className="font-semibold text-emerald-300">View Smart Budget</Text>
+            </Pressable>
+          </Card>
+        ) : null}
 
         {__DEV__ ? (
           <Pressable
@@ -732,11 +773,13 @@ export default function ImportSmsScreen() {
                     : item.state === "auth_required"
                       ? "Sign-in needed"
                       : item.state === "failed_terminal"
-                        ? "Could not sync"
+                        ? item.errorCode === "sms_import_automatic_limit_exceeded" || item.errorCode === "sms_import_total_limit_exceeded"
+                          ? "Free limit reached"
+                          : "Could not sync"
                         : "Waiting to sync";
                 const busy = queueActionId === candidate.clientImportId;
                 return (
-                  <View key={candidate.clientImportId} className="mb-2 rounded-xl border border-slate-700 bg-slate-900 p-4">
+                  <Card padding="sm" key={candidate.clientImportId} className="mb-2">
                     <View className="flex-row items-start justify-between gap-3">
                       <View className="min-w-0 flex-1">
                         <Text className="text-base font-semibold text-white" numberOfLines={2}>{title}</Text>
@@ -754,7 +797,7 @@ export default function ImportSmsScreen() {
                           onPress={() => void resolveQueueItem(item, "expense")}
                           className="min-h-11 flex-1 items-center justify-center rounded-lg bg-emerald-500 px-3"
                         >
-                          <Text className="font-semibold text-emerald-950">Add as expense</Text>
+                          <Text className="font-semibold text-black">Add as expense</Text>
                         </Pressable>
                         <Pressable
                           accessibilityRole="button"
@@ -804,14 +847,23 @@ export default function ImportSmsScreen() {
                     ) : null}
 
                     {item.state === "failed_terminal" ? (
-                      <Pressable
-                        accessibilityRole="button"
-                        disabled={Boolean(queueActionId)}
-                        onPress={() => void dismissQueueItem(item)}
-                        className="mt-3 min-h-11 items-center justify-center rounded-lg bg-slate-800 px-3"
-                      >
-                        <Text className="font-semibold text-slate-200">Dismiss</Text>
-                      </Pressable>
+                      <View className="mt-3">
+                        {item.errorCode === "sms_import_automatic_limit_exceeded" || item.errorCode === "sms_import_total_limit_exceeded" ? (
+                          <Text className="mb-2 text-sm leading-5 text-amber-200">
+                            {item.errorCode === "sms_import_automatic_limit_exceeded"
+                              ? "Free includes up to 10 automatic captures and 20 total SMS imports each month. Paste imports can use any remaining allowance, or upgrade for unlimited imports."
+                              : "Free includes up to 20 total SMS imports each month. Upgrade to Smart Budget for unlimited imports."}
+                          </Text>
+                        ) : null}
+                        <Pressable
+                          accessibilityRole="button"
+                          disabled={Boolean(queueActionId)}
+                          onPress={() => void dismissQueueItem(item)}
+                          className="min-h-11 items-center justify-center rounded-lg bg-slate-800 px-3"
+                        >
+                          <Text className="font-semibold text-slate-200">Dismiss</Text>
+                        </Pressable>
+                      </View>
                     ) : null}
 
                     {item.state === "auth_required" ? (
@@ -819,7 +871,7 @@ export default function ImportSmsScreen() {
                         Sign in again and reopen this screen to refresh the secure sync session.
                       </Text>
                     ) : null}
-                  </View>
+                  </Card>
                 );
               })}
               {queueItems.length > 20 ? (
@@ -829,12 +881,12 @@ export default function ImportSmsScreen() {
           </View>
         ) : null}
 
-        {Platform.OS === "android" ? (
+        {Platform.OS === "android" && liveImportAvailable ? (
           <>
             <Text className="mb-2 ml-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Message history</Text>
             <Card className="mb-5">
               <Text className="text-sm text-slate-300">Choose how far back to scan for MoMo expenses. Nothing is logged in your budget until you review it.</Text>
-              <View className="mt-4 flex-row gap-2">{([2, 7, 30] as ScanDays[]).map((value) => <Pressable key={value} accessibilityRole="button" onPress={() => setDays(value)} className={`min-h-12 flex-1 items-center justify-center rounded-xl border ${days === value ? "border-emerald-400 bg-emerald-500/15" : "border-slate-700 bg-slate-900"}`}><Text className={days === value ? "font-semibold text-emerald-300" : "font-medium text-slate-300"}>{value} days</Text></Pressable>)}</View>
+              {dayPicker}
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={scanButton.accessibilityLabel}
@@ -842,45 +894,20 @@ export default function ImportSmsScreen() {
                 onPress={() => void scanHistory()}
                 className={`mt-3 min-h-12 flex-row items-center justify-center gap-2 rounded-xl bg-emerald-500 ${scanButton.disabled ? "opacity-70" : ""}`}
               >
-                {scanButton.showSpinner ? <ActivityIndicator color="#052e22" accessibilityElementsHidden importantForAccessibility="no" /> : <RefreshCw color="#052e22" size={18} />}
-                <Text className="font-bold text-emerald-950">{scanButton.title}</Text>
+                {scanButton.showSpinner ? <ActivityIndicator color="#000000" accessibilityElementsHidden importantForAccessibility="no" /> : <RefreshCw color="#052e22" size={18} />}
+                <Text className="font-bold text-black">{scanButton.title}</Text>
               </Pressable>
             </Card>
           </>
         ) : null}
 
-        {Platform.OS === "ios" && reviewItems.length === 0 ? (
-          <>
-            <Text className="mb-2 ml-1 text-xs font-semibold uppercase tracking-widest text-slate-500">Message history</Text>
-            <Card className="mb-5">
-              <Text className="text-sm leading-5 text-slate-300">
-                CediWise cannot scan the iPhone inbox. On iOS 26 or later, a user-run Shortcut can find recent Messages and send a small batch here for review.
-              </Text>
-              <Text className="mt-3 text-sm leading-5 text-slate-300">
-                In Shortcuts, use Find Messages with a MoMo sender filter and a received date within the last {IOS_MOMO_HISTORY_MAX_DAYS} days. Limit results to {IOS_MOMO_HISTORY_MAX_MESSAGES}. Use Repeat with Each and a Text action to build the fields below for every result. URL Encode the body, sender, and received date formatted as ISO 8601, then combine the Repeat Results with &amp;:
-              </Text>
-              <Text selectable className="mt-3 rounded-lg bg-black/50 p-3 text-xs leading-5 text-slate-200">
-                momoHistoryMessage=[encoded body]&amp;momoHistorySender=[encoded sender]&amp;momoHistoryDate=[encoded ISO date]
-              </Text>
-              <Text className="mt-3 text-sm leading-5 text-slate-300">
-                Open one URL with the combined fields:
-              </Text>
-              <Text selectable className="mt-2 rounded-lg bg-black/50 p-3 text-xs leading-5 text-slate-200">
-                {historyShortcutUrl}[combined fields]
-              </Text>
-              <Text className="mt-3 text-xs leading-5 text-slate-400">
-                The Shortcut sends the messages to CediWise, which filters supported Ghana MoMo alerts. Review the expense list before adding anything to your budget.
-              </Text>
-              <Pressable
-                accessibilityRole="button"
-                onPress={openShortcuts}
-                className="mt-3 min-h-11 flex-row items-center justify-center gap-2 rounded-xl bg-blue-500/15 px-4"
-              >
-                <ExternalLink size={16} color="#93C5FD" />
-                <Text className="font-semibold text-blue-200">Open Shortcuts</Text>
-              </Pressable>
-            </Card>
-          </>
+        {Platform.OS === "ios" && reviewItems.length === 0 && IOS_MOMO_SHORTCUT_LINK ? <IosShortcutImportCard /> : null}
+
+        {Platform.OS === "ios" && reviewItems.length === 0 && liveImportAvailable ? (
+          <IosAutomationSetupCard
+            enabled={sms.optedIn && sms.liveListenerEnabled}
+            onTurnOn={() => router.push("/profile" as never)}
+          />
         ) : null}
 
         {reviewItems.length > 0 ? (

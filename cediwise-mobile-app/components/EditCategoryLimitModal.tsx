@@ -1,8 +1,10 @@
+import { Button } from '@/components/PlatformButton';
 import * as Haptics from 'expo-haptics';
-import { Button, Dialog, ScrollShadow } from 'heroui-native';
+import { Dialog, ScrollShadow } from 'heroui-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { GlassView } from '@/components/GlassView';
@@ -164,7 +166,7 @@ export function EditCategoryLimitModal({
                   </View>
 
                   <Button variant="primary" onPress={handleSave} className="mt-1.5 h-12 rounded-full bg-emerald-500">
-                    <Button.Label className="text-slate-900 font-semibold">Save limit</Button.Label>
+                    <Button.Label className="text-black font-semibold">Save limit</Button.Label>
                   </Button>
                 </View>
               </ScrollView>

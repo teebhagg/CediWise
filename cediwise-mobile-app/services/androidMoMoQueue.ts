@@ -23,6 +23,15 @@ type NativeMoMoModule = {
   clearQueue(): Promise<boolean>;
 };
 
+/** Permit emulator-to-host HTTP only in non-production builds; production stays HTTPS-only. */
+export function isAllowedMoMoImportUrl(
+  apiUrl: string,
+  isDevelopment = process.env.NODE_ENV !== "production",
+): boolean {
+  if (apiUrl.startsWith("https://")) return true;
+  return isDevelopment && /^http:\/\/(?:localhost|127\.0\.0\.1|10\.0\.2\.2)(?::\d{1,5})?(?:\/|$)/i.test(apiUrl);
+}
+
 function module(): NativeMoMoModule | null {
   if (Platform.OS !== "android") return null;
   return (NativeModules.CediWiseMoMoSms as NativeMoMoModule | undefined) ?? null;
@@ -40,7 +49,7 @@ export async function configureNativeMoMoCapture(enabled: boolean, userId: strin
     return native.configure(false, null, null, apiUrl, providers);
   }
   // Automatic capture is off for now: arming native capture is refused, and any pause keeps the queue.
-  if (!enabled || !ANDROID_AUTOMATIC_CAPTURE_ENABLED || !apiUrl.startsWith("https://")) {
+  if (!enabled || !ANDROID_AUTOMATIC_CAPTURE_ENABLED || !isAllowedMoMoImportUrl(apiUrl)) {
     await pauseNativeMoMoCapture(userId);
     return false;
   }

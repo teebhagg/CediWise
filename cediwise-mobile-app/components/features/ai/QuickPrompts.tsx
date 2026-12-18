@@ -1,12 +1,22 @@
 import { analytics } from "@/utils/analytics";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 
 export interface QuickPromptsProps {
   healthScore?: { score: number } | null;
   onPick: (t: string) => void;
   disabled?: boolean;
-  mode?: "budget" | "debt";
+  mode?: "budget" | "debt" | "sme";
   debtToIncomeRatio?: number;
+}
+
+export function smeQuickPromptLabels(): QuickPromptChip[] {
+  return [
+    { id: "sme-profit", label: "How was my profit this month?" },
+    { id: "sme-expenses", label: "What are my biggest expenses?" },
+    { id: "sme-vat", label: "How much VAT have I collected and paid?" },
+    { id: "sme-trend", label: "Are my sales up or down from last month?" },
+  ];
 }
 
 /** Stable React keys and analytics targets — labels may repeat across modes but ids do not. */
@@ -112,7 +122,11 @@ export function QuickPrompts({
   debtToIncomeRatio,
 }: QuickPromptsProps) {
   const chipObjs =
-    mode === "debt" ? debtQuickPromptLabels(debtToIncomeRatio) : budgetQuickPromptLabels(healthScore);
+    mode === "debt"
+      ? debtQuickPromptLabels(debtToIncomeRatio)
+      : mode === "sme"
+        ? smeQuickPromptLabels()
+        : budgetQuickPromptLabels(healthScore);
   const chips = chipObjs.map((ch) => ch.label);
 
   return (

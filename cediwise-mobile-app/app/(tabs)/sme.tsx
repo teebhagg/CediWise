@@ -7,15 +7,23 @@ import SMEDashboardScreen from "@/app/(sme)/index";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useTierContext } from "@/contexts/TierContext";
 import { useRouter } from "expo-router";
-import { Card } from "heroui-native";
+import { Surface } from "heroui-native";
 import { Crown, Lock, ArrowRight } from "lucide-react-native";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Card } from "@/components/Card";
+import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
+import { bundledPlanPrice, formatMobilePlanPrice } from "@/utils/planCatalog";
 
 export default function SMETabScreen() {
   const { canAccessSME } = useTierContext();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const planCatalog = useMobilePlanCatalog();
+  const smePlan = planCatalog?.plans.find((plan) => plan.tier === "sme");
+  const monthlyPrice = smePlan
+    ? formatMobilePlanPrice(smePlan.monthly.amount_pesewas)
+    : bundledPlanPrice("sme", "monthly");
 
   if (canAccessSME) {
     return <SMEDashboardScreen />;
@@ -24,6 +32,7 @@ export default function SMETabScreen() {
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <ScrollView
+        contentInsetAdjustmentBehavior="never"
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
@@ -39,7 +48,7 @@ export default function SMETabScreen() {
         </View>
 
         {/* Features */}
-        <Card style={[styles.featuresCard, { borderRadius: 35 }]}>
+        <Card style={[styles.featuresCard, {}]}>
           {[
             { title: "Sales & Expenses Ledger", desc: "Log all business income and expenses in one place" },
             { title: "Auto 20% VAT", desc: "VAT calculated automatically under Act 1151" },
@@ -66,7 +75,7 @@ export default function SMETabScreen() {
         </PrimaryButton>
 
         <Text style={styles.ctaSubtext}>
-          GHS 25/month • Cancel anytime
+          {monthlyPrice}/month • Cancel anytime
         </Text>
       </ScrollView>
     </View>
@@ -112,16 +121,7 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     paddingHorizontal: 20,
   },
-  featuresCard: {
-    backgroundColor: "rgba(18,22,33,0.9)",
-    borderRadius: 16,
-    padding: 20,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.06)",
-    width: "100%",
-    gap: 16,
-    marginBottom: 28,
-  },
+  featuresCard: { width: "100%", gap: 16, marginBottom: 28 },
   featureRow: {
     flexDirection: "row",
     alignItems: "flex-start",

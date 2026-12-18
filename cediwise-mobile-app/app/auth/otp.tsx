@@ -1,13 +1,17 @@
 import { BackButton } from '@/components/BackButton';
+import { StandardHeader } from '@/components/CediWiseHeader';
 import { Card } from '@/components/Card';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { useAuth } from '@/hooks/useAuth';
 import { requestOtp, verifyOtp } from '@/utils/auth';
 import { routeAfterAuth } from '@/utils/authRouting';
-import { useLocalSearchParams } from 'expo-router';
+import { useAuthSunsetPhase } from '@/hooks/useAuthSunsetPhase';
+import { maskOtpPhone, otpResendError, otpVerifyError } from '@/utils/otpPresentation';
+import { router, useLocalSearchParams } from 'expo-router';
 import { InputOTP, REGEXP_ONLY_DIGITS } from 'heroui-native';
 import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Linking as NativeLinking, Platform, ScrollView, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 const RESEND_COOLDOWN_SEC = 60;
@@ -20,6 +24,7 @@ export default function OtpScreen() {
   const [resendLoading, setResendLoading] = useState(false);
   const [countdown, setCountdown] = useState(RESEND_COOLDOWN_SEC);
   const { refreshAuth } = useAuth();
+  const phoneOtpRetired = useAuthSunsetPhase() === 'otp-retired';
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -27,10 +32,35 @@ export default function OtpScreen() {
     return () => clearInterval(id);
   }, [countdown]);
 
+  if (phoneOtpRetired) {
+    return (
+      <SafeAreaView className="flex-1 bg-black px-5 justify-center">
+        <Card className="gap-4">
+          <Text accessibilityRole="header" className="text-white text-xl font-bold">Phone sign-in has ended</Text>
+          <Text className="text-slate-300 text-sm leading-6">
+            Phone sign-in ended on 1 February 2027. Return to sign in with {Platform.OS === 'ios' ? 'Google or Apple' : 'Google'}, or contact support if you cannot access your account.
+          </Text>
+          <PrimaryButton onPress={() => router.replace('/auth')} accessibilityLabel={`Return to ${Platform.OS === 'ios' ? 'Google and Apple' : 'Google'} sign-in`}>
+            Continue to sign-in options
+          </PrimaryButton>
+          <Pressable
+            onPress={() => { void NativeLinking.openURL('mailto:joshua.ansah@cediwise.app?subject=CediWise%20account%20recovery').catch(() => undefined); }}
+            accessibilityRole="link"
+            accessibilityLabel="Email CediWise support about account recovery"
+            className="self-center py-2"
+          >
+            <Text className="text-emerald-300 font-semibold">Contact support: joshua.ansah@cediwise.app</Text>
+          </Pressable>
+        </Card>
+      </SafeAreaView>
+    );
+  }
+
   const onVerify = async () => {
+    if (loading || resendLoading) return;
     setError(undefined);
     if (!params.phone) {
-      setError('Missing phone number');
+      setError(otpVerifyError());
       return;
     }
     if (code.length < 6) {
@@ -41,7 +71,7 @@ export default function OtpScreen() {
     const result = await verifyOtp(params.phone, code);
     setLoading(false);
     if (!result.success) {
-      setError(result.error);
+      setError(otpVerifyError());
       return;
     }
     const stored = result.stored;
@@ -54,7 +84,7 @@ export default function OtpScreen() {
   };
 
   const onResend = async () => {
-    if (!params.phone || countdown > 0 || resendLoading) return;
+    if (!params.phone || countdown > 0 || resendLoading || loading) return;
     setError(undefined);
     setResendLoading(true);
     const result = await requestOtp(params.phone);
@@ -63,20 +93,23 @@ export default function OtpScreen() {
       setCountdown(RESEND_COOLDOWN_SEC);
       setCode('');
     } else {
-      setError(result.error);
+      setError(otpResendError());
     }
   };
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-background">
+      {Platform.OS === 'ios' ? <StandardHeader title="Verify phone number" leading={<BackButton />} /> : null}
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1 }}
         keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 80}
       >
-        <View className="mb-4">
-          <BackButton />
-        </View>
+        {Platform.OS === 'ios' ? <View style={{ height: 64 }} /> : (
+          <View className="mb-4">
+            <BackButton />
+          </View>
+        )}
         <ScrollView
           className="flex-1 px-5"
           contentContainerStyle={{ flexGrow: 1, justifyContent: 'center' }}
@@ -86,9 +119,9 @@ export default function OtpScreen() {
         >
 
           <Card className="space-y-4">
-            <Text className="text-white text-2xl font-bold mb-1">Enter your code</Text>
+            {Platform.OS !== 'ios' ? <Text className="text-white text-2xl font-bold mb-1">Enter your code</Text> : null}
             <Text className="text-muted-foreground mb-4 text-sm">
-              We sent a one-time code to {params.phone ?? 'your phone'}.
+              We sent a one-time code to {maskOtpPhone(params.phone)}. If it doesn’t work, request another.
             </Text>
 
             <InputOTP
@@ -115,10 +148,10 @@ export default function OtpScreen() {
             </InputOTP>
 
             {error ? (
-              <Text className="text-red-400 text-xs mb-2">{error}</Text>
+              <Text accessibilityRole="alert" className="text-red-400 text-xs mb-2">{error}</Text>
             ) : null}
 
-            <PrimaryButton loading={loading} onPress={onVerify}>
+            <PrimaryButton loading={loading} disabled={resendLoading} onPress={onVerify}>
               Verify code
             </PrimaryButton>
 
@@ -130,8 +163,8 @@ export default function OtpScreen() {
               ) : (
                 <Pressable
                   onPress={onResend}
-                  disabled={resendLoading}
-                  style={({ pressed }) => ({ opacity: pressed || resendLoading ? 0.7 : 1 })}
+                  disabled={resendLoading || loading}
+                  style={({ pressed }) => ({ opacity: pressed || resendLoading || loading ? 0.7 : 1 })}
                 >
                   <Text className="text-emerald-500 text-sm font-medium">
                     {resendLoading ? 'Sending…' : 'Resend code'}

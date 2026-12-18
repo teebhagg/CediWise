@@ -1,10 +1,12 @@
 import { FeatureLockSheet } from '@/components/FeatureLockSheet';
+import { ButtonText } from '@/components/ButtonText';
 import { useTierContext } from '@/contexts/TierContext';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
 import { ChevronRight, Lock } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 interface BudgetToolsCardProps {
   visible: boolean;
@@ -77,9 +79,9 @@ export function BudgetToolsCard({ visible }: BudgetToolsCardProps) {
               }`}
             >
               {isLocked && <Lock color="#6B7280" size={12} />}
-              <Text className={`font-medium text-sm ${isLocked ? 'text-slate-500' : 'text-slate-200'}`}>
+              <ButtonText className={`text-sm ${isLocked ? 'text-slate-500' : 'text-slate-200'}`}>
                 {label}
-              </Text>
+              </ButtonText>
               <ChevronRight color={isLocked ? '#4B5563' : '#94A3B8'} size={14} />
             </Pressable>
           );

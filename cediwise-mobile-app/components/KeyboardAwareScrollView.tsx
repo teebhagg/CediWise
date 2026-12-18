@@ -18,7 +18,7 @@ type KeyboardAwareScrollViewProps = ScrollViewProps & {
  * Use where keyboard avoidance is needed—scopes adjustment to this content only.
  * Keep headers/footers outside for predictable layout.
  */
-export const KeyboardAwareScrollView = forwardRef<ScrollView, KeyboardAwareScrollViewProps>(
+export const KeyboardAwareScrollView = forwardRef<React.ComponentRef<typeof ScrollView>, KeyboardAwareScrollViewProps>(
   function KeyboardAwareScrollView({ containerStyle, children, ...scrollProps }, ref) {
     return (
       <KeyboardAvoidingView

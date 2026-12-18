@@ -1,0 +1,19 @@
+diff --git a/node_modules/react-native-android-sms-listener/android/build.gradle b/node_modules/react-native-android-sms-listener/android/build.gradle
+index 0b3fd8c..12ca493 100644
+--- a/node_modules/react-native-android-sms-listener/android/build.gradle
++++ b/node_modules/react-native-android-sms-listener/android/build.gradle
+@@ -5,6 +5,7 @@ def safeExtGet(prop, fallback) {
+ apply plugin: 'com.android.library'
+ 
+ android {
++    namespace "com.centaurwarchief.smslistener"
+     compileSdkVersion safeExtGet('compileSdkVersion', 26)
+     buildToolsVersion safeExtGet('buildToolsVersion', '26.0.3')
+ 
+@@ -15,5 +16,5 @@ android {
+ }
+ 
+ dependencies {
+-    implementation 'com.facebook.react:react-native:+'
++    implementation 'com.facebook.react:react-android'
+ }

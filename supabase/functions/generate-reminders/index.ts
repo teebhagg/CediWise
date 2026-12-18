@@ -12,6 +12,11 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assembleUserContext } from "../_shared/ai/aiContextAssembly.ts";
 import { getISOWeekLabel } from "../_shared/isoWeekLabel.ts";
+import { checkAIConsent, getAIConsentUserIds, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
+import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
+import { allowsScheduledNotification } from "../_shared/ai/aiUserPreferences.ts";
+import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
+import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -19,6 +24,7 @@ const CRON_SECRET = (Deno.env.get("CRON_SECRET") ?? "").trim();
 const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") ?? "";
 
 const GROQ_FETCH_TIMEOUT_MS = 15_000;
+const MAX_REMINDER_OUTPUT_TOKENS = 500;
 const USER_CONCURRENCY = 8;
 const PROFILE_PAGE_SIZE = 500;
 
@@ -76,7 +82,7 @@ function parseGroqReminders(rawContent: string, userId: string, weekLabel: strin
       reminders = parsed as Record<string, unknown>;
     }
   } catch {
-    console.error(`Groq JSON.parse failed for user ${userId}`);
+    console.error("Groq reminder JSON parse failed");
     return [];
   }
 
@@ -104,11 +110,38 @@ function parseGroqReminders(rawContent: string, userId: string, weekLabel: strin
   return rows;
 }
 
-async function callGroq(context: string, userId: string, weekLabel: string): Promise<ReminderRow[] | null> {
+async function callGroq(
+  supabase: SupabaseClient,
+  context: string,
+  userId: string,
+  weekLabel: string,
+  consentEventId: string,
+): Promise<ReminderRow[] | null> {
+  const requestId = crypto.randomUUID();
+  const reservedUsd = estimateMaximumGroqCostUsd(REMINDER_SYSTEM_PROMPT.length + context.length, MAX_REMINDER_OUTPUT_TOKENS, ["openai/gpt-oss-20b"]);
+  const reservation = await reserveAICost(
+    supabase,
+    userId,
+    requestId,
+    reservedUsd,
+  );
+  if (reservation.unavailable || !reservation.allowed) return null;
+  const consentBeforeProvider = await checkAIConsent(supabase, userId);
+  if (!isSameAIConsentEvent(consentBeforeProvider, consentEventId)) {
+    await releaseAICost(supabase, requestId);
+    return null;
+  }
   const groqController = new AbortController();
   const groqFetchTimer = setTimeout(() => groqController.abort(), GROQ_FETCH_TIMEOUT_MS);
+  let providerAttempted = false;
 
   try {
+    const consentAtProviderBoundary = await checkAIConsent(supabase, userId);
+    if (!isSameAIConsentEvent(consentAtProviderBoundary, consentEventId)) {
+      await releaseAICost(supabase, requestId);
+      return null;
+    }
+    providerAttempted = true;
     const groqRes = await fetch("https://api.groq.com/openai/v1/chat/completions", {
       method: "POST",
       headers: {
@@ -116,20 +149,30 @@ async function callGroq(context: string, userId: string, weekLabel: string): Pro
         Authorization: `Bearer ${GROQ_API_KEY}`,
       },
       body: JSON.stringify({
-        model: "llama-3.1-8b-instant",
+        model: "openai/gpt-oss-20b",
         messages: [
           { role: "system", content: REMINDER_SYSTEM_PROMPT },
           { role: "user", content: context },
         ],
         response_format: { type: "json_object" },
         temperature: 0.7,
-        max_tokens: 500,
+        max_tokens: MAX_REMINDER_OUTPUT_TOKENS,
       }),
       signal: groqController.signal,
     });
 
     if (!groqRes.ok) {
-      console.error(`Groq error for user ${userId}:`, await groqRes.text());
+      await settleAICost(supabase, {
+        requestId,
+        endpoint: "generate-reminders",
+        model: "openai/gpt-oss-20b",
+        inputTokens: null,
+        outputTokens: null,
+        costUsd: reservedUsd,
+        responseTimeMs: 0,
+        status: "error",
+      });
+      console.error("Groq reminder request failed", groqRes.status);
       return null;
     }
 
@@ -137,8 +180,24 @@ async function callGroq(context: string, userId: string, weekLabel: string): Pro
     const choices = Array.isArray(groqData?.choices) ? groqData.choices : null;
     const rawContent = typeof choices?.[0]?.message?.content === "string" ? choices[0].message.content : null;
 
+    const inputTokens = Number(groqData?.usage?.prompt_tokens) > 0
+      ? Number(groqData.usage.prompt_tokens)
+      : Math.ceil((REMINDER_SYSTEM_PROMPT.length + context.length) * 2);
+    const outputTokens = Number(groqData?.usage?.completion_tokens) > 0
+      ? Number(groqData.usage.completion_tokens)
+      : MAX_REMINDER_OUTPUT_TOKENS;
+    await settleAICost(supabase, {
+      requestId,
+      endpoint: "generate-reminders",
+      model: "openai/gpt-oss-20b",
+      inputTokens,
+      outputTokens,
+      costUsd: estimateGroqCostUsd("openai/gpt-oss-20b", inputTokens, outputTokens),
+      responseTimeMs: 0,
+    });
+
     if (!rawContent) {
-      console.error(`Groq missing content for user ${userId}`);
+      console.error("Groq reminder response missing content");
       return null;
     }
 
@@ -148,10 +207,20 @@ async function callGroq(context: string, userId: string, weekLabel: string): Pro
       fetchErr instanceof DOMException
         ? fetchErr.name === "AbortError"
         : fetchErr instanceof Error && fetchErr.name === "AbortError";
-    console.error(
-      aborted ? `Groq timeout for user ${userId}` : `Groq failed for user ${userId}:`,
-      fetchErr,
-    );
+    const finalizeCost = providerAttempted
+      ? settleAICost(supabase, {
+        requestId,
+        endpoint: "generate-reminders",
+        model: "openai/gpt-oss-20b",
+        inputTokens: null,
+        outputTokens: null,
+        costUsd: reservedUsd,
+        responseTimeMs: 0,
+        status: "error",
+      })
+      : releaseAICost(supabase, requestId);
+    await finalizeCost.catch((error) => console.error("Reminder cost finalization failed", safeAIErrorName(error)));
+    console.error(aborted ? "Groq reminder request timed out" : "Groq reminder request failed", safeAIErrorName(fetchErr));
     return null;
   } finally {
     clearTimeout(groqFetchTimer);
@@ -163,16 +232,32 @@ async function processUser(
   userId: string,
   weekLabel: string,
 ): Promise<number> {
+  const beforeInference = await checkAIConsent(supabase, userId);
+  if (!beforeInference.consented || beforeInference.unavailable || !beforeInference.eventId) return 0;
   const { text: context } = await assembleUserContext(supabase, userId);
-  const rows = await callGroq(context, userId, weekLabel);
+  const rows = await callGroq(supabase, context, userId, weekLabel, beforeInference.eventId);
   if (!rows || rows.length === 0) return 0;
 
-  const { error: insertErr } = await supabase
-    .from("scheduled_reminders")
-    .upsert(rows, { onConflict: "user_id,week_label,scheduled_day", ignoreDuplicates: true });
+  const { data: latestProfile, error: latestProfileError } = await supabase
+    .from("profiles")
+    .select("notification_preferences")
+    .eq("id", userId)
+    .maybeSingle();
+  if (latestProfileError || !allowsScheduledNotification(latestProfile?.notification_preferences, "N-REMINDER")) {
+    return 0;
+  }
+  const latestConsent = await checkAIConsent(supabase, userId);
+  if (!isSameAIConsentEvent(latestConsent, beforeInference.eventId)) return 0;
 
-  if (insertErr) {
-    console.error(`Failed to upsert reminders for user ${userId}:`, insertErr);
+  const { data: persisted, error: persistError } = await supabase.rpc("persist_ai_content", {
+    p_user_id: userId,
+    p_policy_version: AI_CONSENT_POLICY_VERSION,
+    p_content_kind: "scheduled_reminders",
+    p_payload: { rows, expected_consent_event_id: beforeInference.eventId },
+  });
+
+  if (persistError || persisted !== true) {
+    console.error("Failed to upsert generated reminders", persistError ? safeAIErrorName(persistError) : "consent_withdrawn");
     return 0;
   }
 
@@ -203,20 +288,20 @@ async function fetchAllProfileIds(
   supabase: SupabaseClient,
 ): Promise<{ ids: string[]; error: unknown | null }> {
   const ids: string[] = [];
-  let offset = 0;
+  let cursor: string | null = null;
 
   while (true) {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("id, notification_preferences")
-      .not("notification_preferences->N-REMINDER", "eq", false)
-      .range(offset, offset + PROFILE_PAGE_SIZE - 1);
-
+    const consentPage = await getAIConsentUserIds(supabase, cursor, PROFILE_PAGE_SIZE);
+    if (consentPage.unavailable) return { ids, error: new Error("ai_consent_lookup_failed") };
+    if (consentPage.userIds.length === 0) break;
+    cursor = consentPage.nextCursor;
+    const { data, error } = await supabase.from("profiles")
+      .select("id")
+      .in("id", consentPage.userIds)
+      .eq("notification_preferences->>N-REMINDER", "true");
     if (error) return { ids, error };
-    const page = (data ?? []) as { id: string }[];
-    ids.push(...page.map((p) => p.id));
-    if (page.length < PROFILE_PAGE_SIZE) break;
-    offset += PROFILE_PAGE_SIZE;
+    ids.push(...((data ?? []) as { id: string }[]).map((profile) => profile.id));
+    if (consentPage.nextCursor === null) break;
   }
 
   return { ids, error: null };
@@ -243,8 +328,8 @@ Deno.serve(async (req) => {
 
   const { ids: profileIds, error: pErr } = await fetchAllProfileIds(supabase);
   if (pErr) {
-    console.error("Failed to fetch profiles:", pErr);
-    return new Response(JSON.stringify(pErr), { status: 500 });
+    console.error("Failed to fetch AI reminder users:", safeAIErrorName(pErr));
+    return new Response(JSON.stringify({ error: "profile_fetch_failed" }), { status: 500 });
   }
 
   const { data: existingReminders, error: eErr } = await supabase
@@ -253,8 +338,8 @@ Deno.serve(async (req) => {
     .eq("week_label", weekLabel);
 
   if (eErr) {
-    console.error("Failed to fetch existing reminders:", eErr);
-    return new Response(JSON.stringify(eErr), { status: 500 });
+    console.error("Failed to fetch existing reminders:", safeAIErrorName(eErr));
+    return new Response(JSON.stringify({ error: "existing_reminders_fetch_failed" }), { status: 500 });
   }
 
   const daysByUser = new Map<string, Set<string>>();

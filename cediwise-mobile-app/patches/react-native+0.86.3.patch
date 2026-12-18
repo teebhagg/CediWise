@@ -1,0 +1,28 @@
+diff --git a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
+index adca4e3..4c108a2 100644
+--- a/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
++++ b/node_modules/react-native/Libraries/Components/TextInput/TextInput.js
+@@ -954,6 +954,8 @@ const TextInput: component(
+             : textContentType
+       }
+       {...restProps}
++      // CediWise: same Dynamic Type cap as Text.
++      maxFontSizeMultiplier={restProps.maxFontSizeMultiplier ?? 1.4}
+       forwardedRef={forwardedRef}
+     />
+   );
+diff --git a/node_modules/react-native/Libraries/Text/Text.js b/node_modules/react-native/Libraries/Text/Text.js
+index 8e7b29c..9a8b466 100644
+--- a/node_modules/react-native/Libraries/Text/Text.js
++++ b/node_modules/react-native/Libraries/Text/Text.js
+@@ -88,6 +88,10 @@ const TextImpl: component(
+   const processedProps = restProps as {
+     ...NativeTextProps,
+   };
++  // CediWise: cap Dynamic Type so large accessibility sizes keep layouts usable.
++  if (processedProps.maxFontSizeMultiplier == null) {
++    processedProps.maxFontSizeMultiplier = 1.4;
++  }
+   const _accessibilityLabel = ariaLabel ?? accessibilityLabel;
+   let _accessibilityState: ?TextProps['accessibilityState'] =
+     accessibilityState;

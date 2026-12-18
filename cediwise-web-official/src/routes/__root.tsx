@@ -5,6 +5,7 @@ import { WebMcpRegistrar } from '@/components/agent/WebMcpRegistrar'
 import { Header } from '@/components/layout/Header'
 import { BrandIntroAnimation } from '@/components/layout/BrandIntroAnimation'
 import { PricingAnnouncementBanner } from '@/components/layout/PricingAnnouncementBanner'
+import { TidioChatPosition } from '@/components/layout/TidioChatPosition'
 import { OG_IMAGE, SITE_URL, getOrganizationSchema } from '@/lib/seo'
 
 export const Route = createRootRoute({
@@ -116,11 +117,19 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         <PricingAnnouncementBanner />
         <Header />
         <BrandIntroAnimation />
-        <div id="main-content" tabIndex={-1} className="scroll-mt-8 outline-none">
+        <div
+          id="main-content"
+          tabIndex={-1}
+          className="scroll-mt-8 outline-none"
+        >
           {children}
         </div>
         <Scripts />
-        <script src="//code.tidio.co/m4zgi8lwubbj3tbwxk6ketesara9be0m.js" async></script>
+        <TidioChatPosition />
+        <script
+          src="//code.tidio.co/m4zgi8lwubbj3tbwxk6ketesara9be0m.js"
+          async
+        ></script>
       </body>
     </html>
   )

@@ -5,7 +5,6 @@ import { useCallback, useEffect, useRef } from "react";
 import {
   AccessibilityInfo,
   Dimensions,
-  InteractionManager,
   Platform,
   StyleSheet,
   View,
@@ -130,7 +129,7 @@ export function AIChatFabTransitionOverlay() {
 
   const navigateToChatJS = useCallback(() => {
     router.navigate(CHAT_PATH);
-    InteractionManager.runAfterInteractions(() => {
+    requestIdleCallback(() => {
       finishExpand();
     });
   }, [router, finishExpand]);
@@ -237,8 +236,8 @@ export function AIChatFabTransitionOverlay() {
   return (
     <View
       pointerEvents="auto"
-      style={[StyleSheet.absoluteFillObject, styles.layer]}>
-      <Animated.View style={[StyleSheet.absoluteFillObject, backdropStyle]} />
+      style={[StyleSheet.absoluteFill, styles.layer]}>
+      <Animated.View style={[StyleSheet.absoluteFill, backdropStyle]} />
       <Animated.View style={circleStyle} />
     </View>
   );

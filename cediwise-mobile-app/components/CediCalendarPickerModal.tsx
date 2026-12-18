@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { useEffect } from "react";
+import { BackHandler, Platform, StyleSheet, View } from "react-native";
 import { AppDialog } from "./AppDialog";
 
 type CediCalendarPickerModalProps = {
@@ -9,6 +10,8 @@ type CediCalendarPickerModalProps = {
   subtitle?: string;
   /** Calendar or custom body */
   children: ReactNode;
+  /** Optional custom action row rendered below the body. */
+  footer?: ReactNode;
   /** Primary action label (e.g. "Select") */
   primaryLabel?: string;
   /** Primary action callback */
@@ -29,23 +32,42 @@ export function CediCalendarPickerModal({
   title,
   subtitle,
   children,
+  footer,
   primaryLabel = "Done",
   onPrimary,
   secondaryLabel,
   onSecondary,
 }: CediCalendarPickerModalProps) {
+  useEffect(() => {
+    if (!visible || Platform.OS !== "android") return;
+
+    // HeroNative's Dialog handles Back, but the controlled calendar sheets can
+    // remain visible after its handler consumes the event. Own the Android
+    // dismissal here so Back always closes the sheet without committing drafts.
+    const subscription = BackHandler.addEventListener(
+      "hardwareBackPress",
+      () => {
+        onRequestClose();
+        return true;
+      },
+    );
+
+    return () => subscription.remove();
+  }, [onRequestClose, visible]);
+
   return (
     <AppDialog
       visible={visible}
       onOpenChange={(open) => !open && onRequestClose()}
       title={title}
       description={subtitle ?? ""}
-      primaryLabel={primaryLabel}
-      onPrimary={onPrimary ?? onRequestClose}
-      secondaryLabel={secondaryLabel}
-      onSecondary={onSecondary ?? onRequestClose}
+      primaryLabel={footer ? undefined : primaryLabel}
+      onPrimary={footer ? undefined : onPrimary ?? onRequestClose}
+      secondaryLabel={footer ? undefined : secondaryLabel}
+      onSecondary={footer ? undefined : onSecondary ?? onRequestClose}
     >
       <View style={styles.body}>{children}</View>
+      {footer ? <View style={styles.footer}>{footer}</View> : null}
     </AppDialog>
   );
 }
@@ -140,5 +162,8 @@ const styles = StyleSheet.create({
     marginTop: 8,
     marginBottom: 6,
     alignItems: "center",
+  },
+  footer: {
+    marginTop: 8,
   },
 });

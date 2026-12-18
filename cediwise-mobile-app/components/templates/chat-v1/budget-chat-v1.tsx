@@ -10,18 +10,22 @@ import Markdown from "@ronradtke/react-native-markdown-display";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFonts } from "expo-font";
 import type { ReactElement } from "react";
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
-  FlatList,
   LayoutAnimation,
   StyleSheet,
   Text,
-  TouchableOpacity,
   View,
+  type FlatListProps,
 } from "react-native";
-import { GiftedChat, type IMessage } from "react-native-gifted-chat";
+import { Pressable } from "@/components/PlatformPressable";
+import {
+  GiftedChat,
+  type BubbleProps,
+  type IMessage,
+} from "react-native-gifted-chat";
 import { Ionicons } from "@expo/vector-icons";
 const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
@@ -49,13 +53,21 @@ export type BudgetChatV1Props = {
   giftedUser: IMessage["user"];
   /** Header + list top offset (safe area / sheet chrome). */
   topChromeHeight: number;
-  chipOptions: IChipOption[];
+  chipOptions?: IChipOption[];
   welcomeTitle: string;
   welcomeSubtitle: string;
   onSendPlain: (text: string) => void;
+  onLongPressMessage?: (context: unknown, message: BudgetGiftedMessage) => void;
   /** Shown above the expanding composer (e.g. horizontal quick prompts). */
   renderAboveComposer?: React.ReactNode;
   limitBanner?: string | null;
+  /** Always-visible daily chat quota shown above the conversation. */
+  quota?: { remaining: number; limit: number } | null;
+  /** Reserves the top band for a shared StandardHeader rendered by the caller. */
+  headerSpacerHeight?: number;
+  /** Request in flight: the send button becomes Stop. */
+  busy?: boolean;
+  onStop?: () => void;
   /** Empty-state spinner under welcome subtitle (e.g. loading persisted chat history). */
   welcomeLoading?: boolean;
   composerDisabled?: boolean;
@@ -68,22 +80,24 @@ export type BudgetChatV1Props = {
   onRegenerate?: () => void;
   /** GiftedChat list background */
   surfaceColor?: string;
-  renderBubble: (props: {
-    currentMessage?: BudgetGiftedMessage;
-    [key: string]: unknown;
-  }) => ReactElement;
+  renderBubble: (props: BubbleProps<BudgetGiftedMessage>) => ReactElement;
 };
 
 export function BudgetChatV1({
   messages,
   giftedUser,
   topChromeHeight,
-  chipOptions,
+  chipOptions = [],
   welcomeTitle,
   welcomeSubtitle,
   onSendPlain,
+  onLongPressMessage,
   renderAboveComposer,
   limitBanner,
+  quota,
+  headerSpacerHeight,
+  busy,
+  onStop,
   welcomeLoading,
   composerDisabled,
   composerPlaceholder = "Ask about your budget…",
@@ -108,6 +122,7 @@ export function BudgetChatV1({
       const t = text.trim();
       if (!t || composerDisabled) return;
       LayoutAnimation.configureNext(CHAT_V1_LAYOUT_ANIMATION);
+      atBottomRef.current = true;
       onSendPlain(t);
     },
     [composerDisabled, onSendPlain],
@@ -116,11 +131,57 @@ export function BudgetChatV1({
   // Get display width
   const { width } = useResponsive();
 
-  const chatRef = useRef<FlatList>(null);
-  const flatListRef = useRef<FlatList>(null);
+  type BudgetGiftedChatProps = React.ComponentProps<
+    typeof GiftedChat<BudgetGiftedMessage>
+  >;
+  type BudgetGiftedChatListRef = NonNullable<
+    BudgetGiftedChatProps["messagesContainerRef"]
+  >["current"];
+  type BudgetGiftedListViewProps = NonNullable<
+    BudgetGiftedChatProps["listProps"]
+  > & Pick<FlatListProps<BudgetGiftedMessage>, "contentContainerStyle">;
+  const flatListRef = useRef<BudgetGiftedChatListRef>(null!);
+  // The list stays anchored to the newest message until the reader scrolls up.
+  const atBottomRef = useRef(true);
   const [showScrollBtn, setShowScrollBtn] = useState(false);
+  // Reanimated 4 cannot copy Date objects into worklets; gifted-chat accepts numeric timestamps.
+  const giftedMessages = useMemo(
+    () => messages.map((m) => ({ ...m, createdAt: new Date(m.createdAt).getTime() })),
+    [messages],
+  );
   const offsetY = useRef(0);
   const layoutHeight = useRef(0);
+  const listViewProps: BudgetGiftedListViewProps = {
+    keyboardShouldPersistTaps: "handled",
+    onScroll: ({ contentOffset, contentSize, layoutMeasurement }) => {
+      offsetY.current = contentOffset.y;
+      layoutHeight.current = layoutMeasurement.height;
+      const distanceFromBottom =
+        contentSize.height - layoutMeasurement.height - contentOffset.y;
+      atBottomRef.current = distanceFromBottom <= 120;
+      setShowScrollBtn(distanceFromBottom > 120);
+    },
+    // New or streamed content grows the list: keep the newest message in view without a jump.
+    onContentSizeChange: () => {
+      if (atBottomRef.current) flatListRef.current?.scrollToEnd({ animated: false });
+    },
+    onLayout: ({ nativeEvent }) => {
+      layoutHeight.current = nativeEvent.layout.height;
+    },
+    contentContainerStyle: {
+      // Clears the quota meter so the first message is not drawn under it.
+      paddingTop: screen.rv({
+        compact: 8,
+        medium: 24,
+        expanded: 32,
+      }) + (quota ? 56 : 0),
+      paddingBottom: screen.rv({
+        compact: 12,
+        medium: 20,
+        expanded: 24,
+      }),
+    },
+  };
 
   const isUserMsg = (uid: unknown) => String(uid) === String(giftedUser._id);
 
@@ -238,16 +299,23 @@ export function BudgetChatV1({
         locations={[...chatTheme.gradientLocations]}
         start={{ x: 0, y: 0 }}
         end={{ x: 1, y: 1 }}
-        style={StyleSheet.absoluteFillObject}
+        style={StyleSheet.absoluteFill}
       />
-      <ChatHeader
-        mode="sheet"
-        title={headerTitle}
-        subtitle={headerSubtitle}
-        onClosePress={onClose}
-        backgroundColor={surfaceColor}
-        renderActions={renderHeaderActions}
-      />
+      {headerSpacerHeight != null ? (
+        <View style={{ height: headerSpacerHeight }} />
+      ) : (
+        <ChatHeader
+          mode="sheet"
+          unifiedHeader
+          title={headerTitle}
+          subtitle={headerSubtitle}
+          onClosePress={onClose}
+          backgroundColor={surfaceColor}
+          renderActions={renderHeaderActions}
+        />
+      )}
+
+      {quota ? <QuotaMeter remaining={quota.remaining} limit={quota.limit} /> : null}
 
       {limitBanner ? (
         <View style={styles.limitPill}>
@@ -255,9 +323,9 @@ export function BudgetChatV1({
         </View>
       ) : null}
 
-      <GiftedChat
-        ref={chatRef}
-        messages={[...messages]}
+      <GiftedChat<BudgetGiftedMessage>
+        messagesContainerRef={flatListRef}
+        messages={giftedMessages}
         renderMessageText={(props) => {
           const msg = props.currentMessage;
           const isUser = isUserMsg(msg?.user._id);
@@ -337,31 +405,21 @@ export function BudgetChatV1({
             </View>
           );
         }}
-        isAvatarVisibleForEveryMessage={false}
-        showAvatarForEveryMessage={false}
-        isUserAvatarVisible={false}
         renderAvatar={() => null}
-        renderBubble={(messageBubbleProps) =>
-          renderBubble(
-            messageBubbleProps as {
-              currentMessage?: BudgetGiftedMessage;
-              [key: string]: unknown;
-            },
-          )
-        }
+        renderBubble={renderBubble}
         onSend={() => {
           /* composer uses InputBar + onSendPlain */
         }}
         user={giftedUser}
-        isKeyboardInternallyHandled={false}
-        keyboardShouldPersistTaps="handled"
         /** `true` is required for GiftedChat's scrollToBottom and proper layout. */
-        inverted={false}
+        isInverted={false}
         renderInputToolbar={() => (
           <View style={{ backgroundColor: "transparent" }}>
             {messages.length > 0 ? renderAboveComposer : null}
             <InputBar
               initialValue={initialDraft}
+              busy={busy}
+              onStop={onStop}
               autoFocus={!!initialDraft}
               onSend={(message) => {
                 appendUserMessage(message);
@@ -373,47 +431,14 @@ export function BudgetChatV1({
           </View>
         )}
         renderChatEmpty={renderChatEmpty}
-        listViewProps={{
-          ref: flatListRef,
-          onScroll: ({ nativeEvent }) => {
-            const { contentOffset, contentSize, layoutMeasurement } =
-              nativeEvent;
-            offsetY.current = contentOffset.y;
-            layoutHeight.current = layoutMeasurement.height;
-            const distanceFromBottom =
-              contentSize.height - layoutMeasurement.height - contentOffset.y;
-            setShowScrollBtn(distanceFromBottom > 120);
-          },
-          onLayout: ({ nativeEvent }) => {
-            layoutHeight.current = nativeEvent.layout.height;
-          },
-          onContentSizeChange: (contentWidth, contentHeight) => {
-            if (layoutHeight.current > 0) {
-              const distanceFromBottom =
-                contentHeight - layoutHeight.current - offsetY.current;
-              setShowScrollBtn(distanceFromBottom > 120);
-            }
-          },
-          scrollEventThrottle: 100,
-          contentContainerStyle: {
-            paddingTop: screen.rv({
-              compact: 8,
-              medium: 24,
-              expanded: 32,
-            }),
-            paddingBottom: screen.rv({
-              compact: 12,
-              medium: 20,
-              expanded: 24,
-            }),
-          },
-        }}
+        onLongPressMessage={onLongPressMessage}
+        listProps={listViewProps}
         messagesContainerStyle={{ backgroundColor: "transparent" }}
       />
       {showScrollBtn && (
-        <TouchableOpacity
+        <Pressable
           onPress={() => flatListRef.current?.scrollToEnd({ animated: true })}
-          style={{
+          style={({ pressed }) => ({
             position: "absolute",
             bottom: 180,
             left: width / 2 - 20,
@@ -431,15 +456,50 @@ export function BudgetChatV1({
             shadowOpacity: 0.3,
             shadowRadius: 4,
             elevation: 10,
-          }}>
+            opacity: pressed ? 0.2 : 1,
+          })}>
           <Ionicons name="chevron-down" size={20} color="#f8fafc" />
-        </TouchableOpacity>
+        </Pressable>
       )}
     </View>
   );
 }
 
+/** Daily chat quota: count left plus a bar; turns amber when few are left. */
+function QuotaMeter({ remaining, limit }: { remaining: number; limit: number }) {
+  const ratio = limit > 0 ? Math.min(1, Math.max(0, remaining / limit)) : 0;
+  const low = remaining <= 3;
+  const tone = low ? "#FBBF24" : "#34D399";
+  return (
+    <View style={styles.quotaMeter} accessibilityRole="text" accessibilityLabel={`${remaining} of ${limit} chats left today`}>
+      <View style={styles.quotaRow}>
+        <Text style={styles.quotaLabel}>Chats left today</Text>
+        <Text style={[styles.quotaCount, { color: tone }]}>{remaining} of {limit}</Text>
+      </View>
+      <View style={styles.quotaTrack}>
+        <View style={[styles.quotaFill, { width: `${ratio * 100}%`, backgroundColor: tone }]} />
+      </View>
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
+  quotaMeter: {
+    marginHorizontal: 20,
+    marginTop: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(148,163,184,0.16)",
+    backgroundColor: "#0F172A",
+    gap: 8,
+  },
+  quotaRow: { flexDirection: "row", alignItems: "baseline", justifyContent: "space-between" },
+  quotaLabel: { color: "#CBD5E1", fontSize: 13, fontFamily: "Figtree-Medium" },
+  quotaCount: { color: "#34D399", fontSize: 13, fontVariant: ["tabular-nums"], fontFamily: "Figtree-Bold" },
+  quotaTrack: { height: 4, borderRadius: 2, backgroundColor: "rgba(148,163,184,0.18)", overflow: "hidden" },
+  quotaFill: { height: "100%", borderRadius: 2 },
   container: {
     flex: 1,
     overflow: "hidden",

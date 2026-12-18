@@ -6,7 +6,8 @@ import { reportError } from "@/utils/telemetry";
 import { supabase } from "@/utils/supabase";
 import * as Haptics from "expo-haptics";
 import React, { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { AppTextField } from "@/components/AppTextField";
 
 type FeedbackType = "helpful" | "unclear" | "incorrect" | "suggestion" | "other";

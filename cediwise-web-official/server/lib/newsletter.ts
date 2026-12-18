@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { z } from 'zod'
 import { createAdminClient } from './supabase/admin'
+import { consumePublicRateLimit } from './publicRateLimit'
 import type { SupabaseClient } from '@supabase/supabase-js'
 
 export const newsletterSubscriptionSchema = z.object({
@@ -68,7 +69,7 @@ function escapeHtml(value: string) {
     .replaceAll("'", '&#039;')
 }
 
-async function sendWelcomeEmail(subscriber: Pick<Subscriber, 'id' | 'email'>) {
+async function sendWelcomeEmail(subscriber: Pick<Subscriber, 'id' | 'email' | 'consented_at'>) {
   const apiKey = process.env.RESEND_API_KEY
   if (!apiKey) throw new Error('Newsletter delivery is not configured.')
 
@@ -78,7 +79,9 @@ async function sendWelcomeEmail(subscriber: Pick<Subscriber, 'id' | 'email'>) {
     headers: {
       Authorization: `Bearer ${apiKey}`,
       'Content-Type': 'application/json',
+      'Idempotency-Key': `cediwise-newsletter-welcome/${subscriber.id}/${subscriber.consented_at}`,
     },
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify({
       from: 'CediWise <hello@cediwise.app>',
       to: [subscriber.email],
@@ -100,6 +103,7 @@ export async function subscribeToNewsletter(
 ) {
   const { email, source } = newsletterSubscriptionSchema.parse(input)
   const normalizedEmail = email.toLowerCase()
+  await consumePublicRateLimit('newsletter', normalizedEmail, admin)
   const { data: existing, error: existingError } = await admin
     .from('newsletter_subscribers')
     .select('id,email,status,consented_at,welcome_sent_at')
@@ -138,25 +142,40 @@ export async function subscribeToNewsletter(
         consented_at: new Date().toISOString(),
         unsubscribed_at: null,
         resubscribed_at: new Date().toISOString(),
+        welcome_sent_at: null,
         updated_at: new Date().toISOString(),
       })
       .eq('id', existing.id)
+      .eq('status', 'unsubscribed')
       .select('id,email,status,consented_at,welcome_sent_at')
-      .single<Subscriber>()
+      .maybeSingle<Subscriber>()
     if (error) throw error
-    subscriber = data
-    shouldSendWelcome = true
-  } else if (existing && !existing.welcome_sent_at) {
+    if (data) {
+      subscriber = data
+      shouldSendWelcome = true
+    } else {
+      const { data: current, error: currentError } = await admin
+        .from('newsletter_subscribers')
+        .select('id,email,status,consented_at,welcome_sent_at')
+        .eq('id', existing.id)
+        .single<Subscriber>()
+      if (currentError) throw currentError
+      subscriber = current
+    }
+  } else if (!existing.welcome_sent_at) {
     shouldSendWelcome = true
   }
 
   if (shouldSendWelcome && subscriber) {
     await sendWelcomeEmail(subscriber)
-    const { error } = await admin
+    const { error: markSentError } = await admin
       .from('newsletter_subscribers')
       .update({ welcome_sent_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq('id', subscriber.id)
-    if (error) throw error
+      .eq('status', 'active')
+      .eq('consented_at', subscriber.consented_at)
+      .is('welcome_sent_at', null)
+    if (markSentError) throw markSentError
   }
 
   return { success: true as const, message: GENERIC_SUCCESS }

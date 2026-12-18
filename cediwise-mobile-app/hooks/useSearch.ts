@@ -6,7 +6,8 @@
  * FR-SRC-003: partial-word matching + synonym expansion
  */
 
-import { GLOSSARY, type GlossaryTerm } from "@/constants/glossary";
+import { type GlossaryTerm } from "@/constants/glossary";
+import { useLiteracyContent } from "@/hooks/useLiteracyContent";
 import { MODULES } from "@/constants/literacy";
 import type { Lesson } from "@/types/literacy";
 import { useMemo } from "react";
@@ -95,7 +96,7 @@ function matches(haystack: string, queries: string[]): boolean {
   return queries.some((q) => h.includes(q));
 }
 
-export function searchAll(query: string, lessons: Lesson[]): SearchResults {
+export function searchAll(query: string, lessons: Lesson[], glossary: GlossaryTerm[]): SearchResults {
   if (!query.trim()) {
     return { lessons: [], modules: [], glossary: [], total: 0 };
   }
@@ -139,7 +140,7 @@ export function searchAll(query: string, lessons: Lesson[]): SearchResults {
     }));
 
   // ── Glossary
-  const glossaryResults: SearchResultGlossary[] = GLOSSARY.filter((t) => {
+  const glossaryResults: SearchResultGlossary[] = glossary.filter((t) => {
     const searchable = `${t.term} ${t.full_form ?? ""} ${
       t.definition
     } ${t.tags.join(" ")}`;
@@ -162,5 +163,6 @@ export function searchAll(query: string, lessons: Lesson[]): SearchResults {
 // ─── Hook ─────────────────────────────────────────────────────────────────────
 
 export function useSearch(query: string, lessons: Lesson[]): SearchResults {
-  return useMemo(() => searchAll(query, lessons), [query, lessons]);
+  const { glossary } = useLiteracyContent();
+  return useMemo(() => searchAll(query, lessons, glossary), [query, lessons, glossary]);
 }

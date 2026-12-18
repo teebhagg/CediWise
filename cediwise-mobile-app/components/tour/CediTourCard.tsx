@@ -1,7 +1,17 @@
 import { getTourCardWidth, tourTokens } from "@/constants/tourTokens";
 import React from "react";
-import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import {
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import type { CardProps } from "react-native-lumen";
+import { Card } from "@/components/Card";
+
+const MAX_FONT_SCALE = 1.4;
 
 type CediTourCardProps = CardProps & {
   nextLabel?: string;
@@ -18,19 +28,26 @@ export function CediTourCard({
   completed = true,
   nextLabel,
 }: CediTourCardProps) {
-  const { width: windowWidth } = useWindowDimensions();
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const isNextDisabled = completed === false;
   const resolvedNextLabel = nextLabel ?? (isLast ? "Finish" : "Next");
 
   return (
-    <View
+    <Card
       style={[styles.container, { width: getTourCardWidth(windowWidth) }]}
       accessibilityRole="summary"
       accessibilityLabel={step.name ?? "Tour step"}>
-      {step.name ? (
-        <Text style={styles.title}>{step.name}</Text>
-      ) : null}
-      <Text style={styles.body}>{step.description}</Text>
+      {/* Long text scrolls so the buttons never leave the screen. */}
+      <ScrollView style={{ maxHeight: windowHeight * 0.35 }} bounces={false}>
+        {step.name ? (
+          <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+            {step.name}
+          </Text>
+        ) : null}
+        <Text style={styles.body} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+          {step.description}
+        </Text>
+      </ScrollView>
       <View style={styles.buttons}>
         {!isFirst ? (
           <Pressable
@@ -39,7 +56,7 @@ export function CediTourCard({
             accessibilityRole="button"
             accessibilityLabel="Back"
             accessibilityHint="Go to previous step">
-            <Text style={styles.buttonText}>Back</Text>
+            <Text style={styles.buttonText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Back</Text>
           </Pressable>
         ) : (
           <View style={styles.backButton} />
@@ -51,7 +68,7 @@ export function CediTourCard({
             accessibilityRole="button"
             accessibilityLabel="Skip"
             accessibilityHint="Skip the tour">
-            <Text style={styles.skipButtonText}>Skip</Text>
+            <Text style={styles.skipButtonText} maxFontSizeMultiplier={MAX_FONT_SCALE}>Skip</Text>
           </Pressable>
         )}
         <Pressable
@@ -67,6 +84,7 @@ export function CediTourCard({
           accessibilityLabel={resolvedNextLabel}
           accessibilityHint={resolvedNextLabel === "Go" ? "Go to the next screen" : isLast ? "Finish the tour" : "Go to next step"}>
           <Text
+            maxFontSizeMultiplier={MAX_FONT_SCALE}
             style={[
               styles.nextButtonText,
               isNextDisabled && styles.nextButtonTextDisabled,
@@ -75,7 +93,7 @@ export function CediTourCard({
           </Text>
         </Pressable>
       </View>
-    </View>
+    </Card>
   );
 }
 

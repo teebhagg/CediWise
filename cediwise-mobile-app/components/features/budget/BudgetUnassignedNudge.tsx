@@ -1,6 +1,8 @@
 import { formatCurrency } from "@/utils/formatCurrency";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { X } from "lucide-react-native";
+import { Card } from "@/components/Card";
 
 type Props = {
   unassigned: number;
@@ -19,7 +21,7 @@ export function BudgetUnassignedNudge({
   if (pct <= 10) return null;
 
   return (
-    <View className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-4 py-3 flex-row items-start gap-3">
+    <Card tone="info" padding="sm" className="flex-row items-start gap-3">
       <View className="flex-1">
         <Text className="text-sky-100 text-sm leading-5">
           You have ₵{formatCurrency(unassigned)} unassigned ({Math.round(pct)}%
@@ -34,6 +36,6 @@ export function BudgetUnassignedNudge({
       <Pressable onPress={onDismiss} hitSlop={8} accessibilityLabel="Dismiss">
         <X size={18} color="#7DD3FC" />
       </Pressable>
-    </View>
+    </Card>
   );
 }

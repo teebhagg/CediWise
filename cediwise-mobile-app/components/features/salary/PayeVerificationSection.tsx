@@ -19,15 +19,8 @@ import { Image } from "expo-image";
 import * as Sharing from "expo-sharing";
 import { usePostHog } from "posthog-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Alert,
-  Platform,
-  Pressable,
-  Share,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Alert, Platform, Share, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { captureRef } from "react-native-view-shot";
 
 const stripFormatting = (text: string) => text.replace(/[,₵\s]/g, "");
@@ -63,7 +56,7 @@ export function PayeVerificationSection({
   const [employerPayeStr, setEmployerPayeStr] = useState("");
   const [employerSsnitStr, setEmployerSsnitStr] = useState("");
   const [sharing, setSharing] = useState(false);
-  const shareCardRef = useRef<View>(null);
+  const shareCardRef = useRef<React.ComponentRef<typeof View>>(null);
   const startedLogged = useRef(false);
   const lastCompletedKey = useRef<string>("");
 

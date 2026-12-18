@@ -6,9 +6,11 @@ interface LogoutModalProps {
     onClose: () => void;
     onConfirm: () => void;
     tone?: 'warning' | 'success';
+    /** Set when signing out would delete data that exists only on this phone. */
+    riskMessage?: string | null;
 }
 
-export function LogoutModal({ visible, onClose, onConfirm, tone = 'warning' }: LogoutModalProps) {
+export function LogoutModal({ visible, onClose, onConfirm, tone = 'warning', riskMessage }: LogoutModalProps) {
     const iconColor = tone === 'warning' ? '#F87171' : '#22C55E';
 
     return (
@@ -18,11 +20,13 @@ export function LogoutModal({ visible, onClose, onConfirm, tone = 'warning' }: L
                 if (!open) onClose();
             }}
             icon={<LogOut size={22} color={iconColor} />}
-            title="Confirm Logout"
-            description="You're about to sign out. You'll need to authenticate again to re-enter CediWise."
-            primaryLabel="Logout"
+            title={riskMessage ? "Unsynced data" : "Confirm Logout"}
+            description={riskMessage ?? "You're about to sign out. You'll need to authenticate again to re-enter CediWise."}
+            primaryLabel={riskMessage ? "Sign out and delete" : "Logout"}
+            primaryButtonClassName={riskMessage ? "bg-red-500" : undefined}
+            primaryLabelClassName={riskMessage ? "text-white" : undefined}
             onPrimary={onConfirm}
-            secondaryLabel="Cancel"
+            secondaryLabel={riskMessage ? "Stay signed in" : "Cancel"}
             onSecondary={onClose}
         />
     );

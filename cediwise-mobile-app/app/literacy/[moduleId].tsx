@@ -1,4 +1,6 @@
 import { BackButton } from "@/components/BackButton";
+import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
@@ -11,7 +13,7 @@ import { useProgress } from "@/hooks/useProgress";
 import type { Lesson } from "@/types/literacy";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   BookOpen,
   CheckCircle2,
@@ -20,15 +22,23 @@ import {
   Target,
   Trophy,
 } from "lucide-react-native";
-import React, { memo, useCallback, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { memo, useCallback, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   FadeInDown,
   FadeInUp,
-  useAnimatedScrollHandler,
-  useSharedValue,
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
+import { Card } from "@/components/Card";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 // ─── Lesson Row ───────────────────────────────────────────────────────────────
 
@@ -52,7 +62,7 @@ const LessonRow = memo(function LessonRow({
   };
 
   return (
-    <Animated.View entering={FadeInDown.delay(index * 60).springify()}>
+    <Animated.View entering={FadeInDown.delay(Math.min(index * 30, 150)).duration(220)}>
       <Pressable
         onPress={handlePress}
         style={({ pressed }) => [
@@ -102,17 +112,31 @@ const LessonRow = memo(function LessonRow({
 // ─── Module Overview Screen ───────────────────────────────────────────────────
 
 const AnimatedFlashList = Animated.createAnimatedComponent(FlashList) as any;
-
 export default function ModuleOverviewScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { moduleId } = useLocalSearchParams<{ moduleId: string }>();
   const { lessons } = useLessons();
-  const { isCompleted } = useProgress();
+  const { isCompleted, loadStatus, loadError, lastLoadedAt, refetch } = useProgress();
+  const progressAvailable = loadStatus === "loaded" || lastLoadedAt !== null;
+  const progressUnavailable = loadStatus === "error" && lastLoadedAt === null;
+  const progressPending = loadStatus === "loading" && lastLoadedAt === null;
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
+  const [listVersion, setListVersion] = useState(0);
+  const hasFocusedRef = useRef(false);
 
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  useFocusEffect(
+    useCallback(() => {
+      if (hasFocusedRef.current && usesIOS26NativeHeader()) {
+        // Remount the short lesson list at its top after returning from a lesson.
+        // iOS can restore a stale native inset while the shared Skia header still
+        // holds the expanded position, which shifts the first card into the title.
+        scrollY.value = 0;
+        setListVersion((version) => version + 1);
+      }
+      hasFocusedRef.current = true;
+    }, [scrollY]),
+  );
 
   const module = useMemo(
     () => MODULES.find((m) => m.id === moduleId),
@@ -142,7 +166,7 @@ export default function ModuleOverviewScreen() {
   const renderObjectiveRow = useCallback(
     ({ item: objective, index: idx }: { item: string; index: number }) => (
       <Animated.View
-        entering={FadeInDown.delay(100 + idx * 50).springify()}
+        entering={FadeInDown.delay(Math.min(idx * 30, 150)).duration(220)}
         style={styles.objectiveRow}>
         <View style={styles.objectiveDot} />
         <Text style={styles.objectiveText}>{objective}</Text>
@@ -186,8 +210,9 @@ export default function ModuleOverviewScreen() {
   if (!module) {
     return (
       <View style={styles.errorContainer}>
+        {Platform.OS === "ios" ? <StandardHeader title="Module not found" leading={<BackButton />} /> : null}
         <Text style={styles.errorText}>Module not found</Text>
-        <BackButton onPress={() => router.back()} />
+        {Platform.OS !== "ios" ? <BackButton /> : null}
       </View>
     );
   }
@@ -196,13 +221,18 @@ export default function ModuleOverviewScreen() {
   const levelLabel = LEVEL_LABELS[module.level] ?? module.level;
 
   // Smart CTA label + action
-  const ctaLabel = allDone
-    ? "Review Module"
-    : inProgress
-      ? "Continue Learning"
-      : "Start Module";
+  const ctaLabel = progressUnavailable
+    ? "Progress unavailable"
+    : progressPending
+      ? "Loading progress…"
+      : allDone
+        ? "Review Module"
+        : inProgress
+          ? "Continue Learning"
+          : "Start Module";
 
   const handleCta = () => {
+    if (progressUnavailable || progressPending) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     if (moduleLessons.length === 0) return;
     if (allDone) {
@@ -219,6 +249,13 @@ export default function ModuleOverviewScreen() {
 
   const ListHeader = (
     <Animated.View entering={FadeInUp.duration(400).springify()}>
+      <ProgressLoadNotice
+        loadStatus={loadStatus}
+        loadError={loadError}
+        lastLoadedAt={lastLoadedAt}
+        onRetry={() => void refetch()}
+      />
+
       {/* ── Module header card ─── */}
       <View style={[styles.headerCard, { borderColor: levelColor + "40" }]}>
         {/* Level badge */}
@@ -246,24 +283,30 @@ export default function ModuleOverviewScreen() {
         <Text style={styles.moduleTitle}>{module.title}</Text>
         <Text style={styles.moduleDescription}>{module.description}</Text>
 
-        {/* Progress bar */}
-        <View style={styles.progressRow}>
-          <View style={styles.progressTrack}>
-            <View
-              style={[
-                styles.progressFill,
-                { width: `${progressPct * 100}%`, backgroundColor: levelColor },
-              ]}
-            />
+        {/* Progress is only counted after a successful read. */}
+        {progressAvailable ? (
+          <View style={styles.progressRow}>
+            <View style={styles.progressTrack}>
+              <View
+                style={[
+                  styles.progressFill,
+                  { width: `${progressPct * 100}%`, backgroundColor: levelColor },
+                ]}
+              />
+            </View>
+            <Text style={styles.progressLabel}>
+              {completedCount}/{totalCount} lessons
+            </Text>
           </View>
+        ) : (
           <Text style={styles.progressLabel}>
-            {completedCount}/{totalCount} lessons
+            {progressPending ? "Loading progress…" : "Progress unavailable"}
           </Text>
-        </View>
+        )}
       </View>
 
       {/* ── Learning objectives ─── */}
-      <View style={styles.objectivesSection}>
+      <Card tone="warning" style={styles.objectivesSection}>
         <View style={styles.sectionHeader}>
           <Target size={16} color="#C9A84C" />
           <Text style={styles.sectionTitle}>What you will learn</Text>
@@ -275,7 +318,7 @@ export default function ModuleOverviewScreen() {
           keyExtractor={objectiveKeyExtractor}
           renderItem={renderObjectiveRow}
         />
-      </View>
+      </Card>
 
       {/* ── Lessons header ─── */}
       <View style={styles.sectionHeader}>
@@ -299,7 +342,7 @@ export default function ModuleOverviewScreen() {
         </Animated.View>
       )}
 
-      <PrimaryButton onPress={handleCta}>
+      <PrimaryButton onPress={handleCta} disabled={progressUnavailable || progressPending}>
         <Text style={styles.ctaText}>{ctaLabel}</Text>
       </PrimaryButton>
 
@@ -331,20 +374,24 @@ export default function ModuleOverviewScreen() {
   );
 
   return (
-    <View style={styles.root}>
+    <View
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
+      style={styles.root}>
       <ExpandedHeader
         scrollY={scrollY}
         title={module.title}
-        centered={true}
-        leading={<BackButton onPress={() => router.back()} />}
+        centered={false}
+        leading={<BackButton />}
       />
 
       <AnimatedFlashList
+        key={listVersion}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
+        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         data={moduleLessons}
         ListHeaderComponent={ListHeader}
         ListFooterComponent={ListFooter}
@@ -354,10 +401,14 @@ export default function ModuleOverviewScreen() {
         contentContainerStyle={[
           styles.list,
           {
-            paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 20,
+            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+              expandedHeight,
+              contentGap: 12,
+            }),
           },
         ]}
-        ItemSeparatorComponent={lessonItemSeparator}
+        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        ItemSeparatorComponent={lessonItemSeparator} {...headerScrollIndicator}
       />
     </View>
   );
@@ -487,14 +538,7 @@ const styles = StyleSheet.create({
   },
 
   // Objectives
-  objectivesSection: {
-    backgroundColor: "rgba(201,168,76,0.06)",
-    borderWidth: 1,
-    borderColor: "rgba(201,168,76,0.2)",
-    borderRadius: 30, // rounded-xl
-    padding: 14,
-    marginBottom: 20,
-  },
+  objectivesSection: { marginBottom: 20 },
   sectionHeader: {
     flexDirection: "row",
     alignItems: "center",

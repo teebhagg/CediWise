@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { View } from "react-native";
+import { useWindowDimensions } from "react-native";
 import Svg, { Polyline } from "react-native-svg";
 
 import type { VaultSparklinePoint } from "@/types/budget";
@@ -13,10 +13,13 @@ type VaultSparklineProps = {
 
 export function VaultSparkline({
   points,
-  width,
+  width: maxWidth,
   height,
   strokeColor = "rgba(34, 197, 94, 0.9)",
 }: VaultSparklineProps) {
+  const { width: windowWidth } = useWindowDimensions();
+  // Screen and card padding take 80pt; keep the line inside narrow phones.
+  const width = Math.min(maxWidth, windowWidth - 80);
   const d = useMemo(() => {
     if (points.length === 0) return null;
     const values = points.map((p) => p.cumulativeTotal);
@@ -43,14 +46,8 @@ export function VaultSparkline({
       .join(" ");
   }, [points, width, height]);
 
-  if (!d) {
-    return (
-      <View
-        style={{ width, height }}
-        className="rounded bg-white/5 border border-white/10"
-      />
-    );
-  }
+  // No deposits yet: an empty placeholder read as a broken, oversized box.
+  if (!d) return null;
 
   return (
     <Svg width={width} height={height}>

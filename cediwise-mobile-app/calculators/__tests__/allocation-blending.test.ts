@@ -120,6 +120,13 @@ describe("getHistoricalAvgByCategory", () => {
         createdAt: "",
       },
     ],
+    historyCoverage: {
+      revision: "7",
+      windowStart: "2025-01-01",
+      windowEnd: "2025-03-01",
+      state: "complete",
+    },
+    historyConfirmedIds: ["t1", "t2"],
     updatedAt: "",
   };
 
@@ -147,5 +154,24 @@ describe("getHistoricalAvgByCategory", () => {
   it("excludes cycle when excludeCycleId provided", () => {
     const hist = getHistoricalAvgByCategory(mockState, "c2");
     expect(hist.size).toBe(0);
+  });
+
+  it("does not blend bounded, stale, or unconfirmed transaction history", () => {
+    expect(getHistoricalAvgByCategory({
+      ...mockState,
+      historyCoverage: { ...mockState.historyCoverage!, state: "partial" },
+    }).size).toBe(0);
+    expect(getHistoricalAvgByCategory({
+      ...mockState,
+      historyCoverage: { ...mockState.historyCoverage!, windowStart: "2025-02-01" },
+    }).size).toBe(0);
+    expect(getHistoricalAvgByCategory({
+      ...mockState,
+      historyCoverage: { ...mockState.historyCoverage!, windowEnd: "2025-02-15" },
+    }).size).toBe(0);
+    expect(getHistoricalAvgByCategory({
+      ...mockState,
+      historyConfirmedIds: ["t1"],
+    }).size).toBe(0);
   });
 });

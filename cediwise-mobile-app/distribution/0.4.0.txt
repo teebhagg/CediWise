@@ -1,0 +1,9 @@
+CediWise 0.4.0
+
+• Budget score: see whether your money will last until payday.
+• Simpler budget settings. Your automation choice is saved to your account.
+• AI assistant: smoother replies, and your chats are saved on your phone.
+• A quicker tour, with short guides on your first visit to Budget, Debt, Vault and SME.
+• Easier MoMo import. Automatic MoMo capture stays off by default.
+• Task suggestions and quick prompts for your business.
+• Fixes and stability improvements.

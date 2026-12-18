@@ -5,6 +5,7 @@
 
 /* Include components directory (Expo Router: app/ is entry, components/ is sibling) */
 @source "../components";
+@source "../constants/radius.ts";
 @source "../node_modules/heroui-native/lib";
 
 /*
@@ -21,6 +22,12 @@
   --radius-xl: calc(var(--radius) + 6px);
   --radius-2xl: calc(var(--radius) + 12px);
   --radius-full: 9999px;
+
+  /* Shared surface radii (mirrored in constants/radius.ts) */
+  --radius-control: 14px;
+  --radius-input: 16px;
+  --radius-card: 28px;
+  --radius-sheet: 28px;
 
   /* Button Colors */
   --color-accent: var(--accent);

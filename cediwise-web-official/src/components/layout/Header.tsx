@@ -1,15 +1,15 @@
 'use client'
 
-import { GooglePlayIcon, AppleIcon } from '@/components/icons/StoreBrandIcons'
+import { AnimatePresence, motion } from 'framer-motion'
+import { Link } from '@tanstack/react-router'
+import { useEffect, useState } from 'react'
+import { AppleIcon, GooglePlayIcon } from '@/components/icons/StoreBrandIcons'
 import { MenuVertical } from '@/components/ui/menu-vertical'
 import {
   CEDIWISE_ANDROID_PLAY_STORE_URL,
   CEDIWISE_IOS_APP_STORE_URL,
 } from '@/lib/storeLinks'
 import { cn } from '@/lib/utils'
-import { Link } from '@tanstack/react-router'
-import { AnimatePresence, motion } from 'framer-motion'
-import { useEffect, useState } from 'react'
 
 const navItems = [
   { label: 'Pricing', to: '/pricing' },
@@ -120,7 +120,13 @@ export function Header() {
           {/* Mobile Burger (Framer Component Style) */}
           <div className="lg:hidden ml-auto">
             <button
+              type="button"
               onClick={() => setIsOpen(!isOpen)}
+              aria-label={
+                isOpen ? 'Close navigation menu' : 'Open navigation menu'
+              }
+              aria-expanded={isOpen}
+              aria-controls="mobile-navigation-menu"
               className={cn(
                 'group relative z-60 flex size-12 items-center justify-center rounded-2xl backdrop-blur-md transition-all',
                 'bg-white/5 hover:bg-white/10',
@@ -183,13 +189,19 @@ export function Header() {
               className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xl"
             />
             <motion.div
+              id="mobile-navigation-menu"
               initial={{ y: '-100%' }}
               animate={{ y: 0 }}
               exit={{ y: '-100%' }}
               transition={{ type: 'spring', damping: 30, stiffness: 200 }}
               className="fixed inset-0 z-55 flex flex-col justify-center bg-zinc-950 px-6 pt-24 pb-12"
             >
-              <div className="absolute top-8 left-8">
+              <div
+                className="absolute left-8"
+                style={{
+                  top: 'calc(var(--pricing-announcement-height, 0px) + 1.25rem)',
+                }}
+              >
                 <div className="flex items-center gap-3">
                   <img
                     src="/cediwise-smooth-light-logo.png"

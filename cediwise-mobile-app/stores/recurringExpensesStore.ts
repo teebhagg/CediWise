@@ -3,10 +3,16 @@ import type {
   RecurringExpense,
   RecurringExpenseFrequency,
 } from "@/types/budget";
-import { enqueueMutation } from "@/utils/budgetStorage";
+import { enqueueMutation, loadBudgetQueue } from "@/utils/budgetStorage";
+import { createFreshness, keepIfSame } from "@/utils/storeFreshness";
 import { flushBudgetQueue } from "@/utils/budgetSync";
 import { log } from "@/utils/logger";
-import { parseOptionalRecurringEndDateYmd } from "@/utils/recurringHelpers";
+import {
+  isValidISODate,
+  parseOptionalRecurringEndDateYmd,
+  recurringEndDateError,
+  toLocalDateYmd,
+} from "@/utils/recurringHelpers";
 import { supabase } from "@/utils/supabase";
 import { uuidv4 } from "@/utils/uuid";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -94,6 +100,7 @@ function toRecurringRow(expense: RecurringExpense): Record<string, unknown> {
     auto_allocate: expense.autoAllocate,
     created_at: expense.createdAt,
     updated_at: expense.updatedAt,
+    ...(expense.version !== undefined ? { version: expense.version } : {}),
   };
 }
 
@@ -112,7 +119,44 @@ function recurringFromRow(row: any): RecurringExpense {
     autoAllocate: row.auto_allocate !== false,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    ...(Number.isSafeInteger(Number(row.version)) && Number(row.version) > 0
+      ? { version: Number(row.version) }
+      : {}),
   };
+}
+
+type QueuedMutation = Awaited<ReturnType<typeof loadBudgetQueue>>["items"][number];
+
+/** Replays unsynced changes over server rows so a reload cannot hide or undo them. */
+function applyPendingRecurring(
+  rows: Record<string, unknown>[],
+  pending: QueuedMutation[],
+): Record<string, unknown>[] {
+  let next = rows;
+  for (const m of pending) {
+    const payload = m.payload as Record<string, unknown>;
+    if (m.kind === "insert_recurring_expense") {
+      if (!next.some((r) => r.id === payload.id)) {
+        next = [{ created_at: m.createdAt, updated_at: m.createdAt, ...payload }, ...next];
+      }
+    } else if (m.kind === "update_recurring_expense") {
+      const {
+        expected_version: expectedVersion,
+        user_id: _userId,
+        intent_uuid: _intentId,
+        resolution_conflict_id: _conflictId,
+        ...patch
+      } = payload;
+      next = next.map((r) => (r.id === payload.id ? {
+        ...r,
+        ...patch,
+        ...(typeof expectedVersion === "number" ? { version: expectedVersion + 1 } : {}),
+      } : r));
+    } else if (m.kind === "delete_recurring_expense") {
+      next = next.filter((r) => r.id !== payload.id);
+    }
+  }
+  return next;
 }
 
 export type RecurringExpensesStoreState = {
@@ -127,17 +171,26 @@ export type RecurringExpensesStoreState = {
 export type RecurringExpensesStoreActions = {
   initForUser: (userId: string | null) => Promise<void>;
   loadRecurringExpenses: () => Promise<void>;
-  addRecurringExpense: (params: AddRecurringExpenseParams) => Promise<void>;
+  addRecurringExpense: (params: AddRecurringExpenseParams, expectedUserId?: string) => Promise<string>;
   updateRecurringExpense: (
     id: string,
     params: UpdateRecurringExpenseParams,
-  ) => Promise<void>;
+    options?: {
+      deferSync?: boolean;
+      mutationId?: string;
+      intentId?: string;
+      expectedVersion?: number;
+      conflictResolutionId?: string;
+    },
+  ) => Promise<string>;
   deleteRecurringExpense: (id: string) => Promise<void>;
   clearBudgetQueueFlushError: () => void;
 };
 
 export type RecurringExpensesStore = RecurringExpensesStoreState &
   RecurringExpensesStoreActions;
+
+const freshness = createFreshness();
 
 export const useRecurringExpensesStore = create<RecurringExpensesStore>(
   (set, get) => ({
@@ -150,6 +203,15 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
     clearBudgetQueueFlushError: () => set({ budgetQueueFlushError: null }),
 
     initForUser: async (userId: string | null) => {
+      const current = get();
+      if (
+        userId &&
+        current.userId === userId &&
+        (current.isLoading || freshness.isFresh(userId))
+      ) {
+        return;
+      }
+      freshness.clear();
       set({
         userId,
         isLoading: true,
@@ -182,7 +244,10 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
         try {
           const rows = JSON.parse(cached) as any[];
           set({
-            recurringExpenses: rows.map(recurringFromRow),
+            recurringExpenses: keepIfSame(
+              get().recurringExpenses,
+              rows.map(recurringFromRow),
+            ),
             isLoading: false,
           });
         } catch {
@@ -191,6 +256,8 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
       }
 
       try {
+        // Read the queue on both sides of the fetch: a change can sync, or be made, meanwhile.
+        const queuedBefore = (await loadBudgetQueue(startUserId)).items;
         const { data, error: fetchError } = await supabase
           .from("recurring_expenses")
           .select("*")
@@ -201,11 +268,22 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
 
         if (get().userId !== startUserId) return;
 
-        let expenses: RecurringExpense[] = (data || []).map((row) =>
-          recurringFromRow(row),
+        const queuedAfter = (await loadBudgetQueue(startUserId)).items;
+        if (get().userId !== startUserId) return;
+        // The queue lists newest first; changes must replay in the order they were made.
+        const oldestFirst = [...queuedBefore].reverse().concat([...queuedAfter].reverse());
+        const pending = [...new Map(oldestFirst.map((m) => [m.id, m])).values()];
+
+        let expenses: RecurringExpense[] = applyPendingRecurring(data || [], pending).map(
+          recurringFromRow,
         );
 
-        const today = new Date().toISOString().slice(0, 10);
+        const today = toLocalDateYmd(new Date());
+        const pendingRecurringUpdates = new Set(
+          [...queuedBefore, ...queuedAfter]
+            .filter((m) => m.kind === "update_recurring_expense")
+            .map((m) => String(m.payload.id)),
+        );
         const expiredActive = expenses.filter(
           (e) => e.isActive && e.endDate && e.endDate < today,
         );
@@ -213,28 +291,39 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
           const nowIso = new Date().toISOString();
           const deactivatedIds = new Set<string>();
           for (const e of expiredActive) {
-            const { error: upErr } = await supabase
+            const serverRow = (data ?? []).find((row: Record<string, unknown>) => row.id === e.id);
+            if (pendingRecurringUpdates.has(e.id) || !Number.isSafeInteger(Number(serverRow?.version))) continue;
+            const { data: changedRows, error: upErr } = await supabase
               .from("recurring_expenses")
               .update({ is_active: false, updated_at: nowIso })
               .eq("id", e.id)
-              .eq("user_id", startUserId);
+              .eq("user_id", startUserId)
+              .eq("version", Number(serverRow.version))
+              // Skips the write if the end date was extended since we read it.
+              .lt("end_date", today)
+              .select("id");
             if (upErr) {
               log.error(
                 "[recurringExpenses] expired auto-deactivate failed",
                 { expenseId: e.id, userId: startUserId, error: upErr.message },
               );
-            } else {
+            } else if (Array.isArray(changedRows) && changedRows.length > 0) {
               deactivatedIds.add(e.id);
             }
           }
           expenses = expenses.map((row) =>
             deactivatedIds.has(row.id)
-              ? { ...row, isActive: false, updatedAt: nowIso }
+              ? { ...row, isActive: false, updatedAt: nowIso, version: (row.version ?? 0) + 1 }
               : row,
           );
         }
 
-        set({ recurringExpenses: expenses });
+        // The expiry write above is awaited; an account switch during it must not publish these plans.
+        if (get().userId !== startUserId) return;
+        set({
+          recurringExpenses: keepIfSame(get().recurringExpenses, expenses),
+        });
+        freshness.mark(startUserId);
 
         await AsyncStorage.setItem(
           recurringCacheKey(startUserId),
@@ -256,17 +345,22 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
       }
     },
 
-    addRecurringExpense: async (params) => {
+    addRecurringExpense: async (params, expectedUserId) => {
       const { userId } = get();
       if (!userId) throw new Error("User not authenticated");
+      if (expectedUserId && userId !== expectedUserId) {
+        throw new Error("Account changed before the recurring expense could be saved.");
+      }
 
       const endParsed = parseOptionalRecurringEndDateYmd(params.endDate);
       if (!endParsed.ok) throw new Error(endParsed.error);
 
       const id = uuidv4();
       const now = new Date().toISOString();
-      const startDate =
-        params.startDate || new Date().toISOString().split("T")[0];
+      const startDate = params.startDate ?? toLocalDateYmd(new Date());
+      if (!isValidISODate(startDate)) throw new Error("Start date must be a valid calendar date.");
+      const rangeError = recurringEndDateError(endParsed.value, startDate);
+      if (rangeError) throw new Error(rangeError);
 
       const newExpense: RecurringExpense = {
         id,
@@ -282,6 +376,7 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
         autoAllocate: params.autoAllocate ?? true,
         createdAt: now,
         updatedAt: now,
+        version: 1,
       };
 
       set((s) => {
@@ -314,17 +409,25 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
       });
 
       scheduleRecurringBudgetFlush(userId, get, set);
+      return id;
     },
 
-    updateRecurringExpense: async (id, params) => {
+    updateRecurringExpense: async (id, params, options) => {
       const { userId } = get();
       if (!userId) throw new Error("User not authenticated");
+      const currentExpense = get().recurringExpenses.find((expense) => expense.id === id);
+      if (!currentExpense || !Number.isSafeInteger(currentExpense.version) || (currentExpense.version ?? 0) < 1) {
+        throw new Error("Refresh this recurring expense before editing it.");
+      }
 
       const mergeParams = { ...params };
       if (params.endDate !== undefined) {
         const endParsed = parseOptionalRecurringEndDateYmd(params.endDate);
         if (!endParsed.ok) throw new Error(endParsed.error);
         mergeParams.endDate = endParsed.value;
+        const current = get().recurringExpenses.find((e) => e.id === id);
+        const rangeError = current && recurringEndDateError(endParsed.value, current.startDate);
+        if (rangeError) throw new Error(rangeError);
       }
 
       set((s) => {
@@ -334,6 +437,7 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
                 ...expense,
                 ...mergeParams,
                 updatedAt: new Date().toISOString(),
+                version: (options?.expectedVersion ?? currentExpense.version!) + 1,
               }
             : expense,
         );
@@ -345,7 +449,14 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
       });
 
       const now = new Date().toISOString();
-      const updatePayload: Record<string, unknown> = { id };
+      const mutationId = options?.mutationId ?? uuidv4();
+      const updatePayload: Record<string, unknown> = {
+        id,
+        user_id: userId,
+        intent_uuid: options?.intentId ?? uuidv4(),
+        expected_version: options?.expectedVersion ?? currentExpense.version,
+        ...(options?.conflictResolutionId ? { resolution_conflict_id: options.conflictResolutionId } : {}),
+      };
       if (params.name !== undefined) updatePayload.name = params.name;
       if (params.amount !== undefined) updatePayload.amount = params.amount;
       if (params.frequency !== undefined)
@@ -361,14 +472,15 @@ export const useRecurringExpensesStore = create<RecurringExpensesStore>(
         updatePayload.auto_allocate = params.autoAllocate;
 
       await enqueueMutation(userId, {
-        id: uuidv4(),
+        id: mutationId,
         userId,
         createdAt: now,
         kind: "update_recurring_expense",
         payload: updatePayload,
       });
 
-      scheduleRecurringBudgetFlush(userId, get, set);
+      if (!options?.deferSync) scheduleRecurringBudgetFlush(userId, get, set);
+      return mutationId;
     },
 
     deleteRecurringExpense: async (id) => {

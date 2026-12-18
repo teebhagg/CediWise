@@ -8,7 +8,7 @@ import { HugeiconsIcon } from '@hugeicons/react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { motion } from 'framer-motion'
 import { Star } from 'lucide-react'
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { FeedbackCategory } from '@/serverFns/feedback.functions'
 import { submitFeedback } from '@/serverFns/feedback.functions'
 import { Footer } from '@/components/layout/Footer'
@@ -34,9 +34,9 @@ export const Route = createFileRoute('/feedback')({
     createPageHead({
       path: '/feedback',
       extraLinks: markdownAlternateLinks('/feedback'),
-      title: 'Feedback',
+      title: 'Send feedback',
       description:
-        'Tell us what worked, what broke, or what you want next. Helps us fix CediWise faster.',
+        'Report a problem, suggest a feature, or tell the CediWise team what happened while using the app.',
     }),
 })
 
@@ -63,11 +63,13 @@ const categoryOptions: Array<{ label: string; value: FeedbackCategory }> = [
 ]
 
 function FeedbackPage() {
+  const requestRef = useRef<{ fingerprint: string; id: string } | null>(null)
   const [formState, setFormState] = useState<FormState>(initialFormState)
   const [errors, setErrors] = useState<FormErrors>({})
   const [busy, setBusy] = useState(false)
   const [globalError, setGlobalError] = useState<string | null>(null)
   const [submitted, setSubmitted] = useState(false)
+  const [receiptReference, setReceiptReference] = useState<string | null>(null)
 
   const feedbackLength = formState.feedback_text.trim().length
   const feedbackTooShort = feedbackLength > 0 && feedbackLength < 10
@@ -111,12 +113,20 @@ function FeedbackPage() {
 
     setBusy(true)
     try {
+      const submission = {
+        category: formState.category as FeedbackCategory,
+        rating: formState.rating,
+        feedback_text: formState.feedback_text,
+        email: formState.email,
+      }
+      const fingerprint = JSON.stringify(submission)
+      if (!requestRef.current || requestRef.current.fingerprint !== fingerprint) {
+        requestRef.current = { fingerprint, id: crypto.randomUUID() }
+      }
       const result = await submitFeedback({
         data: {
-          category: formState.category as FeedbackCategory,
-          rating: formState.rating,
-          feedback_text: formState.feedback_text,
-          email: formState.email,
+          ...submission,
+          client_submission_id: requestRef.current.id,
         },
       })
 
@@ -126,6 +136,8 @@ function FeedbackPage() {
       }
 
       setSubmitted(true)
+      requestRef.current = null
+      setReceiptReference(result.feedbackId)
       setFormState(initialFormState)
       setErrors({})
     } catch {
@@ -162,8 +174,8 @@ function FeedbackPage() {
           >
             <h1 className="text-4xl font-bold tracking-tight text-white sm:text-5xl">Send feedback</h1>
             <p className="mt-4 max-w-2xl text-zinc-400">
-              You use the app; we build it. Report bugs, request features, or say what confused you.
-              Honest notes help most.
+              Report a problem, suggest a feature, or tell us what was hard to use. Include what you
+              expected to happen and what happened instead.
             </p>
           </motion.header>
 
@@ -212,9 +224,15 @@ function FeedbackPage() {
               <div className="space-y-4">
                 <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-400/30 bg-emerald-500/10 px-4 py-2 text-emerald-300">
                   <HugeiconsIcon icon={CheckmarkCircle01Icon} className="size-5" />
-                  <span className="text-sm font-medium">Thanks — we got it.</span>
+                  <span className="text-sm font-medium">Feedback submitted</span>
                 </div>
-                <p className="text-sm text-zinc-400">We read every submission.</p>
+                <p className="text-sm text-zinc-400">Your feedback has been sent to the CediWise team.</p>
+                <div className="rounded-xl border border-white/10 px-4 py-3 text-sm" role="status" aria-live="polite">
+                  <p>Status: received.</p>
+                  {receiptReference ? (
+                    <p className="mt-1 text-zinc-400">Reference: <code>{receiptReference}</code></p>
+                  ) : null}
+                </div>
                 <Button onClick={() => setSubmitted(false)} className="h-10 rounded-xl">
                   Send another feedback
                 </Button>

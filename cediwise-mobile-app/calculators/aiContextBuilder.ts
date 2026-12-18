@@ -7,7 +7,7 @@ export function buildBudgetCycleFingerprint(params: {
 }): string {
   const { cycleId, state } = params;
   if (!cycleId || !state?.categories || !state?.transactions) return "";
-  const cats = state.categories.filter((c) => c.cycleId === cycleId);
+  const cats = state.categories.filter((c) => c.cycleId === cycleId && !c.isArchived);
   const tx = state.transactions.filter((t) => t.cycleId === cycleId);
   const sums = cats
     .map((c) => `${c.id}:${c.limitAmount}`)

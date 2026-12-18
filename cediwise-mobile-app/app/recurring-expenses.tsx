@@ -1,20 +1,22 @@
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
+import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { Edit2, Pause, Play, Plus, Trash2 } from "lucide-react-native";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Alert,
-  Pressable,
-  RefreshControl,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Alert, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddRecurringExpenseModal } from "@/components/AddRecurringExpenseModal";
+import { AppDialog } from "@/components/AppDialog";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { StandardHeader } from "@/components/CediWiseHeader";
@@ -22,16 +24,29 @@ import { useTierContext } from "@/contexts/TierContext";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudget } from "@/hooks/useBudget";
-import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { useRecurringExpenses } from "@/hooks/useRecurringExpenses";
+import { useRecurringExpensesStore } from "@/stores/recurringExpensesStore";
 import type {
   BudgetBucket,
   RecurringExpense,
   RecurringExpenseFrequency,
 } from "@/types/budget";
 import { log } from "@/utils/logger";
-import { toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
-import { Button } from "heroui-native";
+import { supabase } from "@/utils/supabase";
+import { recurringStatus, toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
+import { saveThenRefresh } from "@/utils/saveThenRefresh";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import {
+  loadRecurringExpenseConflicts,
+  createRecurringExpenseConflictRetry,
+  markRecurringExpenseConflictRetryApplied,
+  reconcileAndDiscardQueuedRecurringExpenseUpdates,
+  refreshThenDropRecurringExpenseConflict,
+  subscribeRecurringExpenseConflicts,
+  type RecurringExpenseConflict,
+} from "@/utils/recurringExpenseConflicts";
+import { retryRecurringExpenseConflictMutation } from "@/utils/budgetSync";
+
 
 // Frequency display mapping
 const FREQUENCY_LABELS: Record<RecurringExpenseFrequency, string> = {
@@ -58,6 +73,11 @@ const ACTION_EDIT_FG = "#93c5fd";
 const ACTION_PAUSE_FG = "#fcd34d";
 const ACTION_DELETE_FG = "#fca5a5";
 const ACTION_RESUME_FG = "#6ee7b7";
+
+/** Haptics are optional feedback and must never interrupt a money-record action. */
+const triggerHaptic = (action: () => Promise<unknown>) => {
+  void action().catch(() => undefined);
+};
 
 type RecurringListItem =
   | { type: "header"; id: string; bucket: BudgetBucket; bucketTotal: number }
@@ -87,6 +107,9 @@ function RecurringListSeparator({
 }
 
 export default function RecurringExpensesScreen() {
+  const recurring = useFeatureIntro("recurring", useAuth().user?.id);
+  const headerScrollIndicator = useHeaderScrollIndicator();
+  const { pullY, scrollY: pullScrollY, onScroll: onPullScroll } = usePullRefreshScroll();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { canAccessBudget } = useTierContext();
@@ -94,9 +117,12 @@ export default function RecurringExpensesScreen() {
   const { user } = useAuth();
   const budget = useBudget(user?.id);
   const { showSuccess, showError } = useAppToast();
+  const showErrorRef = useRef(showError);
+  showErrorRef.current = showError;
   const {
     recurringExpenses,
     isLoading,
+    error: loadError,
     budgetQueueFlushError,
     clearBudgetQueueFlushError,
     addRecurringExpense,
@@ -119,13 +145,35 @@ export default function RecurringExpensesScreen() {
 
   useEffect(() => {
     if (!canAccessBudget) {
-      router.replace("/(tabs)/budget");
+      router.dismissTo("/(tabs)/budget");
     }
   }, [canAccessBudget, router]);
 
   const [refreshing, setRefreshing] = useState(false);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editing, setEditing] = useState<RecurringExpense | null>(null);
+  const [recurringConflicts, setRecurringConflicts] = useState<RecurringExpenseConflict[]>([]);
+  const [resolvingConflict, setResolvingConflict] = useState(false);
+
+  const reloadConflicts = useCallback(async () => {
+    if (!user?.id) {
+      setRecurringConflicts([]);
+      return;
+    }
+    try {
+      setRecurringConflicts(await loadRecurringExpenseConflicts(user.id));
+    } catch (error) {
+      log.error("[recurring-expenses] load conflicts", error);
+      showErrorRef.current("Could not load update details", "Check your connection and refresh the page.");
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    void reloadConflicts();
+    return subscribeRecurringExpenseConflicts(() => void reloadConflicts());
+  }, [reloadConflicts]);
+
+  const activeConflict = recurringConflicts[0] ?? null;
 
   const activeCycleId = useMemo(() => {
     if (!budget.state?.cycles.length) return null;
@@ -138,11 +186,12 @@ export default function RecurringExpensesScreen() {
 
   const cycleCategories = useMemo(() => {
     if (!budget.state || !activeCycleId) return [];
-    return budget.state.categories.filter((c) => c.cycleId === activeCycleId);
+    return budget.state.categories.filter((c) => c.cycleId === activeCycleId && !c.isArchived);
   }, [budget.state, activeCycleId]);
 
-  const pausedExpenses = useMemo(
-    () => recurringExpenses.filter((e) => !e.isActive),
+  // Everything not counted this month, so no row can drop out of the screen.
+  const inactiveExpenses = useMemo(
+    () => recurringExpenses.filter((e) => recurringStatus(e) !== "active"),
     [recurringExpenses],
   );
 
@@ -151,6 +200,9 @@ export default function RecurringExpensesScreen() {
     const start = Date.now();
     try {
       await refresh();
+    } catch (error) {
+      log.error("[recurring-expenses] refresh", error);
+      showError("Could not refresh expenses", "Check your connection and try again.");
     } finally {
       const elapsed = Date.now() - start;
       if (elapsed < 500) {
@@ -158,11 +210,11 @@ export default function RecurringExpensesScreen() {
       }
       setRefreshing(false);
     }
-  }, [refresh]);
+  }, [refresh, showError]);
 
   const handleDelete = useCallback(
     (expense: RecurringExpense) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
       Alert.alert(
         "Delete Recurring Expense",
         `Are you sure you want to delete "${expense.name}"?`,
@@ -173,20 +225,22 @@ export default function RecurringExpensesScreen() {
             style: "destructive",
             onPress: async () => {
               try {
-                await deleteRecurringExpense(expense.id);
-                await budget.recalculateBudget();
-                Haptics.notificationAsync(
-                  Haptics.NotificationFeedbackType.Success,
+                const result = await saveThenRefresh(
+                  () => deleteRecurringExpense(expense.id),
+                  () => budget.recalculateBudget(),
                 );
+                if (!result.refreshed) {
+                  log.error("[recurring-expenses] delete succeeded but budget refresh failed", result.refreshError);
+                  showError("Deleted, but totals need a refresh", "Open Budget and pull down to update the totals.");
+                  return;
+                }
+                triggerHaptic(() => Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success));
                 showSuccess("Deleted", "Recurring expense removed successfully");
               } catch (err) {
-                log.error(
-                  "[recurring-expenses] delete + recalculateBudget failed",
-                  err,
-                );
+                log.error("[recurring-expenses] delete failed", err);
                 showError(
-                  "Could not finish update",
-                  "Expense may be removed locally; open Budget to refresh totals.",
+                  "Could not delete this expense",
+                  "Check your connection and try again. If it still appears, check Queue for pending changes.",
                 );
               }
             },
@@ -198,24 +252,28 @@ export default function RecurringExpensesScreen() {
   );
 
   const handleEdit = useCallback((expense: RecurringExpense) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light));
     setEditing(expense);
     setShowAddModal(true);
   }, []);
 
   const handlePause = useCallback(
     async (expense: RecurringExpense) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
       try {
-        await updateRecurringExpense(expense.id, { isActive: false });
-        await budget.recalculateBudget();
+        const result = await saveThenRefresh(
+          () => updateRecurringExpense(expense.id, { isActive: false }),
+          () => budget.recalculateBudget(),
+        );
+        if (!result.refreshed) {
+          log.error("[recurring-expenses] pause succeeded but budget refresh failed", result.refreshError);
+          showError("Paused, but totals need a refresh", "Open Budget and pull down to update the totals.");
+          return;
+        }
         showSuccess("Paused", `${expense.name} is paused`);
       } catch (err) {
         log.error("[recurring-expenses] pause", err);
-        showError(
-          "Could not pause",
-          "Update or budget refresh failed. Check your connection and try again.",
-        );
+        showError("Could not pause this expense", "Check your connection and try again.");
       }
     },
     [budget, showError, showSuccess, updateRecurringExpense],
@@ -223,17 +281,21 @@ export default function RecurringExpensesScreen() {
 
   const handleResume = useCallback(
     async (expense: RecurringExpense) => {
-      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+      triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
       try {
-        await updateRecurringExpense(expense.id, { isActive: true });
-        await budget.recalculateBudget();
+        const result = await saveThenRefresh(
+          () => updateRecurringExpense(expense.id, { isActive: true }),
+          () => budget.recalculateBudget(),
+        );
+        if (!result.refreshed) {
+          log.error("[recurring-expenses] resume succeeded but budget refresh failed", result.refreshError);
+          showError("Resumed, but totals need a refresh", "Open Budget and pull down to update the totals.");
+          return;
+        }
         showSuccess("Resumed", `${expense.name} is active again`);
       } catch (err) {
         log.error("[recurring-expenses] resume", err);
-        showError(
-          "Could not resume",
-          "Update or budget refresh failed. Check your connection and try again.",
-        );
+        showError("Could not resume this expense", "Check your connection and try again.");
       }
     },
     [budget, showError, showSuccess, updateRecurringExpense],
@@ -252,59 +314,180 @@ export default function RecurringExpensesScreen() {
       bucket: BudgetBucket;
       autoAllocate?: boolean;
       categoryId?: string | null;
+      startDate: string;
       endDate?: string | null;
     }) => {
       const wasEditing = Boolean(editing);
       try {
-        if (editing) {
-          await updateRecurringExpense(editing.id, {
-            name: payload.name,
-            amount: payload.amount,
-            frequency: payload.frequency,
-            bucket: payload.bucket,
-            autoAllocate: payload.autoAllocate,
-            categoryId: payload.categoryId,
-            endDate: payload.endDate,
-          });
-        } else {
-          await addRecurringExpense({
-            name: payload.name,
-            amount: payload.amount,
-            frequency: payload.frequency,
-            bucket: payload.bucket,
-            autoAllocate: payload.autoAllocate,
-            categoryId: payload.categoryId,
-            endDate: payload.endDate,
-          });
-        }
-        await budget.recalculateBudget();
+        const result = await saveThenRefresh(
+          async () => {
+            if (editing) {
+              await updateRecurringExpense(editing.id, {
+                name: payload.name,
+                amount: payload.amount,
+                frequency: payload.frequency,
+                bucket: payload.bucket,
+                autoAllocate: payload.autoAllocate,
+                categoryId: payload.categoryId,
+                endDate: payload.endDate,
+              }, { expectedVersion: editing.version });
+              return;
+            }
+            await addRecurringExpense({
+                name: payload.name,
+                amount: payload.amount,
+                frequency: payload.frequency,
+                bucket: payload.bucket,
+                autoAllocate: payload.autoAllocate,
+                categoryId: payload.categoryId,
+                startDate: payload.startDate,
+                endDate: payload.endDate,
+            });
+          },
+          () => budget.recalculateBudget(),
+        );
         setEditing(null);
+        if (!result.refreshed) {
+          log.error("[recurring-expenses] save succeeded but budget refresh failed", result.refreshError);
+          showError(
+            "Saved, but totals need a refresh",
+            "Your recurring expense was saved. Open Budget and pull down to update the totals.",
+          );
+          return;
+        }
         if (wasEditing) {
           showSuccess("Saved", "Recurring expense updated");
         } else {
           showSuccess("Expense added", "Recurring expense added successfully");
         }
       } catch (err) {
-        log.error(
-          "[recurring-expenses] save recurring + recalculateBudget failed",
-          err,
+        log.error("[recurring-expenses] recurring expense save failed", err);
+        throw new Error(
+          "Could not save this recurring expense. Check your connection and try again.",
         );
-        showError(
-          "Could not update budget",
-          "Check your connection and try again, or open Budget to refresh.",
-        );
-        throw err;
       }
     },
     [
       addRecurringExpense,
       budget,
       editing,
-      showError,
       showSuccess,
       updateRecurringExpense,
     ],
   );
+
+  const resolveRecurringConflict = useCallback(async (conflict: RecurringExpenseConflict, keepMine: boolean) => {
+    if (!user?.id || resolvingConflict) return;
+    setResolvingConflict(true);
+    try {
+      const refreshAndRequireSuccess = async () => {
+        await refresh();
+        const loadError = useRecurringExpensesStore.getState().error;
+        if (loadError) throw new Error(loadError);
+      };
+      const refreshAndResolveConflict = async () => refreshThenDropRecurringExpenseConflict(
+        user.id,
+        conflict.recordId,
+        refresh,
+        () => useRecurringExpensesStore.getState().error,
+      );
+
+      if (!keepMine) {
+        // Wait for any background flush to settle, check ambiguous attempts by
+        // their immutable receipt, then remove the unresolved queued retry.
+        if (!supabase) throw new Error("Could not verify the saved retry. Keep this conflict open and retry sync.");
+        const client = supabase;
+        await reconcileAndDiscardQueuedRecurringExpenseUpdates(user.id, conflict.recordId, async (intentId) => {
+          const { data, error } = await client.rpc("read_budget_mutation_receipt", { p_intent_uuid: intentId });
+          return { data, error };
+        });
+        await refreshAndResolveConflict();
+        await reloadConflicts();
+        showSuccess("Updated", "The latest saved version is now shown.");
+        return;
+      }
+
+      if (conflict.retryApplied) {
+        await refreshAndResolveConflict();
+        await reloadConflicts();
+        showSuccess("Saved", "Your recurring expense update was applied.");
+        return;
+      }
+
+      const retryParams = {
+        ...(typeof conflict.mine.name === "string" ? { name: conflict.mine.name } : {}),
+        ...(typeof conflict.mine.amount === "number" ? { amount: conflict.mine.amount } : {}),
+        ...(typeof conflict.mine.frequency === "string" ? { frequency: conflict.mine.frequency as RecurringExpenseFrequency } : {}),
+        ...(typeof conflict.mine.bucket === "string" ? { bucket: conflict.mine.bucket as BudgetBucket } : {}),
+        ...(typeof conflict.mine.category_id === "string" || conflict.mine.category_id === null
+          ? { categoryId: conflict.mine.category_id }
+          : {}),
+        ...(typeof conflict.mine.end_date === "string" || conflict.mine.end_date === null
+          ? { endDate: conflict.mine.end_date }
+          : {}),
+        ...(typeof conflict.mine.is_active === "boolean" ? { isActive: conflict.mine.is_active } : {}),
+        ...(typeof conflict.mine.auto_allocate === "boolean" ? { autoAllocate: conflict.mine.auto_allocate } : {}),
+      };
+      const enqueueRetry = async (identity: { mutationId: string; intentId: string; expectedVersion: number; conflictRecordId: string }) => {
+        await useRecurringExpensesStore.getState().updateRecurringExpense(conflict.recordId, retryParams, {
+          deferSync: true,
+          mutationId: identity.mutationId,
+          intentId: identity.intentId,
+          expectedVersion: identity.expectedVersion,
+          conflictResolutionId: identity.conflictRecordId,
+        });
+      };
+
+      if (!conflict.retryMutationId || !conflict.retryIntentId || !Number.isSafeInteger(conflict.retryExpectedVersion)) {
+        await refreshAndRequireSuccess();
+        const latest = useRecurringExpensesStore.getState().recurringExpenses.find((expense) => expense.id === conflict.recordId);
+        const latestVersion = latest?.version;
+        if (!latest || typeof latestVersion !== "number" || !Number.isSafeInteger(latestVersion) || latestVersion < 1) {
+          throw new Error("Refresh this recurring expense before keeping your version.");
+        }
+        await createRecurringExpenseConflictRetry(user.id, conflict.recordId, latestVersion, enqueueRetry);
+      }
+
+      const currentConflict = (await loadRecurringExpenseConflicts(user.id)).find((item) => item.recordId === conflict.recordId);
+      const retryExpectedVersion = currentConflict?.retryExpectedVersion;
+      if (!currentConflict?.retryMutationId || !currentConflict.retryIntentId ||
+        typeof retryExpectedVersion !== "number" || !Number.isSafeInteger(retryExpectedVersion)) {
+        throw new Error("Could not retain the retry identity. Keep this conflict open.");
+      }
+      let result = await retryRecurringExpenseConflictMutation(
+        user.id, conflict.recordId, currentConflict.retryMutationId, currentConflict.retryIntentId,
+      );
+      if (!result.ok && result.missing) {
+        await enqueueRetry({
+          mutationId: currentConflict.retryMutationId,
+          intentId: currentConflict.retryIntentId,
+          expectedVersion: retryExpectedVersion,
+          conflictRecordId: conflict.recordId,
+        });
+        result = await retryRecurringExpenseConflictMutation(
+          user.id, conflict.recordId, currentConflict.retryMutationId, currentConflict.retryIntentId,
+        );
+      }
+      if (!result.ok) {
+        await reloadConflicts();
+        log.error("[recurring-expenses] conflict retry failed", result.error);
+        showError("Could not apply that choice", "Check your connection and try again.");
+        return;
+      }
+      if (result.ok) {
+        await markRecurringExpenseConflictRetryApplied(user.id, conflict.recordId);
+        await refreshAndResolveConflict();
+        await reloadConflicts();
+        showSuccess("Saved", "Your recurring expense update was applied.");
+        return;
+      }
+    } catch (error) {
+      log.error("[recurring-expenses] resolve version conflict", error);
+      showError("Could not apply that choice", "Check your connection and try again.");
+    } finally {
+      setResolvingConflict(false);
+    }
+  }, [refresh, reloadConflicts, resolvingConflict, showError, showSuccess, user?.id]);
 
   // Group by bucket
   const expensesByBucket = useMemo(() => {
@@ -394,7 +577,7 @@ export default function RecurringExpensesScreen() {
       <View className="gap-3 pt-1 pb-4">
         <Animated.View entering={FadeInDown.duration(300).delay(0)}>
           <Card style={styles.summaryCard}>
-            <Text style={styles.summaryLabel}>Total Monthly</Text>
+            <Text style={styles.summaryLabel}>Planned monthly commitments</Text>
             <Text style={styles.summaryAmount}>
               ₵
               {totalMonthly.toLocaleString("en-GB", {
@@ -403,12 +586,24 @@ export default function RecurringExpensesScreen() {
               })}
             </Text>
             <Text style={styles.summarySubtext}>
-              From {getActiveExpenses().length} recurring expense(s)
+              Monthly equivalent from {getActiveExpenses().length} active item(s). These are plans, not posted expenses; log each payment separately.
             </Text>
           </Card>
         </Animated.View>
 
-        {recurringExpenses.length === 0 && !isLoading && (
+        {recurringExpenses.length === 0 && !isLoading && loadError ? (
+          <Animated.View entering={FadeInDown.duration(300).delay(100)}>
+            <Card style={styles.emptyCard}>
+              <Text style={styles.emptyTitle}>Could not load recurring expenses</Text>
+              <Text style={styles.emptyText}>{loadError}</Text>
+              <Pressable accessibilityRole="button" onPress={() => void refresh()}>
+                <Text style={styles.summarySubtext}>Try again</Text>
+              </Pressable>
+            </Card>
+          </Animated.View>
+        ) : null}
+
+        {recurringExpenses.length === 0 && !isLoading && !loadError && (
           <Animated.View entering={FadeInDown.duration(300).delay(100)}>
             <Card style={styles.emptyCard}>
               <Text style={styles.emptyTitle}>No Recurring Expenses</Text>
@@ -431,7 +626,8 @@ export default function RecurringExpensesScreen() {
 
   return (
     <View style={styles.container}>
-      <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered />
+      <FeatureIntroSheet intro={FEATURE_INTROS["recurring"]} isOpen={recurring.isOpen} onOpenChange={recurring.onOpenChange} />
+      <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />]} />
 
       <FlashList
         data={listData}
@@ -439,58 +635,84 @@ export default function RecurringExpensesScreen() {
         keyExtractor={keyExtractor}
         getItemType={getItemType}
         ItemSeparatorComponent={RecurringListSeparator}
-        ListHeaderComponent={listHeader}
+        ListHeaderComponent={<>
+          <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+          {listHeader}
+        </>}
         contentContainerStyle={[
           styles.scrollContent,
-          { paddingTop: 64 + insets.top },
+          { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
         ]}
+        onScroll={onPullScroll}
+        scrollEventThrottle={16}
         refreshControl={
-          <RefreshControl
+          <PullRefreshControl
+            pullY={pullY} scrollY={pullScrollY}
             refreshing={refreshing}
             onRefresh={onRefresh}
-            tintColor={PULL_REFRESH_EMERALD}
-            colors={[PULL_REFRESH_EMERALD]}
           />
         }
         ListFooterComponent={
           <View style={styles.listFooter}>
-            {pausedExpenses.length > 0 ? (
+            {inactiveExpenses.length > 0 ? (
               <View style={styles.pausedSection}>
-                <Text style={styles.pausedSectionTitle}>Paused</Text>
-                {pausedExpenses.map((exp) => (
-                  <Card key={exp.id} style={styles.pausedCard}>
-                    <View style={styles.pausedRow}>
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.expenseName} numberOfLines={1}>
-                          {exp.name}
-                        </Text>
-                        <Text style={styles.pausedHint}>
-                          Not counted in your budget until resumed
-                        </Text>
+                <Text style={styles.pausedSectionTitle}>Not counted now</Text>
+                {inactiveExpenses.map((exp) => {
+                  const status = recurringStatus(exp);
+                  return (
+                    <Card key={exp.id} style={styles.pausedCard}>
+                      <Text style={styles.expenseName} numberOfLines={1}>
+                        {exp.name}
+                      </Text>
+                      <Text style={styles.pausedHint}>
+                        {status === "ended"
+                          ? `Ended ${exp.endDate}. Change the end date to use it again.`
+                          : status === "upcoming"
+                            ? `Starts ${exp.startDate}`
+                            : "Paused. Not counted in your budget until resumed"}
+                      </Text>
+                      <View style={styles.actions}>
+                        {status === "paused" ? (
+                          <Pressable
+                            onPress={() => handleResume(exp)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Resume ${exp.name}`}
+                            style={({ pressed }) => [styles.resumeBtn, pressed && styles.actionPressed]}>
+                            <Play size={18} color={ACTION_RESUME_FG} />
+                            <Text style={styles.resumeBtnText}>Resume</Text>
+                          </Pressable>
+                        ) : null}
+                        <Pressable
+                          onPress={() => handleEdit(exp)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit ${exp.name}`}
+                          style={({ pressed }) => [styles.actionButtonBase, styles.actionButtonEdit, pressed && styles.actionPressed]}>
+                          <Edit2 size={18} color={ACTION_EDIT_FG} />
+                          <Text style={styles.actionTextEdit}>Edit</Text>
+                        </Pressable>
+                        <Pressable
+                          onPress={() => handleDelete(exp)}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${exp.name}`}
+                          style={({ pressed }) => [styles.actionButtonBase, styles.actionButtonDelete, pressed && styles.actionPressed]}>
+                          <Trash2 size={18} color={ACTION_DELETE_FG} />
+                          <Text style={styles.actionTextDelete}>Delete</Text>
+                        </Pressable>
                       </View>
-                      <Pressable
-                        onPress={() => handleResume(exp)}
-                        style={({ pressed }) => [
-                          styles.resumeBtn,
-                          pressed && styles.actionPressed,
-                        ]}>
-                        <Play size={18} color={ACTION_RESUME_FG} />
-                        <Text style={styles.resumeBtnText}>Resume</Text>
-                      </Pressable>
-                    </View>
-                  </Card>
-                ))}
+                    </Card>
+                  );
+                })}
               </View>
             ) : null}
           </View>
-        }
+        } {...headerScrollIndicator}
       />
 
       {/* Add Button */}
       <View style={styles.footer}>
         <Button
           onPress={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
+            triggerHaptic(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium));
             setEditing(null);
             setShowAddModal(true);
           }}>
@@ -505,8 +727,22 @@ export default function RecurringExpensesScreen() {
         onSubmit={handleAddSubmit}
         editing={editing}
         cycleCategories={cycleCategories}
+        preservedCategory={budget.state?.categories.find((category) => category.id === editing?.categoryId) ?? null}
         peerRecurring={recurringExpenses}
         netIncomeMonthly={budget.totals?.monthlyNetIncome}
+      />
+
+      <AppDialog
+        visible={!!activeConflict}
+        onOpenChange={(open) => { if (!open) void reloadConflicts(); }}
+        title="Recurring expense changed"
+        description="This expense was updated on another device. Choose which version to keep."
+        primaryLabel="Keep my version"
+        onPrimary={() => activeConflict && resolveRecurringConflict(activeConflict, true)}
+        secondaryLabel="Keep latest version"
+        onSecondary={() => activeConflict && resolveRecurringConflict(activeConflict, false)}
+        loading={resolvingConflict}
+        onDismiss={() => {}}
       />
     </View>
   );
@@ -548,6 +784,7 @@ const ExpenseItem = React.memo(function ExpenseItem({
               ₵
               {monthlyAmount.toLocaleString("en-GB", {
                 minimumFractionDigits: 2,
+                maximumFractionDigits: 2,
               })}
             </Text>
             <Text style={styles.expenseAmountLabel}>/month</Text>
@@ -565,6 +802,8 @@ const ExpenseItem = React.memo(function ExpenseItem({
         <View style={styles.actions}>
           <Pressable
             onPress={() => onEdit(expense)}
+            accessibilityRole="button"
+            accessibilityLabel={`Edit ${expense.name}`}
             style={({ pressed }) => [
               styles.actionButtonBase,
               styles.actionButtonEdit,
@@ -576,6 +815,8 @@ const ExpenseItem = React.memo(function ExpenseItem({
 
           <Pressable
             onPress={() => onPause(expense)}
+            accessibilityRole="button"
+            accessibilityLabel={`Pause ${expense.name}`}
             style={({ pressed }) => [
               styles.actionButtonBase,
               styles.actionButtonPause,
@@ -587,6 +828,8 @@ const ExpenseItem = React.memo(function ExpenseItem({
 
           <Pressable
             onPress={() => onDelete(expense)}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete ${expense.name}`}
             style={({ pressed }) => [
               styles.actionButtonBase,
               styles.actionButtonDelete,
@@ -648,16 +891,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     opacity: 0.85,
   },
-  pausedRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
   pausedHint: {
     color: "#64748B",
     fontFamily: "Figtree-Regular",
     fontSize: 12,
     marginTop: 4,
+    marginBottom: 12,
   },
   resumeBtn: {
     flexDirection: "row",

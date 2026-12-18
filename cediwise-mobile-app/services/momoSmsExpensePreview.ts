@@ -7,6 +7,7 @@ import {
   pickCategoryForSmsPreview,
   type SmsCategoryCandidate,
 } from "./momoSmsCategoryRules";
+import { extractFirstGhsAmount, parseGhsAmountToPesewas } from "./momoSmsAmount";
 
 type PreviewDirection = "expense" | "income" | "transfer" | "unknown";
 
@@ -148,10 +149,8 @@ function extractTxId(text: string, fromPattern?: string | null): string | null {
 }
 
 function parseGhsAmount(raw: string | undefined | null): number | null {
-  if (!raw) return null;
-  const n = Number(raw.replace(/,/g, "").trim());
-  if (!Number.isFinite(n) || n <= 0) return null;
-  return n;
+  const pesewas = parseGhsAmountToPesewas(raw?.trim());
+  return pesewas == null || pesewas <= 0 ? null : pesewas / 100;
 }
 
 function cleanCounterparty(raw: string | null): string | null {
@@ -199,6 +198,7 @@ export function previewSmsExpense(
 ): Omit<SmsExpenseCaptureItem, "id"> | null {
   const body = normalizeSmsBody(message.body);
   if (body.length < 10) return null;
+  if (/\bGHS/i.test(body) && extractFirstGhsAmount(body) == null) return null;
 
   const ruleBody = stripReferenceText(body);
   for (const rule of PREVIEW_RULES) {
@@ -218,6 +218,17 @@ export function previewSmsExpense(
       rule.txIdGroup != null ? (match[rule.txIdGroup] ?? null) : null;
     const txId = extractTxId(body, patternTxId);
     const category = pickCategoryForSmsPreview(categories, counterparty, body);
+    // Person-to-person wording first: a recipient called "BILL" must not become a bill payment.
+    // A stated purchase purpose ("for data bundle") is airtime even when worded "sent to".
+    const eventType = /\bfor\s+(?:airtime|data\s+bundle)\b/i.test(ruleBody)
+      ? "airtime_data"
+      : /sent to|you have sent/i.test(body)
+      ? "p2p_send"
+      : /airtime|data bundle|bundle/i.test(body)
+        ? "airtime_data"
+        : /bill|utility/i.test(body)
+          ? "bill_payment"
+          : "merchant_payment";
 
     return {
       message: {
@@ -231,15 +242,8 @@ export function previewSmsExpense(
         ? formatSmsCategoryLabel(category.name)
         : "Uncategorized",
       categoryId: category?.id ?? null,
-      // Person-to-person wording first: a recipient called "BILL" must not become a bill payment.
-      eventType: /sent to|you have sent/i.test(body)
-        ? "p2p_send"
-        : /airtime|data bundle|bundle/i.test(body)
-          ? "airtime_data"
-          : /bill|utility/i.test(body)
-            ? "bill_payment"
-            : "merchant_payment",
-      classification: /sent to|you have sent/i.test(body) ? null : "expense",
+      eventType,
+      classification: eventType === "p2p_send" ? null : "expense",
       receivedAtLabel: formatSmsExpenseDate(message.date),
     };
   }
@@ -259,6 +263,7 @@ export function buildSmsExpenseCaptureItems(
 
   for (let i = 0; i < messages.length; i++) {
     const message = messages[i]!;
+    if (!Number.isFinite(message.date) || message.date <= 0) continue;
     if (message.date < minDateMs || message.date > maxDateMs) continue;
     const preview = previewSmsExpense(message, categories);
     if (!preview) continue;

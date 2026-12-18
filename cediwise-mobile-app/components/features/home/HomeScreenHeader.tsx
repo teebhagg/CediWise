@@ -1,3 +1,4 @@
+import { Button } from '@/components/PlatformButton';
 import {
   Header,
   LargeHeader,
@@ -8,10 +9,11 @@ import {
 } from '@codeherence/react-native-header';
 import { User } from 'lucide-react-native';
 import { memo } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 import { StoredUserData } from '@/utils/auth';
-import { Avatar, Button } from 'heroui-native';
+import { Avatar } from 'heroui-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const hitSlop = { top: 12, left: 12, bottom: 12, right: 12 };

@@ -1,4 +1,5 @@
 import type { BudgetCategory, BudgetCycle, IncomeSource } from "../../types/budget";
+import { GHANA_TAX_FALLBACK_2026 } from "../taxSync";
 import {
   computeBucketEnvelopes,
   hasCategoryAllocationExceeded,
@@ -60,6 +61,27 @@ describe("validateBudgetPlan", () => {
   const cycle = makeCycle();
   const income = makeIncome(3000);
 
+  it("validates category envelopes against the supplied tax configuration", () => {
+    const cycle = makeCycle({ needsPct: 1, wantsPct: 0, savingsPct: 0 });
+    const salary = [{ ...makeIncome(5000)[0], applyDeductions: true }];
+    const categories = [makeCat("needs", 5000)];
+
+    expect(validateBudgetPlan({ cycle, categories, incomeSources: salary }).valid).toBe(false);
+    const noDeductions = {
+      ...GHANA_TAX_FALLBACK_2026,
+      employee_ssnit_rate: 0,
+      paye_brackets: GHANA_TAX_FALLBACK_2026.paye_brackets.map((bracket) => ({ ...bracket, rate: 0 })),
+    };
+    const configured = validateBudgetPlan({
+      cycle,
+      categories,
+      incomeSources: salary,
+      taxConfig: noDeductions,
+    });
+    expect(configured.valid).toBe(true);
+    expect(configured.takeHome).toBe(5000);
+  });
+
   it("passes when totals fit within envelopes and take-home", () => {
     const result = validateBudgetPlan({
       cycle,
@@ -73,6 +95,22 @@ describe("validateBudgetPlan", () => {
     expect(result.valid).toBe(true);
     expect(result.violations).toHaveLength(0);
     expect(result.takeHome).toBe(3000);
+  });
+
+  it("excludes archived limits from totals and locked obligations", () => {
+    const result = validateBudgetPlan({
+      cycle,
+      categories: [
+        makeCat("needs", 1400),
+        makeCat("wants", 800),
+        makeCat("savings", 600),
+        { ...makeCat("needs", 450, true), isArchived: true },
+      ],
+      incomeSources: income,
+    });
+    expect(result.valid).toBe(true);
+    expect(result.totalPlanned).toBe(2800);
+    expect(result.lockedObligations).toBe(0);
   });
 
   it("flags L2 when a bucket exceeds its envelope beyond tolerance", () => {

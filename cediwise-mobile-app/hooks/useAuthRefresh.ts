@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
 import { AppState, type AppStateStatus } from "react-native";
 import { getStoredAuthData, REFRESH_BUFFER_MS, refreshStoredSession } from "../utils/auth";
+import { createReconnectRetryGate } from "../utils/reconnectRetry";
+import { useConnectivity } from "./useConnectivity";
 
 /**
  * Keeps the user “always logged in”:
  * - refresh on mount
- * - refresh on app resume
+ * - refresh on app resume and when the network returns
  * - schedule a refresh shortly before expiry
  */
 export function useAuthRefresh(): void {
@@ -63,5 +65,12 @@ export function useAuthRefresh(): void {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const { isConnected } = useConnectivity();
+  const reconnectedRef = useRef(createReconnectRetryGate());
+  useEffect(() => {
+    if (reconnectedRef.current(isConnected !== false, true)) void refreshAndReschedule();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isConnected]);
 }
 

@@ -1,6 +1,7 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import type {
   LessonContentJson,
   LessonInsert,
@@ -16,6 +17,7 @@ export async function listLessons(
   page = 1,
   perPage = 20
 ): Promise<ListLessonsResult> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   let baseQuery = admin
     .from("lessons")
@@ -37,6 +39,7 @@ export async function listLessons(
 }
 
 export async function getLesson(id: string): Promise<LessonRow | null> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("lessons")
@@ -50,6 +53,7 @@ export async function getLesson(id: string): Promise<LessonRow | null> {
 export async function createLesson(
   row: LessonInsert
 ): Promise<{ error?: string }> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   const payload = {
     id: row.id,
@@ -77,6 +81,7 @@ export async function updateLesson(
   id: string,
   updates: Partial<LessonInsert>
 ): Promise<{ error?: string }> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   const row: Record<string, unknown> = {};
   if (updates.title !== undefined) row.title = updates.title;
@@ -103,6 +108,7 @@ export async function updateLessonContent(
   id: string,
   content: LessonContentJson | null
 ): Promise<{ error?: string }> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   const { error } = await admin
     .from("lessons")
@@ -119,6 +125,7 @@ export async function updateLessonContent(
 }
 
 export async function deleteLesson(id: string): Promise<{ error?: string }> {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   const { error } = await admin.from("lessons").delete().eq("id", id);
   if (error) return { error: error.message };

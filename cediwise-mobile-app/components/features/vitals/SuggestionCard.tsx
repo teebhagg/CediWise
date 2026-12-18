@@ -1,7 +1,11 @@
 import { Check, Pencil, Plus } from "lucide-react-native";
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Surface } from "heroui-native";
 import Animated, { FadeInRight, FadeOutLeft, Layout } from "react-native-reanimated";
+
+const AnimatedSurface = Animated.createAnimatedComponent(Surface);
 
 interface SuggestionCardProps {
   title: string;
@@ -57,7 +61,7 @@ export function SuggestionCard({
 }: SuggestionCardProps) {
   const [isEditing, setIsEditing] = useState(false);
   const [editValue, setEditValue] = useState("");
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (isEditing && inputRef.current) {
@@ -92,7 +96,8 @@ export function SuggestionCard({
   const showPlusIcon = selectionIcon === "plus";
 
   return (
-    <Animated.View
+    <AnimatedSurface
+      variant="transparent"
       entering={FadeInRight.duration(400)}
       exiting={FadeOutLeft}
       layout={Layout.springify().damping(15)}
@@ -171,7 +176,7 @@ export function SuggestionCard({
           </View>
         )}
       </Pressable>
-    </Animated.View>
+    </AnimatedSurface>
   );
 }
 

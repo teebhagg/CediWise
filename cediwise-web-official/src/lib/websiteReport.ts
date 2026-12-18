@@ -51,6 +51,7 @@ export const websiteReportSchema = z.object({
     .refine((value) => codePointLength(value) <= 3000, 'Message must be at most 3000 characters'),
   /** Honeypot. Hidden from people and autofill; bots that fill it are dropped. */
   do_not_fill: z.string().max(500).optional(),
+  client_submission_id: z.string().uuid().optional(),
 })
 
 export type WebsiteReportInput = z.input<typeof websiteReportSchema>

@@ -1,7 +1,9 @@
 import * as Haptics from 'expo-haptics';
+import { ButtonText } from '@/components/ButtonText';
 import { useRouter } from 'expo-router';
 import { Settings } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { InlineSyncPill } from '../../BudgetLoading';
 
 interface BudgetScreenHeaderProps {
@@ -34,7 +36,7 @@ export function BudgetScreenHeader({
             onPress={() => router.push('/queue')}
             className="px-3 py-2 rounded-full bg-rose-500/15 border border-rose-500/30"
           >
-            <Text className="text-red-300 font-medium text-xs">Sync: {pendingCount}</Text>
+            <ButtonText className="text-red-300 text-xs">Sync: {pendingCount}</ButtonText>
           </Pressable>
         ) : null}
         {showSettingsButton && (

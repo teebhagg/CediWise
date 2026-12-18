@@ -1,10 +1,12 @@
 import type { BudgetState } from "@/types/budget";
 import type { ProfileVitals } from "@/utils/profileVitals";
+import type { TaxConfig } from "@/utils/taxSync";
 import {
   computeIntelligentAllocationFromProfile,
   hasMeaningfulPreferenceSignals,
 } from "@/utils/budgetFromPreferences";
 import { findPrimaryIncomeSource } from "@/utils/incomeSourceHelpers";
+import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
 
 export type BudgetPreferenceBootstrapFns = {
   setupBudget: (params: {
@@ -20,6 +22,7 @@ export type BudgetPreferenceBootstrapFns = {
       | "family"
       | "retiree"
       | null;
+    skipPlanValidation?: boolean;
   }) => Promise<void>;
   addIncomeSource: (params: {
     name: string;
@@ -50,6 +53,13 @@ export type BudgetPreferenceBootstrapInput = {
   budgetLoading: boolean;
   pendingCount: number;
   state: BudgetState | null;
+  taxConfig?: TaxConfig;
+  /**
+   * False until the first remote hydrate has read the server (or found it
+   * unreachable). Creating a first cycle earlier races that hydrate and can
+   * queue a cycle the server rejects. Defaults to true for direct callers.
+   */
+  remoteHydrationSettled?: boolean;
 } & BudgetPreferenceBootstrapFns;
 
 /**
@@ -68,6 +78,8 @@ export async function runBudgetPreferenceBootstrapCore(
     budgetLoading,
     pendingCount,
     state,
+    taxConfig,
+    remoteHydrationSettled = true,
     setupBudget,
     addIncomeSource,
     updateIncomeSource,
@@ -76,6 +88,7 @@ export async function runBudgetPreferenceBootstrapCore(
   } = input;
 
   if (!userId || budgetLoading || profileLoading) return "skipped";
+  if (!remoteHydrationSettled) return "skipped";
   if (!vitals?.setup_completed) return "skipped";
   if (pendingCount > 0) return "skipped";
   const cycles = state?.cycles ?? [];
@@ -96,25 +109,27 @@ export async function runBudgetPreferenceBootstrapCore(
   if (inFlightRef.current) return "skipped";
   inFlightRef.current = true;
   try {
-    const allocation = computeIntelligentAllocationFromProfile(vitals);
+    const allocation = computeIntelligentAllocationFromProfile(vitals, taxConfig);
     const existingPrimary = findPrimaryIncomeSource(state?.incomeSources);
+    // Same stale-revision retry the vitals wizard uses: the wizard and this bootstrap can write concurrently.
+    const retryWrite = <T,>(run: () => Promise<T>) => retryOnStateRevisionChange(run, 3, reload);
     if (existingPrimary) {
-      await updateIncomeSource(existingPrimary.id, {
+      await retryWrite(() => updateIncomeSource(existingPrimary.id, {
         name: existingPrimary.name || "Primary income",
         type: "primary",
         amount: vitals.stable_salary,
         applyDeductions: vitals.auto_tax,
-      });
+      }));
     } else {
-      await addIncomeSource({
+      await retryWrite(() => addIncomeSource({
         name: "Primary income",
         type: "primary",
         amount: vitals.stable_salary,
         applyDeductions: vitals.auto_tax,
-      });
+      }));
     }
     if (isCancelled()) return "skipped";
-    await setupBudget({
+    await retryWrite(() => setupBudget({
       paydayDay: payday,
       needsPct: allocation.needsPct,
       wantsPct: allocation.wantsPct,
@@ -122,13 +137,16 @@ export async function runBudgetPreferenceBootstrapCore(
       interests: vitals.interests,
       seedCategories: true,
       lifeStage: vitals.life_stage ?? null,
-    });
+      // No user is present to correct a seeded plan; the wizard still validates.
+      skipPlanValidation: true,
+    }));
     if (isCancelled()) return "skipped";
     await recalculateBudget();
     await reload();
     return "completed";
   } catch (e) {
-    console.error("[Budget] Auto-setup from preferences failed", e);
+    const message = e instanceof Error ? e.message : String(e);
+    console.error("[Budget] Auto-setup from preferences failed", message, e);
     return "error";
   } finally {
     inFlightRef.current = false;

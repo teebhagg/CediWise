@@ -1,9 +1,11 @@
 import * as Haptics from 'expo-haptics';
 import { ChevronDown, Pencil, Plus, Trash2 } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import type { BudgetBucket } from '../../../types/budget';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { Card } from '../../Card';
+import { ButtonText } from '@/components/ButtonText';
 import { ProgressBar } from './ProgressBar';
 
 interface BudgetCategory {
@@ -72,7 +74,7 @@ export function BudgetCategoriesCard({
       : 0;
 
   return (
-    <Card className="">
+    <Card>
       <Pressable
         onPress={async () => {
           try { await Haptics.selectionAsync(); } catch { /* ignore */ }
@@ -83,10 +85,10 @@ export function BudgetCategoriesCard({
         className="min-h-[44px] flex-row justify-between items-center gap-2.5"
       >
         <View className="flex-1">
-          <Text className="text-white text-lg font-semibold">Categories</Text>
-          <Text className="text-muted-foreground text-sm mt-1">
+          <ButtonText className="text-white text-lg">Categories</ButtonText>
+          <ButtonText className="text-muted-foreground text-sm mt-1">
             Spent vs remaining (grouped).
-          </Text>
+          </ButtonText>
         </View>
         <View
           className="w-9 h-9 rounded-full justify-center items-center bg-slate-400/10 border border-slate-400/25"
@@ -119,10 +121,10 @@ export function BudgetCategoriesCard({
                   className="min-h-[44px] px-3 py-2.5 rounded-[18px] bg-slate-950/30 border border-white/10 flex-row justify-between items-center gap-2.5"
                 >
                   <View className="flex-1">
-                    <Text className="text-slate-200 font-medium text-sm">{title}</Text>
-                    <Text className="text-slate-500 text-xs mt-0.5">
+                    <ButtonText className="text-slate-200 text-sm">{title}</ButtonText>
+                    <ButtonText className="text-slate-500 text-xs mt-0.5">
                       ₵{formatCurrency(spent)} / {limit <= 0 ? "Uncapped" : `₵${formatCurrency(limit)}`} • {items.length} categories
-                    </Text>
+                    </ButtonText>
                   </View>
                   <View className="flex-row items-center gap-2.5">
                     <View className="w-[90px]">
@@ -195,7 +197,7 @@ export function BudgetCategoriesCard({
             className="mt-3 flex-row items-center justify-center gap-2 rounded-xl border border-dashed border-slate-500/40 bg-slate-500/5 py-3 active:opacity-70"
           >
             <Plus size={16} color="#94A3B8" />
-            <Text className="text-slate-400 font-medium text-sm">Add custom category</Text>
+            <ButtonText className="text-slate-400 text-sm">Add custom category</ButtonText>
           </Pressable>
         </View>
       ) : null}

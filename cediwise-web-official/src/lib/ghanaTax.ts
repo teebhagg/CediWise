@@ -49,38 +49,56 @@ export function computeGhanaTax2026Monthly(
   config: TaxConfig = GHANA_TAX_FALLBACK_2026,
 ): GhanaTaxBreakdown {
   const salaryAmount = Number.isFinite(grossMonthly) ? grossMonthly : 0
-  const gross = Math.max(0, Math.min(salaryAmount, MAX_GROSS_MONTHLY_SALARY))
+  const grossCents = toCents(Math.max(0, Math.min(salaryAmount, MAX_GROSS_MONTHLY_SALARY)))
+  const gross = grossCents / 100
 
-  const insurableEarnings = Math.min(gross, config.ssnit_monthly_cap)
-  const ssnit = insurableEarnings * config.employee_ssnit_rate
-  const nhis = insurableEarnings * config.nhis_rate
+  const insurableEarningsCents = Math.min(grossCents, toCents(config.ssnit_monthly_cap))
+  const ssnitCents = applyRateCents(insurableEarningsCents, config.employee_ssnit_rate)
+  const nhisCents = applyRateCents(insurableEarningsCents, config.nhis_rate)
 
-  const chargeableIncome = Math.max(0, gross - ssnit)
-  let paye = 0
-  let remaining = chargeableIncome
+  // Match the mobile and literacy calculators by rounding SSNIT before PAYE.
+  const chargeableCents = Math.max(0, grossCents - ssnitCents)
+  let payeNumerator = 0
+  let remainingCents = chargeableCents
 
   for (const bracket of config.paye_brackets) {
-    if (remaining <= 0) break
+    if (remainingCents <= 0) break
 
-    const limit = bracket.band_width ?? remaining
-    const taxable = Math.min(remaining, limit)
+    const limitCents = bracket.band_width === null ? remainingCents : Math.max(0, toCents(bracket.band_width))
+    const taxableCents = Math.min(remainingCents, limitCents)
 
-    paye += taxable * bracket.rate
-    remaining -= taxable
+    payeNumerator += taxableCents * rateUnits(bracket.rate)
+    remainingCents -= taxableCents
   }
 
-  const netTakeHome = Math.max(0, gross - round2(ssnit) - round2(paye))
+  const payeCents = roundScaled(payeNumerator)
+  const netCents = Math.max(0, grossCents - ssnitCents - payeCents)
 
   return {
     grossMonthly: gross,
-    ssnit: round2(ssnit),
-    nhis: round2(nhis),
-    paye: round2(paye),
-    netTakeHome: round2(netTakeHome),
-    chargeableIncome: round2(chargeableIncome),
+    ssnit: ssnitCents / 100,
+    nhis: nhisCents / 100,
+    paye: payeCents / 100,
+    netTakeHome: netCents / 100,
+    chargeableIncome: chargeableCents / 100,
   }
 }
 
-function round2(n: number): number {
-  return Math.round(n * 100) / 100
+const RATE_SCALE = 1_000_000
+
+function toCents(value: number): number {
+  const scaled = value * 100
+  return Math.round(scaled + Number.EPSILON * Math.max(1, Math.abs(scaled)))
+}
+
+function rateUnits(rate: number): number {
+  return Math.round(rate * RATE_SCALE)
+}
+
+function roundScaled(value: number): number {
+  return Math.floor((value + RATE_SCALE / 2) / RATE_SCALE)
+}
+
+function applyRateCents(amountCents: number, rate: number): number {
+  return roundScaled(amountCents * rateUnits(rate))
 }

@@ -10,6 +10,15 @@ export const authTokens = {
   buttonPrimary: "#1d6f3d",
   buttonPrimaryText: "#ffffff",
   borderMuted: "#64748b",
+  /** Emerald brand accent (Tailwind emerald-500), plus glow stops for Skia. */
+  brand: "#10B981",
+  brandGlow: "rgba(16, 185, 129, 0.26)",
+  brandGlowEdge: "rgba(16, 185, 129, 0)",
+  textPrimary: "#F8FAFC",
+  textSecondary: "#CBD5E1",
+  divider: "#1E293B",
+  /** Must match the expo-splash-screen backgroundColor in app.json. */
+  launchBackground: "#000000",
 } as const;
 
 /**

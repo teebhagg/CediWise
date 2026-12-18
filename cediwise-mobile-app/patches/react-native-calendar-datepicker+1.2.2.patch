@@ -77,27 +77,144 @@ index 98e2aa6..5ed5506 100644
    LayoutAnimation,
    TouchableHighlight,
 diff --git a/node_modules/react-native-calendar-datepicker/src/pure/YearSelector.react.js b/node_modules/react-native-calendar-datepicker/src/pure/YearSelector.react.js
-index d83fa01..89abdd6 100644
+index d83fa01..e988fb2 100644
 --- a/node_modules/react-native-calendar-datepicker/src/pure/YearSelector.react.js
 +++ b/node_modules/react-native-calendar-datepicker/src/pure/YearSelector.react.js
-@@ -3,9 +3,9 @@
+@@ -3,34 +3,29 @@
  * @flow
  */
  
 -import React, { Component, PropTypes } from 'react';
 +import React, { Component } from 'react';
-+import Slider from '@react-native-community/slider';
  import {
 -  Slider,
    View,
    Text,
    StyleSheet,
-@@ -26,7 +26,7 @@ type Props = {
-   // Styling properties.
-   minimumTrackTintColor?: string,
-   maximumTrackTintColor?: string,
++  ScrollView,
++  TouchableHighlight
+ } from 'react-native';
+ 
+-// Component specific libraries.
+ import _ from 'lodash';
+ import Moment from 'moment';
+ 
+ type Props = {
+   style?: View.propTypes.style,
+-  // Focus and onFocus for managing the calendar.
+   focus: Moment,
+   onFocus?: (date : Moment) => void,
+-  // Minimum and maximum date allowed.
+   minDate: Moment,
+   maxDate: Moment,
+-  // Styling properties.
+-  minimumTrackTintColor?: string,
+-  maximumTrackTintColor?: string,
 -  yearSlider?: Slider.propTypes.style,
-+  yearSlider?: Object,
    yearText?: Text.propTypes.style,
  };
++
  type State = {
+-  year: Number,
++  year: number,
+ };
+ 
+ export default class YearSelector extends Component {
+@@ -52,30 +47,58 @@ export default class YearSelector extends Component {
+   }
+ 
+   render() {
++    const startYear = Math.max(2000, this.props.minDate.year());
++    const endYear = this.props.maxDate.year();
++    const years = [];
++    for (let y = startYear; y <= endYear; y++) {
++      years.push(y);
++    }
++    
++    // Group into 3 columns
++    const groups = [];
++    for (let i = 0; i < years.length; i += 3) {
++      groups.push(years.slice(i, i + 3));
++    }
++
++    // Adjust scroll view to start somewhere near current focus year?
++    // We'll just rely on user scrolling.
++
+     return (
+       <View style={[{
+-        flexGrow: 1,
+-        // Wrapper view default style.
+-      },this.props.style]}>
+-        <Slider
+-          minimumValue={this.props.minDate.year()}
+-          maximumValue={this.props.maxDate.year()}
+-          // TODO: Add a property for this.
+-          minimumTrackTintColor={this.props.minimumTrackTintColor}
+-          maximumTrackTintColor={this.props.maximumTrackTintColor}
+-          step={1}
+-          value={this.props.focus.year()}
+-          onValueChange={(year) => this.setState({year})}
+-          onSlidingComplete={(year) => this._onFocus(year)}
+-          style={[this.props.yearSlider]}
+-          />
+-        <Text style={[styles.yearText, this.props.yearText]}>
+-          {this.state.year}
+-        </Text>
++        maxHeight: 280,
++      }, this.props.style]}>
++        <ScrollView showsVerticalScrollIndicator={false}>
++          {groups.map((group, i) => (
++            <View key={i} style={styles.group}>
++              {group.map((y, j) => (
++                <TouchableHighlight
++                  key={j}
++                  style={{flexGrow: 1, flexBasis: 0}}
++                  activeOpacity={1}
++                  underlayColor='transparent'
++                  onPress={() => this._onFocus(y)}
++                >
++                  <Text style={[
++                    styles.yearText,
++                    this.props.yearText,
++                    y === this.state.year ? { color: '#059669', fontWeight: '800', backgroundColor: '#6EE7B7' } : null
++                  ]}>
++                    {y}
++                  </Text>
++                </TouchableHighlight>
++              ))}
++              {/* pad empty spaces if group is less than 3 elements */}
++              {[...Array(3 - group.length)].map((_, j) => (
++                <View key={`pad-${j}`} style={{flexGrow: 1, flexBasis: 0}} />
++              ))}
++            </View>
++          ))}
++        </ScrollView>
+       </View>
+     );
+   }
+ }
++
+ YearSelector.defaultProps = {
+   focus: Moment().startOf('month'),
+   minDate: Moment(),
+@@ -83,9 +106,18 @@ YearSelector.defaultProps = {
+ };
+ 
+ const styles = StyleSheet.create({
++  group: {
++    flexDirection: 'row',
++  },
+   yearText: {
+-    fontWeight: 'bold',
++    borderRadius: 12,
++    flexGrow: 1,
++    margin: 5,
++    paddingVertical: 14,
+     textAlign: 'center',
+-    marginBottom: 20,
++    overflow: 'hidden',
++    color: '#E2E8F0',
++    fontSize: 16,
++    fontWeight: '500',
+   }
+ });

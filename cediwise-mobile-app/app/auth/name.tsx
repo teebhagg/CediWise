@@ -20,6 +20,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 export default function AuthNameScreen() {
   const [name, setName] = useState('');
@@ -69,7 +70,7 @@ export default function AuthNameScreen() {
     const result = await updateUserProfileName(name);
     setLoading(false);
     if (!result.success) {
-      setError(result.error);
+      setError(toUserFacingMessage(result.error));
       return;
     }
     const stored = result.stored;

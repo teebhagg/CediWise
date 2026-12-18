@@ -1,9 +1,10 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { BackButton } from "@/components/BackButton";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import Markdown from "@ronradtke/react-native-markdown-display";
-import { router } from "expo-router";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const termsContent = `
 # Terms of Service for CediWise
@@ -29,8 +30,33 @@ If you enable MoMo SMS import, you agree that:
 * You are responsible for reviewing imported entries and correcting or deleting inaccurate ones.
 * You must not share import credentials (e.g. webhook keys), misuse the import API, or attempt to import SMS belonging to another person.
 
-**6. Payments & refunds**
-No payments are required at this time.
+**6. Payments, subscriptions & refunds**
+CediWise offers a free tier and paid subscriptions processed through **Paystack**. All prices are in **Ghana cedis (GHS)** unless stated otherwise.
+
+**Plans & pricing**
+* **Free:** GHS 0 — salary and tax calculator tools.
+* **Smart Budget:** GHS 15/month or GHS 39/quarter — budgeting, debt tracking, and spending insights.
+* **SME Ledger:** GHS 25/month or GHS 65/quarter — business ledger, VAT tracking, and related tools.
+
+We may offer promotional or annual pricing from time to time. Current prices are shown in the app at checkout.
+
+**Free trial**
+Smart Budget and SME Ledger include a **30-day free trial** for eligible new subscribers through 19 December 2026. The trial changes to 15 days on 20 December 2026. When the trial ends, you must subscribe to keep premium access unless you cancel or downgrade before the trial period expires. Trial end dates already issued to subscribers remain unchanged.
+
+**Billing & payment methods**
+* Payments are processed by Paystack. We accept **debit/credit card** and **Mobile Money (MoMo)** where supported.
+* MoMo payments may require approval on your phone and can take longer to confirm than card payments.
+* You authorize us (via Paystack) to charge the payment method you select for the plan and billing cycle you choose.
+* Failed renewals may enter a grace period before premium access is removed; we may send reminders by email or SMS.
+
+**Cancellation**
+You may **cancel anytime** from the app (Profile → subscription / manage plan). Cancellation typically takes effect at the **end of your current billing period**, and you retain access until then. After cancellation, your account may revert to the free tier.
+
+**Refunds**
+Subscription fees are generally **non-refundable**, except where required by applicable law or where we explicitly agree in writing. If you believe you were charged in error, contact **legal@cediwise.app** promptly.
+
+**Price & plan changes**
+We may change plan features or prices. Material price increases will be communicated in advance where required.
 
 **7. Prohibited conduct**
 Do not misuse the Services (e.g., attempt unauthorized access, submit illegal content, provide false info, abuse MoMo import endpoints or credentials). Breach may result in termination.
@@ -79,19 +105,20 @@ const markdownStyles = {
 };
 
 export default function TermsScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
       <StandardHeader
         title="Terms of Service"
-        leading={<BackButton onPress={() => router.back()} />}
+        leading={<BackButton />}
         centered
       />
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: 64 + insets.top },
-        ]}>
+          { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
+        ]} {...headerScrollIndicator}>
         <Markdown style={markdownStyles}>{termsContent}</Markdown>
       </ScrollView>
     </View>

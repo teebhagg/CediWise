@@ -1,9 +1,11 @@
 import * as Haptics from 'expo-haptics';
+import { ButtonText } from '@/components/ButtonText';
 import { useRouter } from 'expo-router';
 import { AlertCircle, Plus } from 'lucide-react-native';
 import { memo, useCallback } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import Animated from 'react-native-reanimated';
 
 import type { BudgetCategory, BudgetState, BudgetTransaction } from '../../../types/budget';
@@ -66,7 +68,7 @@ function RecentExpensesSectionInner({
 
   return (
     <>
-      <AnimatedView style={animatedStyle} className="mb-32">
+      <AnimatedView style={animatedStyle}>
         <View className="mb-4">
           <Text className="text-white text-lg font-semibold mb-1">Recent expenses</Text>
           <Text className="text-muted-foreground text-sm">From your current budget cycle.</Text>
@@ -78,29 +80,29 @@ function RecentExpensesSectionInner({
         <View className="flex-row gap-2.5 mb-3">
           <PrimaryButton
             onPress={handleLogExpense}
-            className="flex-1 min-h-[52px]"
+            className="flex-1 min-h-[48px]"
             disabled={!activeCycleId || cycleCategories.length === 0}
           >
             <Plus size={18} color="#020617" />
-            <Text className="text-slate-900 font-semibold text-base">Add expense</Text>
+            <ButtonText className="text-slate-900 text-base">Add expense</ButtonText>
           </PrimaryButton>
           <Pressable
             onPress={() => router.push('/budget')}
-            className="px-3 py-2 rounded-full bg-white/10 border border-white/10 justify-center min-h-[52px] items-center"
+            className="px-3 py-2 rounded-full bg-white/10 border border-white/10 justify-center min-h-[48px] items-center"
           >
-            <Text className="text-slate-200 font-medium text-xs">Open Budget</Text>
+            <ButtonText className="text-slate-200 text-xs">Open Budget</ButtonText>
           </Pressable>
         </View>
 
         {!activeCycleId ? (
-          <Card className="items-center bg-white/5 space-y-3">
+          <Card className="items-center space-y-3">
             <AlertCircle color="#9CA3AF" size={32} />
             <Text className="text-muted-foreground text-sm text-center px-4">
               Set up your budget cycle to start tracking expenses.
             </Text>
           </Card>
         ) : recentExpenses.length === 0 ? (
-          <Card className="items-center bg-white/5 space-y-3">
+          <Card className="items-center space-y-3">
             <AlertCircle color="#9CA3AF" size={32} />
             <Text className="text-muted-foreground text-sm text-center px-4">
               No expenses yet. Log your first one above.

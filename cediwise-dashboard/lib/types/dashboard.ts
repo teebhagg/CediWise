@@ -43,9 +43,8 @@ export type SubscriptionMetrics = {
   budgetCount: number;
   smeCount: number;
   trialCount: number;
+  trialsExpiringSoonCount: number;
   paidActiveCount: number;
-  earlyBirdUsed: number;
-  earlyBirdTotal: number;
   mrr: number;
   projectedArr: number;
 };

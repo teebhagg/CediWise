@@ -1,6 +1,6 @@
 import type { ProfileSuggestionParsed } from "./aiResponseValidation.ts";
 import { dedupeProfileSuggestion } from "./dedupeProfileSuggestion.ts";
-import { applySuggestionBucketRules } from "./suggestionBucketRules.ts";
+import { applySuggestionBucketRules, isWantsOthers } from "./suggestionBucketRules.ts";
 import {
   getLineCapAmount,
   type LifeStageKey,
@@ -202,7 +202,8 @@ export function normalizeProfileSuggestion(
   };
 
   for (const bucket of ["needs", "wants", "savings"] as const) {
-    const bucketLines = lines.filter((l) => l.bucket === bucket);
+    // "Others" is a 0 placeholder the user fills in later, so it takes no share of the bucket.
+    const bucketLines = lines.filter((l) => l.bucket === bucket && !isWantsOthers(l.name, l.bucket));
     distributeBucketToTarget(bucketLines, bucketTargets[bucket]);
   }
 

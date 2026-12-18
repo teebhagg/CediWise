@@ -7,15 +7,8 @@ import {
     useRef,
     useState,
 } from "react";
-import {
-    Modal,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    useColorScheme,
-    View,
-} from "react-native";
+import { Modal, StyleSheet, Text, TextInput, useColorScheme, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import {
     phoneFieldPalettes,
     type PhoneFieldPalette,
@@ -171,7 +164,7 @@ const AnimatedPhoneNumberInput = forwardRef<PhoneInputRef, PhoneInputProps>(
             [palette],
         );
 
-        const inputRef = useRef<TextInput>(null);
+        const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
         const shakeAnimation = useSharedValue(0);
         const [isFocused, setIsFocused] = useState(false);
         const [selectedCountry, setSelectedCountry] = useState(country);

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const items = [
   { href: "/learning-data", label: "Overview" },
   { href: "/learning-data/lessons", label: "Lessons" },
+  { href: "/learning-data/literacy-content", label: "Quizzes & Glossary" },
   { href: "/learning-data/progress", label: "Progress" },
   { href: "/learning-data/feedback", label: "Feedback" },
   { href: "/learning-data/tbill-rates", label: "T-Bill Rates" },

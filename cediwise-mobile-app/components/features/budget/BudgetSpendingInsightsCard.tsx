@@ -1,5 +1,6 @@
 import { CheckCircle2, InfoIcon, XCircleIcon } from 'lucide-react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import * as Haptics from 'expo-haptics';
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { Card } from '../../Card';
@@ -59,20 +60,17 @@ export function BudgetSpendingInsightsCard({
   const insightList = insights?.slice(0, maxInsights) ?? [];
 
   return (
-    <Card className="">
+    <Card>
       <Text className="text-white text-base font-semibold mb-2">Spending insights</Text>
       {recs.length > 0 ? (
         <View className="gap-2.5 mb-3">
           {recs.map((rec) => (
-            <View
-              key={rec.id}
-              className={`p-4 rounded-sm border ${rec.priority === 'high'
+            <Card padding="sm" key={rec.id} className={`${rec.priority === 'high'
                 ? 'bg-red-500/10 border-red-500/20'
                 : rec.priority === 'medium'
                   ? 'bg-amber-500/10 border-amber-500/20'
                   : 'bg-emerald-500/10 border-emerald-500/20'
-                }`}
-            >
+                }`}>
               <View className="flex-row items-center justify-between gap-2">
                 <View className="flex-1">
                   <View className="flex-row items-center gap-2">
@@ -102,7 +100,7 @@ export function BudgetSpendingInsightsCard({
                   </Pressable>
                 ) : null}
               </View>
-            </View>
+            </Card>
           ))}
         </View>
       ) : null}

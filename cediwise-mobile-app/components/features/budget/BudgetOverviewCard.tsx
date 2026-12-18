@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import * as Haptics from 'expo-haptics';
 import { Lock } from 'lucide-react-native';
 import { Image } from 'expo-image';
@@ -7,6 +8,7 @@ import Animated, { FadeIn, LinearTransition, useSharedValue, useAnimatedStyle, w
 import { formatCurrency } from '../../../utils/formatCurrency';
 import { Card } from '../../Card';
 import { ProgressBar } from './ProgressBar';
+import { ButtonText } from '@/components/ButtonText';
 
 const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
@@ -21,12 +23,12 @@ interface BudgetCycle {
 
 interface BucketTotals {
   monthlyNetIncome: number;
-  spentByBucket: { needs: number; wants: number; savings: number };
+  spentByBucket: { needs: number | null; wants: number | null; savings: number | null };
   needsLimit: number;
   wantsLimit: number;
   savingsLimit: number;
-  spentTotal: number;
-  unspentThisMonth: number;
+  spentTotal: number | null;
+  unspentThisMonth: number | null;
 }
 
 function getHealthDisplay(score: number): { label: string; color: string; bgColor: string } {
@@ -119,18 +121,19 @@ export function BudgetOverviewCard({
 
   const daysLeft = cycle ? daysUntilEnd(cycle.endDate) : 0;
   const healthDisplay = healthScore != null ? getHealthDisplay(healthScore) : null;
+  const exactSpending = totals.spentTotal !== null;
 
   const strategyLabel = cycle ? getStrategyLabel(cycle.needsPct, cycle.wantsPct, cycle.savingsPct) : '';
   const strategyPercents = cycle ? `${Math.round(cycle.needsPct * 100)}/${Math.round(cycle.wantsPct * 100)}/${Math.round(cycle.savingsPct * 100)}` : '';
 
   // ─── Free user: limited view ──────────────────────────
   if (!canAccessBudget) {
-    const totalSpentPct = totals.monthlyNetIncome > 0
+    const totalSpentPct = exactSpending && totals.monthlyNetIncome > 0 && totals.spentTotal !== null
       ? totals.spentTotal / totals.monthlyNetIncome
       : 0;
 
     return (
-      <Card className="border border-emerald-500/20">
+      <Card className="border-emerald-500/20">
         <View className="flex-row items-center justify-between gap-3 mb-3">
           <View className="flex-1">
             <Text className="text-white text-lg font-semibold">Budget Overview</Text>
@@ -152,11 +155,11 @@ export function BudgetOverviewCard({
           <View className="flex-row justify-between">
             <Text className="text-slate-200 font-medium text-sm">Total Spent</Text>
             <Text className="text-slate-400 font-medium text-sm">
-              ₵{formatCurrency(totals.spentTotal)} / ₵{formatCurrency(totals.monthlyNetIncome)}
+              {totals.spentTotal == null ? "—" : `₵${formatCurrency(totals.spentTotal)}`} / ₵{formatCurrency(totals.monthlyNetIncome)}
             </Text>
           </View>
           <View className="mt-1.5">
-            <ProgressBar value={totalSpentPct} />
+            {exactSpending && <ProgressBar value={totalSpentPct} />}
           </View>
         </View>
 
@@ -164,7 +167,7 @@ export function BudgetOverviewCard({
         <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row items-center gap-2">
           <Lock color="#6B7280" size={14} />
           <Text className="text-slate-500 text-[12px] flex-1">
-            Upgrade to Smart Budget for Needs/Wants/Savings breakdown, health score, and insights.
+            Upgrade for Smart Budget insights.
           </Text>
         </View>
 
@@ -178,8 +181,8 @@ export function BudgetOverviewCard({
             <View className="w-5 h-5 rounded-full bg-emerald-500/20 items-center justify-center">
               <Image source={FAB_AVATAR} style={{ width: 14, height: 14 }} contentFit="contain" />
             </View>
-            <Text className="text-emerald-400 text-sm font-medium flex-1">Ask CediWise AI</Text>
-            <Text className="text-emerald-400 text-xs font-medium">Chat →</Text>
+            <ButtonText className="text-emerald-400 text-sm flex-1">Ask CediWise AI</ButtonText>
+            <ButtonText className="text-emerald-400 text-xs">Chat →</ButtonText>
           </Pressable>
         ) : null}
       </Card>
@@ -188,7 +191,7 @@ export function BudgetOverviewCard({
 
   // ─── Paid user: full view ──────────────────────────
   return (
-    <Card className="border border-emerald-500/20">
+    <Card className="border-emerald-500/20">
       <Animated.View layout={LinearTransition.springify().damping(18).stiffness(150)}>
         <View className="flex-row items-center justify-between gap-3 mb-3">
           <View className="flex-1">
@@ -232,6 +235,7 @@ export function BudgetOverviewCard({
         {healthSummary ? (
           <AnimatedHealthSummary text={healthSummary} />
         ) : null}
+        {!exactSpending ? <Text className="text-amber-300 text-xs mt-2">Totals are updating. Progress is hidden for now.</Text> : null}
 
         {aiSummaryLoading && !aiSummary ? (
           <View className="mt-2 pt-2 border-t border-slate-400/10 flex-row items-center gap-2">
@@ -256,7 +260,7 @@ export function BudgetOverviewCard({
                   onOpenAIChat();
                 }}
                 hitSlop={8}>
-                <Text className="text-emerald-400 text-xs font-medium">Chat →</Text>
+                <ButtonText className="text-emerald-400 text-xs">Chat →</ButtonText>
               </Pressable>
             ) : null}
           </View>
@@ -267,15 +271,15 @@ export function BudgetOverviewCard({
             <View className="flex-row justify-between">
               <Text className="text-slate-200 font-medium text-sm">Needs</Text>
               <Text className="text-slate-400 font-medium text-sm">
-                ₵{formatCurrency(totals.spentByBucket.needs)} / ₵{formatCurrency(totals.needsLimit)}
+                {totals.spentByBucket.needs == null ? "—" : `₵${formatCurrency(totals.spentByBucket.needs)}`} / ₵{formatCurrency(totals.needsLimit)}
               </Text>
             </View>
             <View className="mt-1.5">
-              <ProgressBar
+              {exactSpending && <ProgressBar
                 value={
-                  totals.needsLimit > 0 ? totals.spentByBucket.needs / totals.needsLimit : 0
+                  totals.needsLimit > 0 && totals.spentByBucket.needs != null ? totals.spentByBucket.needs / totals.needsLimit : 0
                 }
-              />
+              />}
             </View>
           </View>
 
@@ -283,15 +287,15 @@ export function BudgetOverviewCard({
             <View className="flex-row justify-between">
               <Text className="text-slate-200 font-medium text-sm">Wants</Text>
               <Text className="text-slate-400 font-medium text-sm">
-                ₵{formatCurrency(totals.spentByBucket.wants)} / ₵{formatCurrency(totals.wantsLimit)}
+                {totals.spentByBucket.wants == null ? "—" : `₵${formatCurrency(totals.spentByBucket.wants)}`} / ₵{formatCurrency(totals.wantsLimit)}
               </Text>
             </View>
             <View className="mt-1.5">
-              <ProgressBar
+              {exactSpending && <ProgressBar
                 value={
-                  totals.wantsLimit > 0 ? totals.spentByBucket.wants / totals.wantsLimit : 0
+                  totals.wantsLimit > 0 && totals.spentByBucket.wants != null ? totals.spentByBucket.wants / totals.wantsLimit : 0
                 }
-              />
+              />}
             </View>
           </View>
 
@@ -299,29 +303,29 @@ export function BudgetOverviewCard({
             <View className="flex-row justify-between">
               <Text className="text-slate-200 font-medium text-sm">Savings</Text>
               <Text className="text-slate-400 font-medium text-sm">
-                ₵{formatCurrency(totals.spentByBucket.savings)} / ₵
+                {totals.spentByBucket.savings == null ? "—" : `₵${formatCurrency(totals.spentByBucket.savings)}`} / ₵
                 {formatCurrency(totals.savingsLimit)}
               </Text>
             </View>
             <View className="mt-1.5">
-              <ProgressBar
+              {exactSpending && <ProgressBar
                 value={
-                  totals.savingsLimit > 0
+                  totals.savingsLimit > 0 && totals.spentByBucket.savings != null
                     ? totals.spentByBucket.savings / totals.savingsLimit
                     : 0
                 }
-              />
+              />}
             </View>
           </View>
         </View>
 
-        <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row justify-between items-center">
-          <View>
+        <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row justify-between items-center gap-3">
+          <View className="flex-1">
             <Text className="text-slate-400 text-sm font-medium">Unspent this month</Text>
             <Text className="text-slate-500 text-[11px] mt-0.5">Auto-rolls to Savings at cycle end</Text>
           </View>
           <Text className="text-emerald-400 font-bold text-base">
-            ₵{formatCurrency(totals.unspentThisMonth)}
+            {totals.unspentThisMonth == null ? "—" : `₵${formatCurrency(totals.unspentThisMonth)}`}
           </Text>
         </View>
       </Animated.View>

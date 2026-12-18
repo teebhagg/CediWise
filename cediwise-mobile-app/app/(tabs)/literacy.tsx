@@ -7,13 +7,27 @@
  * FR-SRC-005: Glossary shortcut card
  */
 
+import { Card } from "@/components/Card";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
   ExpandedHeader,
 } from "@/components/CediWiseHeader";
 import { ModuleCard } from "@/components/features/literacy/ModuleCard";
+import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
+import { BundledContentFreshness } from "@/components/features/literacy/BundledContentFreshness";
+import { LearningPathsButton } from "@/components/features/literacy/LearningPathsButton";
+import { ScamGameButton } from "@/components/features/literacy/ScamGameButton";
+import { ButtonText } from "@/components/ButtonText";
+import {
+  getExpandedHeaderNativeScrollPaddingTop,
+  getNativeExpandedHeaderSnapProps,
+  getNativeHeaderScrollInsetAdjustmentBehavior,
+  usesIOS26NativeHeader,
+} from "@/utils/screenHeaderInsets";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { LEVEL_LABELS, MODULES } from "@/constants/literacy";
+import { GLOSSARY } from "@/constants/glossary";
 import type { ModuleDifficulty } from "@/types/literacy";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { useLessons } from "@/hooks/useLessons";
@@ -22,27 +36,26 @@ import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
 import { BookMarked, ChevronRight, WifiOff } from "lucide-react-native";
 import React, { useCallback } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import { TourZone, useTour } from "react-native-lumen";
-import Animated, {
-  FadeInDown,
-  useAnimatedScrollHandler,
-  useSharedValue,
-} from "react-native-reanimated";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { TourZone, } from "react-native-lumen";
+import { useTourScrollRef } from "@/hooks/useTourScrollRef";
+import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 // ─── Main Tab Screen ──────────────────────────────────────────────────────────
 
 export default function LiteracyScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { isConnected } = useConnectivity();
   const { loading } = useLessons();
-  const { scrollViewRef } = useTour();
-  const { isCompleted } = useProgress();
+  const { setScrollRef } = useTourScrollRef();
+  const { isCompleted, loadStatus, loadError, lastLoadedAt, refetch } = useProgress();
+  const progressAvailable = loadStatus === "loaded" || lastLoadedAt !== null;
+  const progressLabel = loadStatus === "loading" ? "Loading progress…" : "Progress unavailable";
   const insets = useSafeAreaInsets();
-  const scrollY = useSharedValue(0);
-  const scrollHandler = useAnimatedScrollHandler((event) => {
-    scrollY.value = event.contentOffset.y;
-  });
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
 
   const renderModuleItem = useCallback(
     ({
@@ -61,6 +74,8 @@ export default function LiteracyScreen() {
           module={module}
           completedCount={completedCount}
           totalCount={totalCount}
+          progressAvailable={progressAvailable}
+          progressLabel={progressLabel}
           index={index}
         />
       );
@@ -79,7 +94,7 @@ export default function LiteracyScreen() {
       }
       return card;
     },
-    [isCompleted],
+    [isCompleted, progressAvailable, progressLabel],
   );
 
   return (
@@ -88,6 +103,7 @@ export default function LiteracyScreen() {
         scrollY={scrollY}
         title="Learn"
         subtitle="Financial literacy tailored for Ghana"
+        expandedCentered={false}
         actions={[
           isConnected === false && (
             <View
@@ -100,28 +116,44 @@ export default function LiteracyScreen() {
         ].filter(Boolean)}
       />
       <Animated.ScrollView
-        ref={scrollViewRef}
+        ref={setScrollRef}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={[0, DEFAULT_EXPANDED_HEIGHT - DEFAULT_STANDARD_HEIGHT]}
+        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
+        {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         style={styles.homeScroll}
         contentContainerStyle={[
           styles.homeContent,
           {
-            paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 24,
+            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+              expandedHeight,
+              contentGap: 12,
+            }),
             paddingBottom: insets.bottom + 100,
             gap: 24,
           },
         ]}
-        showsVerticalScrollIndicator={false}>
-        <View style={{ gap: 24, marginTop: 8 }}>
+        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
+        <View style={{ gap: 24 }}>
+          <ProgressLoadNotice
+            loadStatus={loadStatus}
+            loadError={loadError}
+            lastLoadedAt={lastLoadedAt}
+            onRetry={() => void refetch()}
+          />
+
+          <BundledContentFreshness />
+          <LearningPathsButton />
+          <ScamGameButton />
+
           {/* Glossary shortcut */}
           <TourZone
             stepKey="literacy-glossary"
             name="Glossary Shortcuts"
-            description="75 Ghana-specific terms, A–Z. Tap to browse the financial glossary."
+            description={`${GLOSSARY.length} Ghana-specific terms, A–Z. Tap to browse the financial glossary.`}
             shape="rounded-rect"
             borderRadius={16}
             style={{ width: "100%" }}>
@@ -129,27 +161,27 @@ export default function LiteracyScreen() {
               collapsable={false}
               entering={FadeInDown.delay(120).duration(300).springify()}>
               <Pressable
-                style={({ pressed }) => [
-                  styles.glossaryCard,
-                  pressed && styles.glossaryCardPressed,
-                ]}
+                className="w-full"
+                style={({ pressed }) => pressed && styles.glossaryCardPressed}
                 onPress={() => {
                   Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
                   router.push("/literacy/glossary");
                 }}
                 hitSlop={8}>
+                <Card tone="warning" padding="sm" style={styles.glossaryCard}>
                 <View style={styles.glossaryCardLeft}>
                   <BookMarked size={20} color="#C9A84C" />
                   <View style={styles.glossaryCardText}>
-                    <Text style={styles.glossaryCardTitle}>
+                    <ButtonText style={styles.glossaryCardTitle}>
                       Financial Glossary
-                    </Text>
-                    <Text style={styles.glossaryCardSubtitle}>
-                      75 Ghana-specific terms, A–Z
-                    </Text>
+                    </ButtonText>
+                    <ButtonText style={styles.glossaryCardSubtitle}>
+                      {GLOSSARY.length} Ghana-specific terms, A–Z
+                    </ButtonText>
                   </View>
                 </View>
                 <ChevronRight size={18} color="#C9A84C" />
+                </Card>
               </Pressable>
             </Animated.View>
           </TourZone>
@@ -193,9 +225,7 @@ export default function LiteracyScreen() {
                   <View key={level} style={{ width: "100%", gap: 12 }}>
                     <Animated.View
                       collapsable={false}
-                      entering={FadeInDown.delay(200 + globalIndex * 40)
-                        .duration(300)
-                        .springify()}
+                      entering={FadeInDown.delay(Math.min(globalIndex * 30, 150)).duration(220)}
                       style={styles.levelHeader}>
                       <Text style={styles.levelLabel}>
                         {LEVEL_LABELS[level]}
@@ -288,12 +318,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    backgroundColor: "rgba(201,168,76,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(201,168,76,0.2)",
-    borderRadius: 24,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
     marginBottom: 4,
   },
   glossaryCardPressed: { opacity: 0.8 },

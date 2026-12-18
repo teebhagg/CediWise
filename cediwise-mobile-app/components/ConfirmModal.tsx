@@ -24,6 +24,9 @@ export function ConfirmModal({
   onClose,
   onConfirm,
 }: ConfirmModalProps) {
+  // Actions that lose data take the danger colour, not the app's green.
+  const destructive = /^(delete|remove|reset|clear)\b/i.test(confirmLabel);
+
   return (
     <AppDialog
       visible={visible}
@@ -34,6 +37,8 @@ export function ConfirmModal({
       title={title}
       description={description}
       primaryLabel={confirmLabel}
+      primaryButtonClassName={destructive ? 'bg-danger' : undefined}
+      primaryLabelClassName={destructive ? 'text-danger-foreground' : undefined}
       onPrimary={onConfirm}
       secondaryLabel={cancelLabel}
       onSecondary={onClose}

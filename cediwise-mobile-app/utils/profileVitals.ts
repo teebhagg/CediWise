@@ -6,6 +6,16 @@ import type {
   SpendingStyle,
   FinancialPriority,
 } from "@/types/budget";
+import type { Draft } from "@/components/features/vitals/types";
+import { isValidBudgetSplit } from "@/components/features/vitals/resolveBudgetSplit";
+import {
+  getAccountOnboardingRecord,
+  fetchVitalsSkippedRemote,
+  retryPendingVitalsSkipSync,
+  setAccountVitalsSkipped,
+  writeAccountOnboardingRecordLocal,
+} from "@/utils/onboardingState";
+import { readProfileFields } from "./profileRead";
 
 export type PersonalizationStrategy = "survival" | "balanced" | "aggressive";
 export type UtilitiesMode = "general" | "precise";
@@ -46,6 +56,24 @@ export type ProfileVitals = {
 const STATUS_KEY_PREFIX = "@cediwise_personalization_status:";
 const DRAFT_KEY_PREFIX = "@cediwise_vitals_draft:";
 const VITALS_KEY_PREFIX = "@cediwise_profile_vitals:";
+const POST_AUTH_REMOTE_TIMEOUT_MS = 1_500;
+
+async function withPostAuthTimeout<T>(request: Promise<T>): Promise<T> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      request,
+      new Promise<T>((_, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error("Post-login personalization check timed out")),
+          POST_AUTH_REMOTE_TIMEOUT_MS,
+        );
+      }),
+    ]);
+  } finally {
+    if (timeout) clearTimeout(timeout);
+  }
+}
 
 async function isValueFirstOnboardingEnabled(_userId: string): Promise<boolean> {
   return process.env.EXPO_PUBLIC_VALUE_FIRST_ONBOARDING_V1 === "true";
@@ -65,6 +93,8 @@ function vitalsKey(userId: string) {
 
 export type PersonalizationStatusCache = {
   setupCompleted: boolean;
+  /** Whether setup has been acknowledged by the server on this account. */
+  serverSetupCompleted: boolean;
   updatedAt: string; // ISO
   /** When true, user chose "Skip (use general plan)" and should not be sent to vitals again. */
   skippedVitals?: boolean;
@@ -74,6 +104,82 @@ export type ProfileVitalsCache = {
   vitals: ProfileVitals;
   updatedAt: string; // ISO
 };
+
+function isVitalsDraft(value: unknown): value is Draft {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const draft = value as Record<string, unknown>;
+  const choices = (items: string[]) => (item: unknown) =>
+    item === null || (typeof item === "string" && items.includes(item));
+  const validStrings = (item: unknown) =>
+    Array.isArray(item) && item.every((entry) => typeof entry === "string");
+  const validCategories = (item: unknown) => {
+    if (!Array.isArray(item)) return false;
+    return item.every((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+      const row = entry as Record<string, unknown>;
+      return typeof row.name === "string" &&
+        typeof row.bucket === "string" && ["needs", "wants", "savings"].includes(row.bucket) &&
+        typeof row.limit === "number" && Number.isFinite(row.limit);
+    });
+  };
+  const validRecurring = (item: unknown) => {
+    if (!Array.isArray(item)) return false;
+    return item.every((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) return false;
+      const row = entry as Record<string, unknown>;
+      return typeof row.id === "string" && typeof row.name === "string" &&
+        typeof row.bucket === "string" && ["needs", "wants"].includes(row.bucket) &&
+        typeof row.amount === "string";
+    });
+  };
+  const validSplit = (item: unknown) => {
+    if (item === null) return true;
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const split = item as Record<string, unknown>;
+    return isValidBudgetSplit(split);
+  };
+
+  return Number.isInteger(draft.step) && Number(draft.step) >= 0 && Number(draft.step) <= 2 &&
+    typeof draft.stableSalary === "string" && typeof draft.autoTax === "boolean" &&
+    typeof draft.paydayDay === "number" && Number.isFinite(draft.paydayDay) &&
+    ["weekly", "bi_weekly", "monthly"].includes(String(draft.incomeFrequency)) &&
+    choices(["student", "young_professional", "family", "retiree"])(draft.lifeStage) &&
+    choices(["conservative", "moderate", "liberal"])(draft.spendingStyle) &&
+    choices(["debt_payoff", "savings_growth", "lifestyle", "balanced"])(draft.financialPriority) &&
+    validStrings(draft.interests) && validStrings(draft.priorityExpenses) &&
+    ["smart", "balanced", "moderate", "survival", "aggressive_savings"].includes(String(draft.selectedTemplate)) &&
+    validRecurring(draft.recurringExpenses) &&
+    choices(["emergency_fund", "project", "investment"])(draft.goalType) &&
+    typeof draft.goalAmount === "string" && typeof draft.goalTimeline === "string" &&
+    typeof draft.aiSuggestionsApplied === "boolean" && validCategories(draft.aiCategories) &&
+    validSplit(draft.aiBudgetSplit) &&
+    (draft.customBudgetSplit === undefined || validSplit(draft.customBudgetSplit));
+}
+
+export async function readVitalsDraftCache(userId: string): Promise<Draft | null> {
+  try {
+    const raw = await AsyncStorage.getItem(vitalsDraftKey(userId));
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const cache = parsed as Record<string, unknown>;
+    return cache.version === 1 && isVitalsDraft(cache.draft) ? cache.draft : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function writeVitalsDraftCache(userId: string, draft: Draft): Promise<void> {
+  await AsyncStorage.setItem(vitalsDraftKey(userId), JSON.stringify({
+    version: 1,
+    updatedAt: new Date().toISOString(),
+    draft,
+  }));
+}
+
+export async function clearVitalsDraftCache(userId: string): Promise<void> {
+  await AsyncStorage.removeItem(vitalsDraftKey(userId));
+}
 
 export async function readPersonalizationStatusCache(
   userId: string
@@ -86,6 +192,10 @@ export async function readPersonalizationStatusCache(
     if (typeof parsed?.updatedAt !== "string") return null;
     return {
       ...parsed,
+      serverSetupCompleted:
+        typeof parsed.serverSetupCompleted === "boolean"
+          ? parsed.serverSetupCompleted
+          : parsed.setupCompleted,
       skippedVitals: parsed.skippedVitals === true,
     };
   } catch {
@@ -96,10 +206,15 @@ export async function readPersonalizationStatusCache(
 export async function writePersonalizationStatusCache(
   userId: string,
   setupCompleted: boolean,
-  options?: { skippedVitals?: boolean }
+  options?: {
+    skippedVitals?: boolean;
+    serverSetupCompleted?: boolean;
+    required?: boolean;
+  }
 ): Promise<void> {
   const payload: PersonalizationStatusCache = {
     setupCompleted,
+    serverSetupCompleted: options?.serverSetupCompleted ?? setupCompleted,
     updatedAt: new Date().toISOString(),
     ...(options?.skippedVitals !== undefined && {
       skippedVitals: options.skippedVitals,
@@ -107,8 +222,8 @@ export async function writePersonalizationStatusCache(
   };
   try {
     await AsyncStorage.setItem(statusKey(userId), JSON.stringify(payload));
-  } catch {
-    // ignore
+  } catch (error) {
+    if (options?.required) throw error;
   }
 }
 
@@ -129,7 +244,8 @@ export async function readProfileVitalsCache(
 
 export async function writeProfileVitalsCache(
   userId: string,
-  vitals: ProfileVitals
+  vitals: ProfileVitals,
+  options?: { required?: boolean },
 ): Promise<void> {
   const payload: ProfileVitalsCache = {
     vitals,
@@ -137,8 +253,8 @@ export async function writeProfileVitalsCache(
   };
   try {
     await AsyncStorage.setItem(vitalsKey(userId), JSON.stringify(payload));
-  } catch {
-    // ignore
+  } catch (error) {
+    if (options?.required) throw error;
   }
 }
 
@@ -161,19 +277,84 @@ export async function getPostAuthRoute(
   if (valueFirstOnboarding) return "/(tabs)";
 
   const cached = await readPersonalizationStatusCache(userId);
-  if (cached?.setupCompleted || cached?.skippedVitals) return "/(tabs)";
+  if (cached?.setupCompleted) return "/(tabs)";
+  let localOnboarding: Awaited<ReturnType<typeof getAccountOnboardingRecord>>;
+  try {
+    localOnboarding = await withPostAuthTimeout(getAccountOnboardingRecord(userId));
+  } catch {
+    // The saved account is valid, but setup state is unknown. Let Home show a
+    // retryable profile-unavailable state instead of sending the user through setup.
+    return "/(tabs)";
+  }
+  if (localOnboarding.vitalsSkippedSyncPending) {
+    void retryPendingVitalsSkipSync(userId);
+    if (localOnboarding.vitalsSkipped) return "/(tabs)";
+  }
+  try {
+    const remoteSkip = localOnboarding.vitalsSkippedSyncPending
+      ? null
+      : await withPostAuthTimeout(fetchVitalsSkippedRemote(userId));
+    if (remoteSkip === true) {
+      const localRecord = await getAccountOnboardingRecord(userId);
+      await writeAccountOnboardingRecordLocal({
+        ...localRecord,
+        vitalsSkipped: true,
+        vitalsSkippedSyncPending: false,
+      });
+      await writePersonalizationStatusCache(userId, false, {
+        skippedVitals: true,
+        serverSetupCompleted: false,
+      });
+      return "/(tabs)";
+    }
+    if (remoteSkip === false && !localOnboarding.vitalsSkippedSyncPending && localOnboarding.vitalsSkipped) {
+      await writeAccountOnboardingRecordLocal({
+        ...localOnboarding,
+        vitalsSkipped: false,
+      });
+      await writePersonalizationStatusCache(userId, false, {
+        skippedVitals: false,
+        serverSetupCompleted: false,
+      });
+    } else if (!localOnboarding.vitalsSkippedSyncPending && remoteSkip === null &&
+      (localOnboarding.vitalsSkipped || cached?.skippedVitals)) {
+      if (cached?.skippedVitals && !localOnboarding.vitalsSkipped) {
+        void setAccountVitalsSkipped(userId, true);
+      }
+      return "/(tabs)";
+    }
+    if (remoteSkip === false && !localOnboarding.vitalsSkippedSyncPending && cached?.skippedVitals) {
+      await writePersonalizationStatusCache(userId, false, {
+        skippedVitals: false,
+        serverSetupCompleted: false,
+      });
+    }
+  } catch {
+    // Fall through to the account's local setup/profile state.
+    if (!localOnboarding.vitalsSkippedSyncPending &&
+      (localOnboarding.vitalsSkipped || cached?.skippedVitals)) {
+      if (cached?.skippedVitals && !localOnboarding.vitalsSkipped) {
+        void setAccountVitalsSkipped(userId, true);
+      }
+      return "/(tabs)";
+    }
+  }
   const retryDelayMs = 800;
   for (let attempt = 0; attempt <= 1; attempt++) {
     try {
-      const status = await fetchPersonalizationStatusRemote(userId);
-      await writePersonalizationStatusCache(userId, status.setupCompleted);
+      const status = await withPostAuthTimeout(fetchPersonalizationStatusRemote(userId));
+      await writePersonalizationStatusCache(userId, status.setupCompleted, {
+        serverSetupCompleted: status.setupCompleted,
+      });
       return status.setupCompleted ? "/(tabs)" : "/vitals";
     } catch {
       if (attempt === 0) {
         await new Promise((r) => setTimeout(r, retryDelayMs));
         continue;
       }
-      return "/vitals";
+      // A failed read is not evidence that this is a new user. Home can keep
+      // the session available and offer a profile refresh when connectivity returns.
+      return "/(tabs)";
     }
   }
   return "/vitals";
@@ -186,11 +367,7 @@ export async function fetchPersonalizationStatusRemote(
   setupCompleted: boolean;
 }> {
   if (!supabase) throw new Error("Supabase not configured");
-  const { data, error } = await supabase
-    .from("profiles")
-    .select("setup_completed")
-    .eq("id", userId)
-    .maybeSingle();
+  const { data, error } = await readProfileFields(userId, ["setup_completed"]);
 
   if (error) throw error;
   if (!data) return { exists: false, setupCompleted: false };
@@ -201,38 +378,7 @@ export async function fetchProfileVitalsRemote(
   userId: string
 ): Promise<ProfileVitals | null> {
   if (!supabase) throw new Error("Supabase not configured");
-  const { data, error } = await supabase
-    .from("profiles")
-    .select(
-      [
-        "setup_completed",
-        "payday_day",
-        "interests",
-        "stable_salary",
-        "auto_tax",
-        "side_income",
-        "rent",
-        "tithe_remittance",
-        "debt_obligations",
-        "utilities_mode",
-        "utilities_total",
-        "utilities_ecg",
-        "utilities_water",
-        "primary_goal",
-        "strategy",
-        "needs_pct",
-        "wants_pct",
-        "savings_pct",
-        "life_stage",
-        "spending_style",
-        "financial_priority",
-        "income_frequency",
-        "dependents_count",
-        "profile_version",
-      ].join(",")
-    )
-    .eq("id", userId)
-    .maybeSingle();
+  const { data, error } = await readProfileFields(userId, ["setup_completed", "payday_day", "interests", "stable_salary", "auto_tax", "side_income", "rent", "tithe_remittance", "debt_obligations", "utilities_mode", "utilities_total", "utilities_ecg", "utilities_water", "primary_goal", "strategy", "needs_pct", "wants_pct", "savings_pct", "life_stage", "spending_style", "financial_priority", "income_frequency", "dependents_count", "profile_version"]);
 
   if (error) throw error;
   if (!data) return null;

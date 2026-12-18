@@ -1,5 +1,6 @@
 import { BottomCTA } from './BottomCTA'
 import { FeatureSwitcher } from './FeatureSwitcher'
+import { GuidedProductPreview } from './GuidedProductPreview'
 import { HomeFaq } from './HomeFaq'
 import { Hero } from './Hero'
 import { IntroVideo } from './IntroVideo'
@@ -13,6 +14,7 @@ export function LandingPage() {
         <Hero />
         <IntroVideo />
         <FeatureSwitcher />
+        <GuidedProductPreview />
         <Pricing />
         <HomeFaq />
         <BottomCTA />

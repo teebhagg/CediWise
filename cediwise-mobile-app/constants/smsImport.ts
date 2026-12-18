@@ -1,5 +1,7 @@
 /** MoMo SMS import — API URL, sync window, sender heuristics, feature flag env key. */
 
+import { Platform } from "react-native";
+
 /** Limit background catch-up and default scans to the recent 48-hour window. */
 export const SMS_IMPORT_SYNC_WINDOW_MS = 48 * 60 * 60 * 1000;
 
@@ -25,9 +27,9 @@ export const MOMO_SMS_LIVE_IMPORT_FLAG = "momo_sms_live_import" as const;
 
 export const SMS_TRACKING_STORAGE_KEY = "@cediwise/sms_tracking_v1";
 
-/**
- * Sender address substrings for Ghana MoMo alert SMS (case-insensitive).
- * Includes carrier names and common short-code patterns.
+/** Current product labels plus retained legacy labels observed in Ghana MoMo alerts.
+ * Sender matching uses exact canonical equality; these labels alone never qualify a
+ * message without a provider-specific transaction body.
  */
 export const ALL_MOMO_NETWORKS = ["mtn_momo", "telecel_cash", "at_money"] as const;
 
@@ -60,19 +62,37 @@ export function getScanButtonState(
 
 export const PASTE_TOO_SHORT_MESSAGE = "Paste the full SMS text";
 
-export const MOMO_SENDER_HINTS = [
-  "MTN",
-  "MOMO",
-  "TELECEL",
-  "T-CASH",
-  "TCASH",
-  "VODAFONE",
-  "AIRTELTIGO",
-  "AT MONEY",
-  "AT-MONEY",
-  "MOBILE MONEY",
-  "MOBILEMONEY",
-] as const;
+export const MOMO_SENDER_ALIASES = {
+  mtn_momo: [
+    "MTN",
+    "MTN MOMO",
+    "MTN-MOMO",
+    "MTN MOBILE MONEY",
+    "MTN-MOBILE-MONEY",
+    "MOBILE MONEY",
+    "MOBILEMONEY",
+  ],
+  telecel_cash: [
+    "TELECEL",
+    "TELECEL CASH",
+    "TELECEL-CASH",
+    "T-CASH",
+    "T CASH",
+    "TCASH",
+    "VODAFONE",
+    "VODAFONE CASH",
+    "VODAFONE-CASH",
+  ],
+  at_money: [
+    "AT MONEY",
+    "AT-MONEY",
+    "AIRTELTIGO",
+    "AIRTEL-TIGO",
+    "AIRTELTIGO MONEY",
+    "AIRTELTIGO-MONEY",
+    "AIRTEL-TIGO-MONEY",
+  ],
+} as const;
 
 export function getSmsImportApiUrl(): string {
   const configured = process.env.EXPO_PUBLIC_SMS_IMPORT_URL?.trim();
@@ -87,7 +107,13 @@ export function getSmsImportApiUrl(): string {
  */
 export const ANDROID_AUTOMATIC_CAPTURE_ENABLED = false;
 
+/**
+ * Each platform has its own release switch: Android's needs Google's SMS approval,
+ * while iPhone only receives what the user's own Shortcuts automation sends.
+ */
 export function isMoMoSmsLiveImportEnvEnabled(): boolean {
-  const raw = process.env.EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT;
+  const raw = Platform.OS === "ios"
+    ? process.env.EXPO_PUBLIC_MOMO_IOS_AUTO_IMPORT
+    : process.env.EXPO_PUBLIC_MOMO_SMS_LIVE_IMPORT;
   return raw === "1" || raw === "true";
 }

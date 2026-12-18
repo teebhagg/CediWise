@@ -137,6 +137,9 @@ export default async function UserDetailPage({
           </p>
         </div>
         <div className="ml-auto flex gap-2">
+          <Link href={`/support-cases?userId=${encodeURIComponent(id)}`}>
+            <Button variant="outline">Open support case</Button>
+          </Link>
           {isPhoneAuth && (user.phone || primary) ? (
             <SmsComposerDialog
               triggerLabel="Send SMS"

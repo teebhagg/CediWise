@@ -16,7 +16,7 @@ export type EmailTemplateKey =
   | "customer_checkin"
   | "maintenance_notice"
   | "educational_tip";
-export type EmailAudienceType = "single" | "selected_users" | "feedback_reply";
+export type EmailAudienceType = "single" | "selected_users" | "feedback_reply" | "newsletter";
 export type EmailSource =
   | "users_tab"
   | "user_profile"
@@ -25,6 +25,7 @@ export type EmailSource =
 
 export type EmailRecipientInput = {
   userId?: string;
+  newsletterSubscriberId?: string;
   email: string;
   name?: string;
 };
@@ -70,7 +71,7 @@ export type EmailRecipientRow = {
   user_id: string | null;
   email: string;
   recipient_name: string | null;
-  delivery_status: "queued" | "sent" | "failed" | "bounced" | "complained";
+  delivery_status: "queued" | "sent" | "failed" | "bounced" | "complained" | "suppressed";
   provider_message_id: string | null;
   error_code: string | null;
   error_message: string | null;
@@ -190,6 +191,7 @@ function validateInput(input: QueueEmailCampaignInput) {
 }
 
 export async function buildRecipientsFromUserIds(userIds: Array<string>) {
+  await requireAdminUser();
   const ids = Array.from(new Set(userIds.filter(Boolean)));
   if (ids.length === 0)
     return {
@@ -232,6 +234,7 @@ export async function buildRecipientsFromUserIds(userIds: Array<string>) {
 }
 
 export async function buildRecipientFromFeedback(feedbackId: string) {
+  await requireAdminUser();
   const admin = createAdminClient();
   const { data, error } = await admin
     .from("feedback")
@@ -245,12 +248,80 @@ export async function buildRecipientFromFeedback(feedbackId: string) {
   const email = normalizeEmail(data.email);
   if (!isValidEmail(email)) throw new Error("Feedback email is invalid");
 
-  return { userId: undefined, email, name: undefined } as EmailRecipientInput;
+  // Feedback is submitted with only an email address. Resolve it against Auth
+  // here, rather than in the browser, so the greeting is based on trusted data.
+  const perPage = 1000;
+  let page = 1;
+
+  while (true) {
+    const { data: authData, error: authError } = await admin.auth.admin.listUsers({
+      page,
+      perPage,
+    });
+
+    // A name is optional; a lookup failure must not stop an admin replying to
+    // valid feedback.
+    if (authError) break;
+
+    const matchedUser = authData.users.find(
+      (authUser) => normalizeEmail(authUser.email ?? "") === email,
+    );
+    if (matchedUser) {
+      const meta = (matchedUser as { user_metadata?: Record<string, unknown> })
+        .user_metadata;
+      const fullName = meta?.full_name;
+      const name = meta?.name;
+      const recipientName =
+        (typeof fullName === "string" && fullName.trim()) ||
+        (typeof name === "string" && name.trim()) ||
+        undefined;
+
+      return {
+        userId: matchedUser.id,
+        email,
+        name: recipientName,
+      } satisfies EmailRecipientInput;
+    }
+
+    if (authData.users.length < perPage) break;
+    page += 1;
+  }
+
+  return { userId: undefined, email, name: undefined } satisfies EmailRecipientInput;
+}
+
+export async function buildNewsletterRecipients() {
+  await requireAdminUser();
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("newsletter_subscribers")
+    .select("id,email")
+    .eq("status", "active")
+    .order("created_at", { ascending: false });
+  if (error) throw new Error(error.message);
+
+  return (data ?? []).map((subscriber) => ({
+    newsletterSubscriberId: subscriber.id,
+    email: normalizeEmail(subscriber.email),
+  })) satisfies Array<EmailRecipientInput>;
 }
 
 export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
   const user = await requireAdminUser();
-  const validated = validateInput(input);
+  const isFeedbackReply =
+    input.audienceType === "feedback_reply" && input.source === "app_feedback";
+  if (isFeedbackReply && !input.sourceFeedbackId) {
+    throw new Error("Feedback replies require a feedback source ID");
+  }
+
+  // Resolve the feedback recipient on the server. This ensures the name and
+  // user ID come from the matching Auth user, not from client-provided input.
+  const recipients = isFeedbackReply
+    ? [await buildRecipientFromFeedback(input.sourceFeedbackId!)]
+    : input.audienceType === "newsletter"
+      ? await buildNewsletterRecipients()
+      : input.recipients;
+  const validated = validateInput({ ...input, recipients });
   const admin = createAdminClient();
 
   const { data: campaign, error: campaignError } = await admin
@@ -284,6 +355,7 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
   const recipientRows = validated.recipients.map((recipient) => ({
     campaign_id: campaign.id,
     user_id: recipient.userId ?? null,
+    newsletter_subscriber_id: recipient.newsletterSubscriberId ?? null,
     email: recipient.email,
     recipient_name: recipient.name ?? null,
     delivery_status: "queued",

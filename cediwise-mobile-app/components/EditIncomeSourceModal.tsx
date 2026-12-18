@@ -1,12 +1,8 @@
 import * as Haptics from 'expo-haptics';
 import { Banknote } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import {
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 import { AppDialog } from '@/components/AppDialog';
 import type { IncomeSourceType } from '../types/budget';

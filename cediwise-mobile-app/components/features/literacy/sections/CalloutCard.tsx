@@ -1,7 +1,10 @@
 import type { LessonSection } from "@/types/literacy";
 import { AlertTriangle, Gavel, Lightbulb, TrendingUp } from "lucide-react-native";
 import React from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
+import { Surface } from "heroui-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 type CalloutType = "callout_stat" | "callout_tip" | "callout_warning" | "callout_law";
 
@@ -61,15 +64,10 @@ export function CalloutCard({ section }: CalloutCardProps) {
   };
 
   return (
-    <View
-      style={[
+    <Card padding="sm" style={[
         styles.container,
-        {
-          borderLeftColor: config.borderColor,
-          backgroundColor: config.bgColor,
-        },
-      ]}
-    >
+        { borderLeftColor: config.borderColor, backgroundColor: config.bgColor },
+      ]}>
       <View style={styles.header}>
         <Icon size={16} color={config.iconColor} />
         <Text style={[styles.label, { color: config.iconColor }]}>
@@ -90,18 +88,12 @@ export function CalloutCard({ section }: CalloutCardProps) {
           </Text>
         </Pressable>
       )}
-    </View>
+    </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    borderLeftWidth: 3,
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    marginVertical: 6,
-  },
+  container: { marginVertical: 6 },
   header: {
     flexDirection: "row",
     alignItems: "center",

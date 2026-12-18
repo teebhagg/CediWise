@@ -1,6 +1,8 @@
 import { useEffect, useRef } from "react";
+import { useBudgetStore } from "@/stores/budgetStore";
 import { useBudget } from "@/hooks/useBudget";
 import { useProfileVitals } from "@/hooks/useProfileVitals";
+import { useTaxConfig } from "@/hooks/useTaxConfig";
 import { runBudgetPreferenceBootstrapCore } from "@/utils/budgetPreferenceBootstrapCore";
 
 /**
@@ -10,6 +12,7 @@ import { runBudgetPreferenceBootstrapCore } from "@/utils/budgetPreferenceBootst
  */
 export function useBudgetPreferenceBootstrap(userId: string | null | undefined) {
   const profileVitals = useProfileVitals(userId);
+  const taxConfig = useTaxConfig();
   const {
     state,
     isLoading,
@@ -20,6 +23,14 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
     recalculateBudget,
     reload,
   } = useBudget(userId ?? null);
+
+  const hydrationStatus = useBudgetStore((s) => s.hydrationStatus);
+  // Only a read of the server (or knowing it is unreachable) settles the check;
+  // "error" stays unsettled so a failed read never leads to a duplicate cycle.
+  const remoteHydrationSettled =
+    !!userId &&
+    hydrationStatus.userId === userId &&
+    ["partial", "complete", "unavailable"].includes(hydrationStatus.status);
 
   const inFlightRef = useRef(false);
 
@@ -34,10 +45,12 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
       budgetLoading: isLoading,
       pendingCount,
       state,
-      setupBudget,
+      taxConfig,
+      remoteHydrationSettled,
+      setupBudget: async (params) => { await setupBudget(params); },
       addIncomeSource,
       updateIncomeSource,
-      recalculateBudget,
+      recalculateBudget: async () => { await recalculateBudget(); },
       reload,
     });
     return () => {
@@ -50,6 +63,8 @@ export function useBudgetPreferenceBootstrap(userId: string | null | undefined) 
     profileVitals.vitals,
     pendingCount,
     state,
+    taxConfig,
+    remoteHydrationSettled,
     setupBudget,
     addIncomeSource,
     updateIncomeSource,

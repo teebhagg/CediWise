@@ -1,11 +1,10 @@
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BackButton } from '@/components/BackButton';
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from '@/components/CediWiseHeader';
-import { BudgetEngineModeList } from '@/components/features/budget/BudgetEngineModeList';
-import { BudgetEnforcementList } from '@/components/features/budget/BudgetEnforcementList';
+import { BudgetAutomationList } from '@/components/features/budget/BudgetAutomationList';
 import { BudgetNwsAdjustSheet } from '@/components/features/budget/BudgetNwsAdjustSheet';
 import { BudgetModals } from '@/components/features/budget/BudgetModals';
-import { BudgetPersonalizationCard } from '@/components/features/budget/BudgetPersonalizationCard';
 import { DeleteAllBudgetDataModal } from '@/components/features/budget/DeleteAllBudgetDataModal';
 import { useBudgetScreenState } from '@/components/features/budget/useBudgetScreenState';
 import { useTourContext } from '@/contexts/TourContext';
@@ -14,9 +13,12 @@ import { useAuth } from '@/hooks/useAuth';
 import { clearOnboardingLocalCache } from '@/utils/onboardingState';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
-import { Settings, Sparkles, Trash2 } from 'lucide-react-native';
+import { ListGroup, PressableFeedback, Separator } from 'heroui-native';
+import { ChevronRight, Sparkles, Trash2 } from 'lucide-react-native';
+import { formatCurrency } from '@/utils/formatCurrency';
 import { useState } from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const AUTH_STORAGE_KEYS = [
@@ -29,13 +31,41 @@ function authStorageKeyMatches(key: string): boolean {
   return AUTH_STORAGE_KEYS.some((prefix) => key.includes(prefix));
 }
 
+const SECTION_LABEL_CLASS = 'text-slate-400 text-xs uppercase tracking-wider mb-2.5 ml-1';
+
+function SettingRow({ title, value, onPress }: { title: string; value?: string; onPress: () => void }) {
+  return (
+    <PressableFeedback
+      animation={false}
+      accessibilityRole="button"
+      accessibilityLabel={value ? `${title}, ${value}` : title}
+      onPress={() => {
+        void Haptics.selectionAsync().catch(() => {});
+        onPress();
+      }}>
+      <PressableFeedback.Scale />
+      <PressableFeedback.Ripple />
+      <ListGroup.Item disabled>
+        <ListGroup.ItemContent>
+          <ListGroup.ItemTitle>{title}</ListGroup.ItemTitle>
+          {value ? <ListGroup.ItemDescription className="text-slate-400">{value}</ListGroup.ItemDescription> : null}
+        </ListGroup.ItemContent>
+        <ListGroup.ItemSuffix>
+          <ChevronRight size={18} color="#94A3B8" />
+        </ListGroup.ItemSuffix>
+      </ListGroup.Item>
+    </PressableFeedback>
+  );
+}
+
 export default function BudgetSettingsScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
   const { resetTourSeen } = useTourContext();
   const { showSuccess, showError } = useAppToast();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const { personalization, derived, budget, modals } = useBudgetScreenState();
+  const { derived, budget, modals } = useBudgetScreenState();
   const [showDeleteAllBudgetModal, setShowDeleteAllBudgetModal] = useState(false);
   const headerPadding = DEFAULT_STANDARD_HEIGHT + insets.top;
 
@@ -51,7 +81,7 @@ export default function BudgetSettingsScreen() {
         await AsyncStorage.multiRemove(keysToRemove);
       }
       await clearOnboardingLocalCache(user.id);
-      router.replace("/(tabs)");
+      router.dismissTo("/(tabs)");
       showSuccess(
         "Cleared",
         "App caches were cleared on this device while preserving auth state. Dev testing state is now clean.",
@@ -64,7 +94,7 @@ export default function BudgetSettingsScreen() {
   if (!user?.id) {
     return (
       <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
-        <StandardHeader title="Budget Settings" leading={<BackButton />} centered />
+        <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
         <View className="px-5 py-4" style={{ paddingTop: headerPadding }}>
           <Text className="text-slate-400 mt-8 text-center">Sign in to manage budget settings.</Text>
         </View>
@@ -74,80 +104,51 @@ export default function BudgetSettingsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
-      <StandardHeader title="Budget Settings" leading={<BackButton />} centered />
-      <View className="px-5 pt-2 pb-4" style={{ paddingTop: headerPadding }}>
-        <Text className="text-slate-400 text-sm mt-1">
-          How your budget behaves, your cycle, and data options.
-        </Text>
-      </View>
-
+      <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
       <ScrollView
         className="px-5"
-        contentContainerStyle={{ paddingBottom: 100 }}
-        showsVerticalScrollIndicator={false}
+        contentContainerStyle={{ paddingTop: headerPadding, paddingBottom: 100 }}
+        {...headerScrollIndicator}
       >
-        <View className="gap-4">
-          <BudgetPersonalizationCard
-            userId={user.id}
-            showCta={!personalization.isLoading && !personalization.setupCompleted}
-            showSummary={!!derived.vitalsSummary}
-            vitalsSummary={derived.vitalsSummary}
-          />
-
+        <View className="gap-6 pt-4">
           <View>
-            <Text className="text-slate-400 text-xs uppercase tracking-wider mb-2.5 ml-1">
-              Smart budget behavior
-            </Text>
-            <Text className="text-slate-500 text-sm mb-3 leading-5 px-0.5">
-              Choose how CediWise applies suggestions and moves unspent money to Savings.
-            </Text>
-            <BudgetEngineModeList />
+            <Text className={SECTION_LABEL_CLASS}>Your cycle</Text>
+            <ListGroup variant="tertiary" className="rounded-xl overflow-hidden bg-[rgba(18,22,33,0.9)]">
+              {derived.cycleIsSet && derived.activeCycle ? (
+                <>
+                  <SettingRow
+                    title="Payday"
+                    value={`Day ${derived.activeCycle.paydayDay} of each month`}
+                    onPress={() => modals.setShowEditCycleModal(true)}
+                  />
+                  <Separator className="mx-4" />
+                  <SettingRow
+                    title="Needs / Wants / Savings"
+                    value={[derived.activeCycle.needsPct, derived.activeCycle.wantsPct, derived.activeCycle.savingsPct]
+                      .map((pct) => Math.round(pct * 100))
+                      .join(' / ')}
+                    onPress={() => modals.setShowNwsAdjustSheet(true)}
+                  />
+                  <Separator className="mx-4" />
+                </>
+              ) : null}
+              <SettingRow
+                title="Income and fixed costs"
+                value={derived.vitalsSummary
+                  ? `₵${formatCurrency(derived.vitalsSummary.netIncome)} take-home, ₵${formatCurrency(derived.vitalsSummary.fixedCosts)} fixed`
+                  : 'Set up in about 2 minutes'}
+                onPress={() => router.push('/vitals?mode=edit')}
+              />
+            </ListGroup>
           </View>
 
           <View>
-            <Text className="text-slate-400 text-xs uppercase tracking-wider mb-2.5 ml-1">
-              Take-home pay limits
-            </Text>
-            <Text className="text-slate-500 text-sm mb-3 leading-5 px-0.5">
-              Choose whether plans above your take-home pay are blocked or allowed with a warning.
-            </Text>
-            <BudgetEnforcementList />
+            <Text className={SECTION_LABEL_CLASS}>Automation</Text>
+            <BudgetAutomationList />
           </View>
 
-          {derived.cycleIsSet && derived.activeCycle ? (
-            <Pressable
-              onPress={() => modals.setShowNwsAdjustSheet(true)}
-              className="flex-row items-center justify-between py-4 px-4 rounded-sm bg-slate-500/10 border border-slate-400/20 active:bg-slate-500/20"
-            >
-              <View>
-                <Text className="text-white font-semibold">
-                  Adjust Needs / Wants / Savings
-                </Text>
-                <Text className="text-slate-400 text-sm mt-0.5">
-                  Current: {Math.round(derived.activeCycle.needsPct * 100)} /{' '}
-                  {Math.round(derived.activeCycle.wantsPct * 100)} /{' '}
-                  {Math.round(derived.activeCycle.savingsPct * 100)}
-                </Text>
-              </View>
-              <Settings size={18} color="#94A3B8" />
-            </Pressable>
-          ) : null}
-
-          {derived.cycleIsSet && derived.activeCycle && (
-            <Pressable
-              onPress={() => modals.setShowEditCycleModal(true)}
-              className="flex-row items-center justify-between py-4 px-4 rounded-sm bg-slate-500/10 border border-slate-400/20 active:bg-slate-500/20"
-            >
-              <View>
-                <Text className="text-white font-semibold">Edit payday day</Text>
-                <Text className="text-slate-400 text-sm mt-0.5">
-                  Current: Day {derived.activeCycle.paydayDay}
-                </Text>
-              </View>
-              <Settings size={18} color="#94A3B8" />
-            </Pressable>
-          )}
-
+          <View>
+            <Text className={SECTION_LABEL_CLASS}>Data</Text>
           <Pressable
             onPress={() => setShowDeleteAllBudgetModal(true)}
             className="flex-row items-center justify-between py-4 px-4 rounded-md bg-orange-500/10 border border-orange-500/20 active:bg-orange-500/20"
@@ -159,6 +160,7 @@ export default function BudgetSettingsScreen() {
               </Text>
             </View>
           </Pressable>
+          </View>
 
           {__DEV__ ? (
             <>
@@ -169,7 +171,7 @@ export default function BudgetSettingsScreen() {
                       Haptics.NotificationFeedbackType.Success,
                     ).catch(() => { });
                     await resetTourSeen();
-                    router.replace("/(tabs)");
+                    router.dismissTo("/(tabs)");
                     showSuccess(
                       "Reset",
                       "Onboarding state cleared locally and in your account. Home will reopen for fresh testing.",
@@ -282,7 +284,7 @@ export default function BudgetSettingsScreen() {
         }}
         onComplete={() => {
           setShowDeleteAllBudgetModal(false);
-          setTimeout(() => router.replace('/(tabs)/budget'), 100);
+          setTimeout(() => router.dismissTo('/(tabs)/budget'), 100);
         }}
       />
     </View>

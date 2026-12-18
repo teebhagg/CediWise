@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 
-import type { BudgetState, VaultDeposit, VaultSummary } from "@/types/budget";
+import type { BudgetMutation, BudgetState, VaultDeposit, VaultSummary } from "@/types/budget";
 import {
   enqueueMutation,
   loadBudgetQueue,
@@ -9,12 +9,15 @@ import {
 } from "@/utils/budgetStorage";
 import { flushBudgetQueueUntilMutationIdsCleared } from "@/utils/budgetSync";
 import {
-  computeCycleRolloverDeposit,
+  calculateRolloverAmount,
   computeVaultTotal,
   isCycleEnded,
+  roundMoneyExact,
   sortDepositsVaultLedgerOrder,
 } from "@/utils/vaultCalculator";
+import { readBudgetCycleTotals, readBudgetRolloverIncomeRevision } from "@/utils/budgetAggregateApi";
 import { getMonthlyDisposableIncome } from "@/utils/incomeCalculations";
+import { prorateMonthlyIncomeForCycle } from "@/utils/budgetCycleRollover";
 import { log } from "@/utils/logger";
 import { supabase } from "@/utils/supabase";
 import { getActiveTaxConfig } from "@/utils/taxSync";
@@ -46,7 +49,10 @@ function rowToDeposit(r: Record<string, unknown>): VaultDeposit {
   };
 }
 
-function depositToInsertPayload(d: VaultDeposit): Record<string, unknown> {
+function depositToInsertPayload(
+  d: VaultDeposit,
+  snapshot?: { revision: string; incomeRevision: string; disposableIncome: number },
+): Record<string, unknown> {
   return {
     id: d.id,
     user_id: d.userId,
@@ -56,6 +62,11 @@ function depositToInsertPayload(d: VaultDeposit): Record<string, unknown> {
     note: d.note ?? null,
     deposited_at: d.depositedAt,
     created_at: d.createdAt,
+    ...(snapshot ? {
+      expected_history_revision: snapshot.revision,
+      expected_income_revision: snapshot.incomeRevision,
+      disposable_income: snapshot.disposableIncome,
+    } : {}),
   };
 }
 
@@ -67,7 +78,8 @@ async function mergeRemoteDepositsWithPendingQueue(
   const queue = await loadBudgetQueue(userId);
   const byId = new Map(remote.map((d) => [d.id, { ...d }]));
 
-  for (const it of queue.items) {
+  // The queue is exposed newest-first; replay updates in their FIFO execution order.
+  for (const it of [...queue.items].reverse()) {
     if (it.kind === "update_vault_deposit") {
       const p = it.payload as {
         id: string;
@@ -113,10 +125,12 @@ export type VaultStoreState = {
   summary: VaultSummary | null;
   isLoading: boolean;
   lastSyncedAt: string | null;
+  lastError: string | null;
   logoutEpoch: number;
 };
 
 export type VaultStoreActions = {
+  prepareForUser: (userId: string | null) => void;
   initForUser: (userId: string | null) => Promise<void>;
   refreshFromRemote: () => Promise<void>;
   addCycleRolloverDeposit: (params: {
@@ -124,6 +138,9 @@ export type VaultStoreActions = {
     sourceCycleId: string;
     amount: number;
     note?: string;
+    expectedHistoryRevision: string;
+    expectedIncomeRevision: string;
+    disposableIncome: number;
   }) => Promise<void>;
   setInitialBalance: (amount: number) => Promise<void>;
   recompute: () => void;
@@ -138,15 +155,51 @@ const initialState: VaultStoreState = {
   summary: null,
   isLoading: false,
   lastSyncedAt: null,
+  lastError: null,
   logoutEpoch: 0,
 };
 
-/** Uses disposableIncome − cycle spend (same basis as `createNewCycleImmediate` rollover.savings). */
+const AGGREGATE_MUTATION_KINDS = new Set<BudgetMutation["kind"]>([
+  "insert_transaction", "update_transaction", "delete_transaction",
+  "upsert_category", "delete_category", "archive_category", "update_category_limit",
+  "upsert_income_source", "delete_income_source",
+]);
+
+function hasPendingAggregateMutations(items: readonly BudgetMutation[]): boolean {
+  return items.some((item) => AGGREGATE_MUTATION_KINDS.has(item.kind));
+}
+
+async function readEndedCycleTotals(
+  userId: string,
+  budgetState: BudgetState,
+  candidateCycleIds: string[],
+): Promise<{ revision: string; incomeRevision: string; totalsByCycle: Map<string, string> } | null> {
+  const revision = budgetState.historyCoverage?.revision;
+  if (!revision || !/^\d+$/.test(revision) ||
+      (budgetState.historyCoverage?.state !== "partial" && budgetState.historyCoverage?.state !== "complete")) return null;
+  const store = useBudgetStore.getState();
+  if ((store.userId != null && store.userId !== userId) || (store.draftBatchTransactions?.length ?? 0) > 0 ||
+      hasPendingAggregateMutations(store.queue?.items ?? [])) return null;
+  const before = await loadBudgetQueue(userId);
+  if (hasPendingAggregateMutations(before.items)) return null;
+  const incomeRevision = await readBudgetRolloverIncomeRevision();
+  if (!candidateCycleIds.length) return { revision, incomeRevision, totalsByCycle: new Map() };
+  const result = await readBudgetCycleTotals(candidateCycleIds, revision);
+  const latest = useBudgetStore.getState();
+  if (result.revision !== revision || result.cycles.length !== candidateCycleIds.length ||
+      latest.state?.historyCoverage?.revision !== revision || (latest.draftBatchTransactions?.length ?? 0) > 0 ||
+      hasPendingAggregateMutations(latest.queue?.items ?? [])) return null;
+  const after = await loadBudgetQueue(userId);
+  if (hasPendingAggregateMutations(after.items)) return null;
+  return { revision, incomeRevision, totalsByCycle: new Map(result.cycles.map((cycle) => [cycle.cycleId, cycle.exactTotal ?? String(cycle.total)])) };
+}
+
 function mergeBackfillDeposits(
   existing: VaultDeposit[],
   budgetState: BudgetState,
   disposableIncome: number,
   userId: string,
+  totalSpentByCycle: Map<string, string>,
 ): VaultDeposit[] {
   const sorted = [...budgetState.cycles].sort(
     (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
@@ -164,19 +217,22 @@ function mergeBackfillDeposits(
     if (active && c.id === active.id) continue;
     if (!isCycleEnded(c, now)) continue;
     if (seenCycle.has(c.id)) continue;
-    const res = computeCycleRolloverDeposit(
-      c.id,
-      budgetState.transactions,
+    const totalSpent = totalSpentByCycle.get(c.id);
+    if (totalSpent === undefined) continue;
+    const cycleDisposableIncome = prorateMonthlyIncomeForCycle(
       disposableIncome,
+      c.startDate,
+      c.endDate,
     );
-    if (!res) continue;
+    const amount = calculateRolloverAmount(cycleDisposableIncome, totalSpent);
+    if (amount <= 0) continue;
     // Match `isCycleEnded`: local end-of-day for `endDate`, then ISO for storage.
     const depositedAt = new Date(`${c.endDate}T23:59:59`).toISOString();
     additions.push({
       id: uuidv4(),
       userId,
       source: "cycle_rollover",
-      amount: res.amount,
+      amount,
       sourceCycleId: c.id,
       note: `Cycle ${c.startDate} – ${c.endDate}`,
       depositedAt,
@@ -202,13 +258,33 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
     }));
   },
 
+  prepareForUser: (userId: string | null) => {
+    if (!userId) {
+      get().resetForLogout();
+      return;
+    }
+    if (get().userId === userId) return;
+    set((s) => ({
+      ...initialState,
+      userId,
+      isLoading: true,
+      logoutEpoch: s.logoutEpoch + 1,
+    }));
+  },
+
   initForUser: async (userId: string | null) => {
     if (!userId) {
       get().resetForLogout();
       return;
     }
+    get().prepareForUser(userId);
     const epoch = get().logoutEpoch;
-    set({ userId, isLoading: true });
+    const isCurrent = () => get().logoutEpoch === epoch && get().userId === userId;
+    set({
+      userId,
+      isLoading: true,
+      lastError: null,
+    });
 
     let deposits: VaultDeposit[] = [];
     try {
@@ -219,9 +295,12 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
     } catch {
       deposits = [];
     }
+    const hadCachedDeposits = deposits.length > 0;
 
-    if (get().logoutEpoch !== epoch) return;
+    if (!isCurrent()) return;
 
+    let remoteSynced = false;
+    let remoteWasEmpty = false;
     if (supabase) {
       try {
         const { data, error } = await supabase
@@ -230,52 +309,85 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
           .eq("user_id", userId)
           .order("deposited_at", { ascending: true });
 
-        if (get().logoutEpoch !== epoch) return;
-        if (!error && data?.length) {
-          deposits = data.map((r) => rowToDeposit(r as Record<string, unknown>));
-        }
+        if (!isCurrent()) return;
+        if (error) throw error;
+        if (!Array.isArray(data)) throw new Error("Vault data unavailable");
+        const remote = data.map((r) => rowToDeposit(r as Record<string, unknown>));
+        remoteWasEmpty = remote.length === 0;
+        deposits = await mergeRemoteDepositsWithPendingQueue(userId, remote);
+        if (!isCurrent()) return;
+        remoteSynced = true;
       } catch (e) {
         log.debug("vaultStore.fetch", String(e));
+        if (!isCurrent()) return;
+        set({ lastError: e instanceof Error ? e.message : "Vault refresh failed" });
       }
     }
 
-    if (get().logoutEpoch !== epoch) return;
+    if (!isCurrent()) return;
 
     const budgetState = useBudgetStore.getState().state;
-    if (budgetState?.cycles?.length) {
+    if (budgetState?.cycles?.length && !(remoteWasEmpty && hadCachedDeposits)) {
       try {
         const taxConfig = await getActiveTaxConfig();
-        if (get().logoutEpoch !== epoch) return;
+        if (!isCurrent()) return;
         const recurring = useRecurringExpensesStore.getState().recurringExpenses;
         const { disposableIncome } = getMonthlyDisposableIncome(
           budgetState.incomeSources,
           recurring,
           taxConfig,
         );
-        const backfill = mergeBackfillDeposits(deposits, budgetState, disposableIncome, userId);
-        if (backfill.length) {
+        const activeCycleId = [...budgetState.cycles].sort(
+          (a, b) => new Date(b.startDate).getTime() - new Date(a.startDate).getTime(),
+        )[0]?.id;
+        const alreadyRecorded = new Set(deposits.filter((d) => d.source === "cycle_rollover" && d.sourceCycleId)
+          .map((d) => d.sourceCycleId as string));
+        const candidateCycleIds = budgetState.cycles.filter((cycle) => cycle.id !== activeCycleId &&
+          isCycleEnded(cycle, new Date()) && !alreadyRecorded.has(cycle.id)).map((cycle) => cycle.id);
+        const exactTotals = await readEndedCycleTotals(userId, budgetState, candidateCycleIds);
+        if (!isCurrent()) return;
+        const backfill = exactTotals
+          ? mergeBackfillDeposits(deposits, budgetState, disposableIncome, userId, exactTotals.totalsByCycle)
+          : [];
+        if (backfill.length && exactTotals) {
           const preBackfillDeposits = deposits;
           deposits = sortDepositsMerge(deposits, backfill);
+          if (!isCurrent()) return;
           await saveCache(userId, deposits);
           const backfillMutationIds: string[] = [];
           for (const d of backfill) {
+            if (!isCurrent()) return;
+            const sourceCycle = budgetState.cycles.find((cycle) => cycle.id === d.sourceCycleId);
+            if (!sourceCycle) continue;
+            const cycleDisposableIncome = prorateMonthlyIncomeForCycle(
+              disposableIncome,
+              sourceCycle.startDate,
+              sourceCycle.endDate,
+            );
             const m = await enqueueMutation(userId, {
               id: queueMutationId(),
               userId,
               createdAt: d.createdAt,
               kind: "insert_vault_deposit",
-              payload: depositToInsertPayload(d),
+              payload: depositToInsertPayload(d, {
+                revision: exactTotals.revision,
+                incomeRevision: exactTotals.incomeRevision,
+                disposableIncome: cycleDisposableIncome,
+              }),
             });
+            if (!isCurrent()) return;
             backfillMutationIds.push(m.id);
           }
           const flushRes = await flushBudgetQueueUntilMutationIdsCleared(
             userId,
             backfillMutationIds,
           );
-          if (!flushRes.ok) {
+          if (!isCurrent()) return;
+          if (!flushRes.ok && !flushRes.retryable) {
             const bfIds = new Set(backfill.map((d) => d.id));
             deposits = preBackfillDeposits.filter((d) => !bfIds.has(d.id));
             await removeQueuedMutationsByIds(userId, backfillMutationIds);
+            if (!isCurrent()) return;
             await saveCache(userId, deposits);
             log.debug("vaultStore.backfillFlushFailed", flushRes.error);
           }
@@ -285,47 +397,58 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
       }
     }
 
-    if (get().logoutEpoch !== epoch) return;
+    if (!isCurrent()) return;
 
     await saveCache(userId, deposits);
+    if (!isCurrent()) return;
     set({
       deposits,
       summary: computeVaultTotal(deposits),
       isLoading: false,
-      lastSyncedAt: new Date().toISOString(),
+      ...(remoteSynced ? { lastSyncedAt: new Date().toISOString(), lastError: null } : {}),
     });
   },
 
   refreshFromRemote: async () => {
     const { userId } = get();
-    if (!userId || !supabase) {
+    if (!userId) {
       get().recompute();
       return;
     }
     const epoch = get().logoutEpoch;
+    const isCurrent = () => get().logoutEpoch === epoch && get().userId === userId;
+    if (!supabase) return;
     try {
       const { data, error } = await supabase
         .from("vault_deposits")
         .select("*")
         .eq("user_id", userId)
         .order("deposited_at", { ascending: true });
-      if (get().logoutEpoch !== epoch) return;
-      if (error || !data) return;
+      if (!isCurrent()) return;
+      if (error || !data) {
+        set({ lastError: error?.message ?? "Vault data unavailable" });
+        return;
+      }
       const remote = data.map((r) => rowToDeposit(r as Record<string, unknown>));
       const deposits = await mergeRemoteDepositsWithPendingQueue(userId, remote);
+      if (!isCurrent()) return;
       await saveCache(userId, deposits);
+      if (!isCurrent()) return;
       set({
         deposits,
         summary: computeVaultTotal(deposits),
         lastSyncedAt: new Date().toISOString(),
+        lastError: null,
       });
-    } catch {
-      // ignore
+    } catch (error) {
+      if (!isCurrent()) return;
+      set({ lastError: error instanceof Error ? error.message : "Vault refresh failed" });
     }
   },
 
-  addCycleRolloverDeposit: async ({ userId, sourceCycleId, amount, note }) => {
-    if (!userId || !sourceCycleId || amount <= 0) return;
+  addCycleRolloverDeposit: async ({ userId, sourceCycleId, amount, note, expectedHistoryRevision, expectedIncomeRevision, disposableIncome }) => {
+    if (!userId || !sourceCycleId || amount <= 0 || !/^\d+$/.test(expectedHistoryRevision) ||
+        !/^\d+$/.test(expectedIncomeRevision) || !Number.isFinite(disposableIncome) || disposableIncome <= 0) return;
     const { deposits, userId: uid } = get();
     if (uid !== userId) return;
     if (
@@ -340,7 +463,7 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
       id: uuidv4(),
       userId,
       source: "cycle_rollover",
-      amount,
+      amount: roundMoneyExact(amount),
       sourceCycleId,
       note: note ?? null,
       depositedAt: now,
@@ -354,21 +477,28 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
       userId,
       createdAt: now,
       kind: "insert_vault_deposit",
-      payload: depositToInsertPayload(d),
+      payload: depositToInsertPayload(d, {
+        revision: expectedHistoryRevision,
+        incomeRevision: expectedIncomeRevision,
+        disposableIncome,
+      }),
     });
     const flushRes = await flushBudgetQueueUntilMutationIdsCleared(userId, [m.id]);
-    if (!flushRes.ok) {
+    if (!flushRes.ok && !flushRes.retryable) {
       const rolledBack = deposits.filter((x) => x.id !== d.id);
       set({ deposits: rolledBack, summary: computeVaultTotal(rolledBack) });
       await saveCache(userId, rolledBack);
       await removeQueuedMutationsByIds(userId, [m.id]);
       log.debug("vaultStore.addCycleRolloverDepositFlushFailed", flushRes.error);
+    } else if (!flushRes.ok) {
+      log.debug("vaultStore.addCycleRolloverDepositFlushPending", flushRes.error);
     }
+    if (!flushRes.ok) throw new Error(flushRes.error ?? "Rollover deposit sync is pending.");
   },
 
   setInitialBalance: async (amount: number) => {
-    const userId = get().userId;
-    if (!userId) return;
+    const { userId, isLoading } = get();
+    if (!userId || isLoading) return;
     const safe = Math.max(0, Math.round(amount * 100) / 100);
     const now = new Date().toISOString();
     const prevDeposits = get().deposits;

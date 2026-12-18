@@ -30,6 +30,7 @@ import {
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useState, useTransition } from "react";
 
 interface ReportsTableProps {
@@ -289,6 +290,9 @@ export function ReportsTable({ reports, total, page, perPage, filters }: Reports
                 >
                   Reply by email
                 </a>
+                <Link href={`/support-cases?websiteReportId=${encodeURIComponent(selected.id)}`}>
+                  <Button variant="outline" size="sm">Open support case</Button>
+                </Link>
               </div>
             </>
           ) : null}

@@ -59,19 +59,19 @@ export const useKeyboardCentering = () => useContext(KeyboardCenteringContext);
  * keyboardHeight is already correct in the closure because it hasn't changed).
  */
 export const KeyboardCenteringScrollView = React.forwardRef<
-  ScrollView,
+  React.ComponentRef<typeof ScrollView>,
   KeyboardCenteringScrollViewProps
 >(({ keyboardHeight = 0, onLayout, ...props }, forwardedRef) => {
-  const scrollViewRef = useRef<ScrollView>(null);
+  const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
 
   // Merge the internal ref with the forwarded ref so parents can also access it.
   const setRef = useCallback(
-    (node: ScrollView | null) => {
-      (scrollViewRef as React.MutableRefObject<ScrollView | null>).current = node;
+    (node: React.ComponentRef<typeof ScrollView> | null) => {
+      (scrollViewRef as React.MutableRefObject<React.ComponentRef<typeof ScrollView> | null>).current = node;
       if (typeof forwardedRef === 'function') {
         forwardedRef(node);
       } else if (forwardedRef) {
-        (forwardedRef as React.MutableRefObject<ScrollView | null>).current = node;
+        (forwardedRef as React.MutableRefObject<React.ComponentRef<typeof ScrollView> | null>).current = node;
       }
     },
     [forwardedRef],

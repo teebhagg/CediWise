@@ -48,7 +48,7 @@ function describeArc(cx: number, cy: number, radius: number, startAngle: number,
 
 type TaxBreakdown = {
   ssnit: number;
-  nhis?: number;
+  nhifTransfer?: number;
   paye: number;
   netTakeHome: number;
   gross: number;
@@ -114,7 +114,7 @@ export function ProgressRing({ salary, breakdown }: ProgressRingProps) {
       : '';
 
   return (
-    <Card className="w-full items-center py-8">
+    <Card className="w-full items-center">
       <Text className="text-slate-400 text-[13px] mb-5 uppercase tracking-wide">
         Tax Breakdown
       </Text>
@@ -188,7 +188,7 @@ export function ProgressRing({ salary, breakdown }: ProgressRingProps) {
           <Badge tone="danger">{ssnitPct.toFixed(1)}%</Badge>
         </View>
 
-        {breakdown.nhis != null && breakdown.nhis > 0 && (
+        {breakdown.nhifTransfer != null && breakdown.nhifTransfer > 0 && (
           <View className="flex-row">
             <View className="w-5 items-center pt-1">
               <View className="w-px flex-1 bg-slate-600/40" />
@@ -196,15 +196,18 @@ export function ProgressRing({ salary, breakdown }: ProgressRingProps) {
             <View className="flex-1 flex-row justify-between items-center">
               <View className="flex-1">
                 <Text className="text-slate-500 text-[11px] mb-0.5">
-                  NHIS (2.5%) — employer-funded
+                  NHIF allocation (2.5%)
                 </Text>
                 <Text className="text-slate-400 text-sm font-semibold">
-                  ₵{formatCurrency(breakdown.nhis)}
+                  ₵{formatCurrency(breakdown.nhifTransfer)}
+                </Text>
+                <Text className="text-slate-500 text-[10px] mt-0.5">
+                  From first-tier pension contributions; not an extra salary deduction.
                 </Text>
               </View>
               <Badge tone="neutral">
                 {salaryCurrency > 0
-                  ? ((breakdown.nhis / salaryCurrency) * 100).toFixed(1)
+                  ? ((breakdown.nhifTransfer / salaryCurrency) * 100).toFixed(1)
                   : "0.0"}
                 %
               </Badge>

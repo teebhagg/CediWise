@@ -1,8 +1,9 @@
 import * as Haptics from 'expo-haptics';
 import { ChevronDown, LucideIcon, Trash2 } from 'lucide-react-native';
 import { useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
-import Swipeable from 'react-native-gesture-handler/Swipeable';
+import { StyleSheet, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
+import Swipeable, { type SwipeableMethods } from 'react-native-gesture-handler/ReanimatedSwipeable';
 import Animated, {
   Extrapolate,
   interpolate,
@@ -42,7 +43,7 @@ export function TransactionCard({
   vat,
   onRequestDelete,
 }: TransactionCardProps) {
-  const swipeableRef = useRef<Swipeable>(null);
+  const swipeableRef = useRef<SwipeableMethods>(null);
   const [isExpanded, setIsExpanded] = useState(false);
   const expandAnim = useSharedValue(0);
   const heightAnim = useSharedValue(80);

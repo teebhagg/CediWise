@@ -17,22 +17,18 @@ import Animated, {
 } from "react-native-reanimated";
 
 type BudgetPullSyncHintProps = {
-  /** When true, plays the peek sequence and shows the hint. */
+  /** When true, opens the hint row and plays its sequence. */
   active: boolean;
-  /** Drives a subtle content nudge on the scroll body (pass to content wrapper). */
-  peekOffset: SharedValue<number>;
-  topInset: number;
+  /** Live overscroll distance; the hint fades out once the user starts pulling. */
+  pullY?: SharedValue<number>;
   onFinished?: () => void;
 };
 
-/** Max downward nudge applied to scroll content during the peek. */
-const PEEK_TRANSLATE_MAX = 32;
-/** Extra gap below the hint before body content (paddingTop on content). */
-const PEEK_TOP_GAP_MAX = 16;
+const HINT_ROW_HEIGHT = 32;
 
 const EASE_OUT = Easing.bezier(0.22, 1, 0.36, 1);
 
-/** End-to-end hint duration (fade in → hold → fade out). */
+/** End-to-end hint duration (open → hold → close). */
 const HINT_TOTAL_MS = 6000;
 
 const FADE_IN_DELAY = 400;
@@ -44,34 +40,27 @@ const DISPLAY_BEFORE_FADE_OUT =
 const ARROW_BOUNCE_PX = 5;
 const ARROW_BOUNCE_HALF_MS = 900;
 
-/** Single slow peek down, then ease back. */
-const PEEK_SEQUENCE = withSequence(
-  withTiming(PEEK_TRANSLATE_MAX, { duration: 900, easing: EASE_OUT }),
-  withTiming(0, { duration: 1000, easing: EASE_OUT }),
-);
-
 /**
  * Pull-to-sync affordance: emerald label + gently bouncing down arrow.
+ * Rendered as a scroll content row so it can never cover budget information.
  */
 export function BudgetPullSyncHint({
   active,
-  peekOffset,
-  topInset,
+  pullY,
   onFinished,
 }: BudgetPullSyncHintProps) {
   const reduceMotion = useReducedMotion();
-  const hintOpacity = useSharedValue(0);
+  const reveal = useSharedValue(0);
   const arrowY = useSharedValue(0);
 
   useEffect(() => {
     if (!active) {
-      peekOffset.value = 0;
-      hintOpacity.value = 0;
+      reveal.value = 0;
       arrowY.value = 0;
       return;
     }
 
-    hintOpacity.value = withDelay(
+    reveal.value = withDelay(
       FADE_IN_DELAY,
       withSequence(
         withTiming(1, { duration: FADE_IN_DURATION, easing: EASE_OUT }),
@@ -102,14 +91,18 @@ export function BudgetPullSyncHint({
       );
     }
 
-    peekOffset.value = withDelay(550, PEEK_SEQUENCE);
-
     const timer = setTimeout(() => onFinished?.(), HINT_TOTAL_MS);
     return () => clearTimeout(timer);
-  }, [active, arrowY, hintOpacity, onFinished, peekOffset, reduceMotion]);
+  }, [active, arrowY, onFinished, reduceMotion, reveal]);
 
   const hintStyle = useAnimatedStyle(() => ({
-    opacity: hintOpacity.value,
+    height: HINT_ROW_HEIGHT * reveal.value,
+    // The real pull indicator takes over as soon as the user pulls.
+    opacity:
+      reveal.value *
+      (pullY
+        ? interpolate(pullY.value, [0, 12], [1, 0], Extrapolation.CLAMP)
+        : 1),
   }));
 
   const arrowStyle = useAnimatedStyle(() => ({
@@ -124,14 +117,7 @@ export function BudgetPullSyncHint({
       accessibilityElementsHidden
       importantForAccessibility="no-hide-descendants"
       style={[
-        {
-          position: "absolute",
-          top: topInset + 8,
-          left: 0,
-          right: 0,
-          zIndex: 20,
-          alignItems: "center",
-        },
+        { width: "100%", alignItems: "center", justifyContent: "center", overflow: "hidden" },
         hintStyle,
       ]}>
       <View className="flex-row items-center gap-1.5">
@@ -145,22 +131,9 @@ export function BudgetPullSyncHint({
         <Text
           className="text-xs font-medium tracking-wide"
           style={{ color: PULL_REFRESH_EMERALD }}>
-          Pull down to sync
+          Pull down to refresh
         </Text>
       </View>
     </Animated.View>
   );
-}
-
-/** Apply to ScrollView content wrapper for the peek nudge. */
-export function useBudgetPeekContentStyle(peekOffset: SharedValue<number>) {
-  return useAnimatedStyle(() => ({
-    transform: [{ translateY: peekOffset.value }],
-    paddingTop: interpolate(
-      peekOffset.value,
-      [0, PEEK_TRANSLATE_MAX],
-      [0, PEEK_TOP_GAP_MAX],
-      Extrapolation.CLAMP,
-    ),
-  }));
 }

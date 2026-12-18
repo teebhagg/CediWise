@@ -6,6 +6,26 @@ const MAX_MESSAGE_LENGTH = 4_000;
 const MAX_TOTAL_LENGTH = 12_000;
 const FUTURE_TOLERANCE_MS = 5 * 60 * 1000;
 
+/**
+ * iCloud link to the ready-made Shortcut. Empty until it has been built and tried
+ * on an iPhone; while empty, iPhone users are offered pasting only.
+ */
+export const IOS_MOMO_SHORTCUT_LINK: string = "";
+/** Must match the name of the shared Shortcut. */
+export const IOS_MOMO_SHORTCUT_NAME = "CediWise MoMo";
+
+/** `sender` is what the Shortcut searches Messages for. */
+export const IOS_MOMO_NETWORKS = [
+  { id: "mtn_momo", label: "MTN", sender: "MobileMoney" },
+  { id: "telecel_cash", label: "Telecel", sender: "T-CASH" },
+  { id: "at_money", label: "AT", sender: "AT Money" },
+] as const;
+
+/** The Shortcut receives "sender|days" as its input. */
+export function historyShortcutRunUrl(sender: string, days: number): string {
+  return `shortcuts://run-shortcut?name=${encodeURIComponent(IOS_MOMO_SHORTCUT_NAME)}&input=text&text=${encodeURIComponent(`${sender}|${days}`)}`;
+}
+
 export type ShortcutHistoryParams = {
   message?: string | string[];
   sender?: string | string[];

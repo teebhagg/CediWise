@@ -1,5 +1,8 @@
 import { createServerFn } from '@tanstack/react-start'
 import { z } from 'zod'
+import { safeFailure } from '../../server/lib/safeFailure'
+import { createAdminClient } from '../../server/lib/supabase/admin'
+import { PublicRateLimitError, consumePublicRateLimit } from '../../server/lib/publicRateLimit'
 
 const FeedbackCategorySchema = z.enum([
   'bug_report',
@@ -24,34 +27,11 @@ const FeedbackSubmissionSchema = z.object({
     .trim()
     .email('Please enter a valid email address')
     .max(255, 'Email is too long'),
-})
-
-const FeedbackListFiltersSchema = z.object({
-  category: FeedbackCategorySchema.optional(),
-  rating: z.number().int().min(1).max(5).optional(),
-  is_beta: z.boolean().optional(),
-  fromDate: z.string().optional(),
-  toDate: z.string().optional(),
-  search: z.string().trim().optional(),
-  page: z.number().int().min(1).default(1),
-  pageSize: z.number().int().min(1).max(100).default(20),
+  client_submission_id: z.string().uuid(),
 })
 
 export type FeedbackSubmissionInput = z.infer<typeof FeedbackSubmissionSchema>
 export type FeedbackCategory = z.infer<typeof FeedbackCategorySchema>
-export type FeedbackListFilters = z.infer<typeof FeedbackListFiltersSchema>
-
-export type FeedbackRecord = {
-  id: string
-  category: FeedbackCategory
-  rating: number
-  feedback_text: string
-  email: string
-  is_beta: boolean
-  version: string
-  source: string
-  created_at: string
-}
 
 function getSupabaseConfig() {
   const supabaseUrl =
@@ -80,6 +60,7 @@ async function supabaseRest<T>(
 
   const response = await fetch(url.toString(), {
     ...init,
+    signal: AbortSignal.timeout(8_000),
     headers: {
       'Content-Type': 'application/json',
       apikey: serviceRoleKey,
@@ -89,8 +70,9 @@ async function supabaseRest<T>(
   })
 
   if (!response.ok) {
-    const text = await response.text()
-    throw new Error(`Supabase request failed: ${response.status} ${text}`)
+    const error = new Error('Supabase request failed')
+    Object.assign(error, { status: response.status })
+    throw error
   }
 
   if (response.status === 204) return undefined as T
@@ -123,92 +105,49 @@ export const submitFeedback = createServerFn({ method: 'POST' })
   .inputValidator(FeedbackSubmissionSchema)
   .handler(async ({ data }) => {
     try {
+      const admin = createAdminClient()
+      const requestId = data.client_submission_id
+      const normalizedEmail = data.email.trim().toLowerCase()
+      const existing = await admin.from('feedback').select('id').eq('client_submission_id', requestId).eq('email', normalizedEmail).eq('source', 'website_feedback_page').maybeSingle<{id: string}>()
+      if (existing.error) throw existing.error
+      if (existing.data) return { success: true as const, feedbackId: existing.data.id }
+      await consumePublicRateLimit('feedback', data.email, admin)
       const version = await getLatestMobileVersion()
       const insertPayload = {
         category: data.category,
         rating: data.rating,
         feedback_text: data.feedback_text.trim(),
-        email: data.email.trim().toLowerCase(),
+        email: normalizedEmail,
         is_beta: true,
         version,
         source: 'website_feedback_page',
+        client_submission_id: requestId,
       }
 
       const rows = await supabaseRest<Array<{ id: string }>>('feedback', {
         method: 'POST',
         body: JSON.stringify(insertPayload),
         headers: {
-          Prefer: 'return=representation',
+          Prefer: 'resolution=ignore-duplicates,return=representation',
         },
         searchParams: {
           select: 'id',
+          on_conflict: 'client_submission_id',
         },
       })
-
-      return { success: true as const, feedbackId: rows[0]?.id ?? null }
+      if (rows[0]?.id) return { success: true as const, feedbackId: rows[0].id }
+      const duplicate = await admin.from('feedback').select('id').eq('client_submission_id', requestId).eq('email', normalizedEmail).eq('source', 'website_feedback_page').single<{id: string}>()
+      if (duplicate.error) throw duplicate.error
+      return { success: true as const, feedbackId: duplicate.data.id }
     } catch (error) {
-      const message =
-        error instanceof Error
-          ? error.message
-          : 'Failed to submit feedback. Please try again.'
+      if (error instanceof PublicRateLimitError) {
+        return { success: false as const, message: 'Too many submissions. Please try again later.' }
+      }
+      console.error('[feedback] submit failed', safeFailure(error))
 
       return {
         success: false as const,
-        message,
+        message: 'Unable to submit feedback right now. Please try again shortly.',
       }
     }
-  })
-
-export const listFeedback = createServerFn({ method: 'POST' })
-  .inputValidator(FeedbackListFiltersSchema)
-  .handler(async ({ data }) => {
-    const filters = FeedbackListFiltersSchema.parse(data)
-    const from = (filters.page - 1) * filters.pageSize
-
-    const searchParams: Record<string, string> = {
-      select: 'id,category,rating,feedback_text,email,is_beta,version,source,created_at',
-      order: 'created_at.desc',
-      offset: String(from),
-      limit: String(filters.pageSize),
-    }
-
-    if (filters.category) searchParams.category = `eq.${filters.category}`
-    if (filters.rating) searchParams.rating = `eq.${filters.rating}`
-    if (typeof filters.is_beta === 'boolean') {
-      searchParams.is_beta = `eq.${filters.is_beta}`
-    }
-    if (filters.fromDate) searchParams.created_at = `gte.${filters.fromDate}`
-    if (filters.toDate) {
-      searchParams.created_at = searchParams.created_at
-        ? `${searchParams.created_at},lte.${filters.toDate}`
-        : `lte.${filters.toDate}`
-    }
-    if (filters.search) {
-      const safe = filters.search.replaceAll(',', ' ')
-      searchParams.or = `email.ilike.*${safe}*,feedback_text.ilike.*${safe}*`
-    }
-
-    const { supabaseUrl, serviceRoleKey } = getSupabaseConfig()
-    const url = new URL('/rest/v1/feedback', supabaseUrl)
-    for (const [k, v] of Object.entries(searchParams)) {
-      url.searchParams.set(k, v)
-    }
-
-    const response = await fetch(url.toString(), {
-      headers: {
-        apikey: serviceRoleKey,
-        Authorization: `Bearer ${serviceRoleKey}`,
-        Prefer: 'count=exact',
-      },
-    })
-
-    if (!response.ok) {
-      throw new Error('Failed to load feedback list.')
-    }
-
-    const totalHeader = response.headers.get('content-range')
-    const total = totalHeader ? Number(totalHeader.split('/')[1] || '0') : 0
-    const rows = (await response.json()) as Array<FeedbackRecord>
-
-    return { data: rows, total }
   })

@@ -22,15 +22,28 @@ export default async function EmailsPage({
           <h1 className="text-2xl font-semibold tracking-tight">Emails</h1>
           <p className="text-muted-foreground">Send branded emails to specific users, selected users, and feedback recipients.</p>
         </div>
-        <EmailComposerDialog
-          triggerLabel="New Email"
-          audienceType="single"
-          source="emails_section"
-          triggerVariant="default"
-          triggerSize="default"
-          title="Compose email"
-          description="Create and queue a branded CediWise email campaign."
-        />
+        <div className="flex gap-2">
+          <EmailComposerDialog
+            triggerLabel="New Email"
+            audienceType="single"
+            source="emails_section"
+            triggerVariant="default"
+            triggerSize="default"
+            title="Compose email"
+            description="Create and queue a branded CediWise email campaign."
+          />
+          <EmailComposerDialog
+            triggerLabel="Newsletter issue"
+            audienceType="newsletter"
+            source="emails_section"
+            lockedRecipients
+            triggerVariant="outline"
+            triggerSize="default"
+            title="Send newsletter issue"
+            description="This sends only to active Money Brief subscribers and adds a one-click unsubscribe link."
+            contextChips={["Active newsletter subscribers only"]}
+          />
+        </div>
       </div>
 
       <Card>

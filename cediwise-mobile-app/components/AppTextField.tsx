@@ -1,6 +1,7 @@
 import { FieldError, Input, Label, TextField } from "heroui-native";
+import { smoothCorners } from "@/constants/radius";
 import React, { forwardRef, useState } from "react";
-import { TextInput, TextInputProps, View } from "react-native";
+import { Platform, TextInput, TextInputProps, View } from "react-native";
 import { useKeyboardCentering } from "./common/KeyboardCenteringScrollView";
 
 const PLACEHOLDER_COLOR = "rgba(148,163,184,0.6)";
@@ -20,7 +21,7 @@ export type AppTextFieldProps = Omit<TextInputProps, "style"> & {
   inputClassName?: string;
 };
 
-export const AppTextField = forwardRef<TextInput, AppTextFieldProps>(
+export const AppTextField = forwardRef<React.ComponentRef<typeof TextInput>, AppTextFieldProps>(
   function AppTextField(
     {
       prefixIcon,
@@ -38,12 +39,12 @@ export const AppTextField = forwardRef<TextInput, AppTextFieldProps>(
     ref,
   ) {
     const [focused, setFocused] = useState(false);
-    const inputRef = React.useRef<TextInput>(null);
+    const inputRef = React.useRef<React.ComponentRef<typeof TextInput>>(null);
 
     // Merge the forwarded ref with our internal ref so the centering logic
     // can call measureLayout() on the native node, and parent screens can
     // still call .focus() / .blur() via the forwarded ref.
-    const mergedRef = (node: TextInput | null) => {
+    const mergedRef = (node: React.ComponentRef<typeof TextInput> | null) => {
       inputRef.current = node;
       if (typeof ref === "function") {
         ref(node);
@@ -58,28 +59,33 @@ export const AppTextField = forwardRef<TextInput, AppTextFieldProps>(
 
     const stateClass = error
       ? "border-red-500/45 border-2"
-      : focused
+      : // Changing the ring on focus resets EditText padding on Android, which
+        // drops the text under the prefix icon.
+        focused && !(Platform.OS === "android" && prefixIcon)
         ? "ring-2 ring-emerald-500/20"
         : "ring-1 ring-white/10";
 
     return (
       <View className={containerClassName}>
-        <TextField>
+        <TextField isInvalid={!!error}>
           {prefixIcon && (
-            <View className="absolute left-3 top-1/2 -translate-y-1/2">
+            <View className="absolute left-3 top-1/2 -translate-y-1/2 z-10" pointerEvents="none">
               {prefixIcon}
             </View>
           )}
-          <Label>{label}</Label>
+          {label ? <Label>{label}</Label> : null}
           {suffixIcon && (
             <View className="absolute right-3 top-1/2 -translate-y-1/2">
               {suffixIcon}
             </View>
           )}
           <Input
-            ref={mergedRef}
+            ref={mergedRef as React.ComponentProps<typeof Input>["ref"]}
             returnKeyType={returnKeyType}
             placeholderTextColor={PLACEHOLDER_COLOR}
+            style={[smoothCorners, prefixIcon ? { paddingLeft: 40 } : null]}
+            // The visible label is a separate view; screen readers need it on the input.
+            accessibilityLabel={label}
             {...rest}
             onFocus={(e) => {
               setFocused(true);
@@ -94,7 +100,7 @@ export const AppTextField = forwardRef<TextInput, AppTextFieldProps>(
               setFocused(false);
               onBlur?.(e);
             }}
-            className={`rounded-[18px] ${stateClass} ${inputClassName || ""}`}
+            className={`rounded-input ${stateClass} ${inputClassName || ""}`}
           />
           <FieldError>{error}</FieldError>
         </TextField>

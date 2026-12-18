@@ -42,10 +42,11 @@ import {
   type SmsImportCandidatePayload,
   type SmsImportApiResult,
   type SmsImportBatchResult,
+  type SmsImportCaptureMethod,
+  type SmsImportQuotaErrorCode,
 } from "@/services/smsImportClient";
 import { getActiveTrackingUserId, useSmsTrackingStore } from "@/stores/smsTrackingStore";
 import { hydrateBudgetStateFromRemote } from "@/utils/budgetHydrate";
-import { loadBudgetQueue, loadBudgetState } from "@/utils/budgetStorage";
 import { isFeatureEnabled } from "@/utils/featureFlags";
 import { log } from "@/utils/logger";
 import {
@@ -67,6 +68,7 @@ import {
   retryNativeMoMoQueue,
 } from "@/services/androidMoMoQueue";
 import { IOS_MOMO_HISTORY_MAX_DAYS } from "@/services/iosMomoHistoryHandoff";
+import { readProfileFields } from "../utils/profileRead";
 
 export type SmsSyncSummary = {
   found: number;
@@ -78,7 +80,21 @@ export type SmsSyncSummary = {
   retryable: number;
   reversed: number;
   noActiveBudgetCycle?: boolean;
+  quotaLimitReached?: SmsImportQuotaErrorCode;
+  quotaMessage?: string;
 };
+
+function quotaSummaryFields(results: SmsImportApiResult[]): Pick<SmsSyncSummary, "quotaLimitReached" | "quotaMessage"> {
+  const quotaResult = results.find((row) =>
+    row.errorCode === "sms_import_total_limit_exceeded" ||
+    row.errorCode === "sms_import_automatic_limit_exceeded",
+  );
+  if (!quotaResult?.errorCode) return {};
+  return {
+    quotaLimitReached: quotaResult.errorCode as SmsImportQuotaErrorCode,
+    quotaMessage: quotaResult.error,
+  };
+}
 
 export type SmsSyncScanResult = {
   found: number;
@@ -90,30 +106,22 @@ export type UseSmsImportOptions = {
 };
 
 async function hydrateBudgetAfterImport(userId: string): Promise<void> {
-  // Same policy as useBudget.hydrateFromRemote: with unsynced local mutations queued, merge the
-  // remote snapshot into local state instead of replacing it, so pending expenses, edits and
-  // deletions are not reverted in the displayed budget.
-  const queue = await loadBudgetQueue(userId);
-  await hydrateBudgetStateFromRemote(userId, async (state) => {
-    // The fetch can outlive a logout or account switch: never publish another account's snapshot.
-    if (useBudgetStore.getState().userId !== userId) return;
-    await useBudgetStore.getState().persistState(state);
-  }, {
-    // Keep local-only preferences (budget engine mode): without the local state, hydration writes the
-    // remote defaults over them and an import would re-enable automatic budget adjustments.
-    mode: queue.items.length > 0 ? "merge" : "replace",
-    getLocalState: () => loadBudgetState(userId),
+  if (useBudgetStore.getState().userId !== userId) return;
+  const result = await hydrateBudgetStateFromRemote(userId, {
+    onStatus: (status, error) => {
+      useBudgetStore.getState().setHydrationStatus(userId, status, error);
+    },
   });
+  // The fetch can outlive a logout or account switch: only reload this account's cache.
+  if (result.ok && result.hydrated && useBudgetStore.getState().userId === userId) {
+    await useBudgetStore.getState().reload();
+  }
 }
 
 async function fetchProfileCreatedAtMs(userId: string): Promise<number | null> {
   if (!supabase) return null;
   try {
-    const { data, error } = await supabase
-      .from("profiles")
-      .select("created_at")
-      .eq("id", userId)
-      .maybeSingle();
+    const { data, error } = await readProfileFields(userId, ["created_at"]);
     if (error) {
       log.warn("useSmsImport: profile created_at fetch failed", error);
       return null;
@@ -268,7 +276,7 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
   const importOneMessage = useCallback(
     async (
       message: MoMoSmsMessage | { body: string; address?: string; date?: number },
-      options?: { notify?: boolean },
+      options?: { notify?: boolean; captureMethod?: SmsImportCaptureMethod },
     ) => {
       if (!userId) {
         throw new SmsImportClientError("Not signed in", "unauthorized");
@@ -295,7 +303,11 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
             "invalid_payload",
           );
         }
-        const result = await importSmsMessage(payload);
+        const result = await importSmsMessage(
+          payload,
+          options?.captureMethod ?? "manual",
+          userId,
+        );
         if (result.status === "parsed" || result.status === "reversed") {
           await hydrateBudgetAfterImport(userId);
         }
@@ -309,6 +321,11 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
             await notifyMoMoLiveImport({
               title: "Already in your budget",
               body: "This MoMo payment was imported earlier",
+            });
+          } else if (result.errorCode === "sms_import_total_limit_exceeded" || result.errorCode === "sms_import_automatic_limit_exceeded") {
+            await notifyMoMoLiveImport({
+              title: "Free SMS import limit reached",
+              body: result.error ?? "Upgrade to Smart Budget for more MoMo imports.",
             });
           }
         }
@@ -439,7 +456,10 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
             summary: { total: 0, parsed: 0, duplicate: 0, skipped: 0, failed: 0, needs_review: 0, retryable: 0, reversed: 0 },
           };
         } else {
-          batch = await importSmsBatch(uploadPayloads);
+          batch = await importSmsBatch(uploadPayloads, {
+            captureMethod: "manual",
+            expectedUserId: userId,
+          });
         }
 
         const summary: SmsSyncSummary = {
@@ -454,6 +474,7 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
           noActiveBudgetCycle: batch.results.some(
             (row) => row.errorCode === "no_active_budget_cycle",
           ),
+          ...quotaSummaryFields(batch.results),
         };
 
         await recordSyncSummary(userId, summary);
@@ -572,7 +593,7 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
       try {
         // Do not advance the catch-up watermark here: only a completed inbox scan may,
         // otherwise an earlier failed message would be skipped by the next catch-up.
-        await importOneMessage(message, { notify: true });
+        await importOneMessage(message, { notify: true, captureMethod: "automatic" });
       } catch (error) {
         log.warn("useSmsImport: live import failed", error);
       }
@@ -671,7 +692,10 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
         }
       }
       if (!consentHolds(generation)) return;
-      const batch = await importSmsBatch(sortCandidatePayloadsOldestFirst(uploadPayloads));
+      const batch = await importSmsBatch(
+        sortCandidatePayloadsOldestFirst(uploadPayloads),
+        { captureMethod: "automatic", expectedUserId: userId },
+      );
 
       const summary: SmsSyncSummary = {
         found: messages.length,
@@ -685,6 +709,7 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
         noActiveBudgetCycle: batch.results.some(
           (row) => row.errorCode === "no_active_budget_cycle",
         ),
+        ...quotaSummaryFields(batch.results),
       };
 
       await recordSyncSummary(userId, summary);
@@ -699,7 +724,12 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
         await hydrateBudgetAfterImport(userId);
       }
 
-      if (batch.summary.failed === 0 && batch.summary.retryable === 0) {
+      const failedRows = batch.results.filter((row) => row.status === "failed");
+      const onlyQuotaFailures = failedRows.length > 0 && failedRows.every((row) =>
+        row.errorCode === "sms_import_total_limit_exceeded" ||
+        row.errorCode === "sms_import_automatic_limit_exceeded",
+      );
+      if ((batch.summary.failed === 0 || onlyQuotaFailures) && batch.summary.retryable === 0) {
         await writeLiveCatchUpAtMs(userId, nowMs);
       }
 
@@ -711,6 +741,7 @@ export function useSmsImport({ userId }: UseSmsImportOptions) {
         summary.noActiveBudgetCycle
           ? "Set up a budget cycle covering these payment dates, then scan again."
           : null,
+        summary.quotaMessage ?? null,
       ].filter(Boolean).join(" · ");
       const notificationTitle = batch.summary.parsed > 1
         ? "Transactions added"

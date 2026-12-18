@@ -129,7 +129,7 @@ export function QuizResults({ correctCount, totalCount, onRetry, onContinue }: P
             onRetry();
           }}
         >
-          <RefreshCw size={15} color="#94a3b8" />
+          <RefreshCw size={15} color="#000000" />
           <Text style={styles.retryCtaText}>Try Again</Text>
         </PrimaryButton>
       </Animated.View>
@@ -240,7 +240,7 @@ const styles = StyleSheet.create({
   primaryCtaText: {
     fontSize: 16,
     fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
+    color: "#000000",
   },
   retryCta: {
     flexDirection: "row",
@@ -255,7 +255,7 @@ const styles = StyleSheet.create({
   retryCtaText: {
     fontSize: 14,
     fontFamily: "Figtree-Medium",
-    color: "#94a3b8",
+    color: "#000000",
   },
   ctaPressed: { opacity: 0.75 },
 });

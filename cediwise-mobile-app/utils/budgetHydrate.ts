@@ -1,28 +1,85 @@
 import type {
   BudgetCategory,
   BudgetCycle,
+  BudgetHistoryCoverage,
   BudgetState,
   BudgetTransaction,
   IncomeSource,
 } from "../types/budget";
-import { normalizeBudgetEngineMode } from "./budgetEngine";
+import { hasPendingBudgetSettingsUpload, isBudgetEngineMode, resolveEngineMode } from "./budgetEngine";
 import { dedupePrimaryIncomeSources } from "./incomeSourceHelpers";
 import { isOnline } from "./connectivity";
 import { supabase } from "./supabase";
+import {
+  readBudgetHistoryPage,
+  readBudgetHistoryRevision,
+  readBudgetHistorySetup,
+  resolveBudgetHistoryWindow,
+  type BudgetHistoryPage,
+  type BudgetHistoryWindow,
+} from "./budgetHistoryApi";
+import {
+  loadBudgetHydrationSnapshot,
+  loadBudgetState,
+  enqueueMutation,
+} from "./budgetStorage";
+import { uuidv4 } from "./uuid";
+import {
+  initializeBudgetHistoryFirstPage,
+  readAndCommitHistoryPage,
+  replaceConfirmedWindow,
+  resumeHistoryStage,
+  suspendStagedBudgetProjection,
+  suspendHistoryStage,
+} from "./budgetHistoryCache";
+import {
+  beginBudgetHydrationSession,
+  isBudgetHydrationSessionActive,
+  type BudgetHydrationStatus,
+} from "./budgetHydrateSession";
+import { readProfileFields } from "./profileRead";
 
-type HydrateResult =
+export type HydrateResult =
   | { ok: true; hydrated: true }
   | { ok: true; hydrated: false; reason: "offline" | "no_remote_data" }
   | { ok: false; error: string };
 
-type HydrateMode = "replace" | "merge";
-
 /**
- * Max transactions fetched from remote during hydrate. Only the latest N by occurred_at
- * are pulled. Replace mode can therefore drop older transactions if the user has more
- * than this on the server; merge mode keeps local-only and local-winning-by-id data.
+ * Re-run a hydrate that failed with an error (for example a local write landed
+ * mid-hydrate). Offline and "no remote data" results are final and never retried.
+ * Returns the last result; it does not throw.
  */
-const REMOTE_TRANSACTIONS_LIMIT = 500;
+export async function hydrateBudgetStateWithRetry(
+  run: () => Promise<HydrateResult>,
+  options: { attempts?: number; delayMs?: number; wait?: (ms: number) => Promise<unknown> } = {},
+): Promise<HydrateResult> {
+  // Startup bursts can exhaust the database connection pool for a few seconds.
+  const attempts = Math.max(1, options.attempts ?? 4);
+  const delayMs = options.delayMs ?? 2000;
+  const wait = options.wait ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  let last: HydrateResult = { ok: false, error: "Budget hydrate did not run" };
+  for (let attempt = 1; attempt <= attempts; attempt += 1) {
+    last = await run();
+    if (last.ok) return last;
+    if (attempt < attempts) await wait(delayMs * attempt);
+  }
+  return last;
+}
+
+export type HydrateMode = "replace" | "merge";
+
+const FIRST_PAGE_SIZE = 100;
+const inFlightHydrations = new Map<string, Promise<HydrateResult>>();
+
+export type BudgetFirstPage = {
+  state: BudgetState;
+  revision: string;
+  window: BudgetHistoryWindow;
+  page: BudgetHistoryPage;
+  coverage: BudgetHistoryCoverage;
+  // False on a backend without the budget_engine_mode column: no mode can be saved there.
+  modeColumnAvailable: boolean;
+};
 
 const toNumber = (v: unknown): number => {
   if (typeof v === "number" && Number.isFinite(v)) return v;
@@ -33,18 +90,38 @@ const toNumber = (v: unknown): number => {
   return 0;
 };
 
-export async function fetchBudgetStateRemote(
-  userId: string
-): Promise<BudgetState | null> {
+async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstPage | null> {
   if (!supabase) return null;
+  const setup = await readBudgetHistorySetup();
+  if (setup.cycles.some((row) => String(row.user_id ?? "") !== userId) ||
+      setup.categories.some((row) => String(row.user_id ?? "") !== userId)) {
+    throw new Error("Budget history setup belongs to another account");
+  }
 
-  // Fetch profile prefs we mirror into local budget state.
-  const profileRes = await supabase
-    .from("profiles")
-    .select("payday_day, interests")
-    .eq("id", userId)
-    .maybeSingle();
+  // Fetch profile prefs we mirror into local budget state. The mode is read outside the
+  // shared profile batch, so a missing column (backends before migration 20261218200000)
+  // cannot fail the other profile reads batched with this one.
+  const profileRes = await readProfileFields(userId, ["id", "payday_day", "interests"]);
   if (profileRes.error) throw profileRes.error;
+  let storedMode: unknown;
+  let modeColumnAvailable = true;
+  {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("budget_engine_mode")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error) {
+      // 42703: column missing. PGRST204: column missing from the API schema cache.
+      if (error.code !== "42703" && error.code !== "PGRST204") throw error;
+      modeColumnAvailable = false;
+    } else {
+      storedMode = (data as { budget_engine_mode?: unknown } | null)?.budget_engine_mode;
+    }
+  }
+  if (profileRes.data && String((profileRes.data as any).id ?? "") !== userId) {
+    throw new Error("Budget profile belongs to another account");
+  }
 
   const paydayDay =
     typeof (profileRes.data as any)?.payday_day === "number"
@@ -56,8 +133,7 @@ export async function fetchBudgetStateRemote(
       )
     : undefined;
   
-  // budgetEngineMode is persisted locally only and not stored in the profiles table.
-  const budgetEngineMode = normalizeBudgetEngineMode(null);
+  const budgetEngineMode = isBudgetEngineMode(storedMode) ? storedMode : undefined;
 
   // Income sources
   const incomeRes = await supabase
@@ -67,6 +143,9 @@ export async function fetchBudgetStateRemote(
     )
     .eq("user_id", userId);
   if (incomeRes.error) throw incomeRes.error;
+  if ((incomeRes.data ?? []).some((row: any) => String(row.user_id ?? "") !== userId)) {
+    throw new Error("Budget income source belongs to another account");
+  }
 
   const incomeSources: IncomeSource[] = (incomeRes.data ?? []).map(
     (r: any) => ({
@@ -81,18 +160,9 @@ export async function fetchBudgetStateRemote(
     })
   );
 
-  // Cycles
-  const cyclesRes = await supabase
-    .from("budget_cycles")
-    .select(
-      "id, user_id, start_date, end_date, payday_day, needs_pct, wants_pct, savings_pct, rollover_from_previous, reallocation_applied, created_at, updated_at"
-    )
-    .eq("user_id", userId);
-  if (cyclesRes.error) throw cyclesRes.error;
-
-  const cycles: BudgetCycle[] = (cyclesRes.data ?? []).map((r: any) => ({
+  const cycles: BudgetCycle[] = setup.cycles.map((r) => ({
     id: String(r.id),
-    userId: String(r.user_id),
+    userId: String(r.user_id ?? userId),
     startDate: String(r.start_date),
     endDate: String(r.end_date),
     paydayDay: Math.max(
@@ -124,18 +194,9 @@ export async function fetchBudgetStateRemote(
     updatedAt: String(r.updated_at ?? new Date().toISOString()),
   }));
 
-  // Categories
-  const catsRes = await supabase
-    .from("budget_categories")
-    .select(
-      "id, user_id, cycle_id, bucket, name, icon, limit_amount, is_custom, parent_id, sort_order, suggested_limit, is_archived, manual_override, created_at, updated_at"
-    )
-    .eq("user_id", userId);
-  if (catsRes.error) throw catsRes.error;
-
-  const categories: BudgetCategory[] = (catsRes.data ?? []).map((r: any) => ({
+  const categories: BudgetCategory[] = setup.categories.map((r) => ({
     id: String(r.id),
-    userId: String(r.user_id),
+    userId: String(r.user_id ?? userId),
     cycleId: String(r.cycle_id),
     bucket:
       r.bucket === "needs" || r.bucket === "wants" || r.bucket === "savings"
@@ -162,43 +223,19 @@ export async function fetchBudgetStateRemote(
     updatedAt: String(r.updated_at ?? new Date().toISOString()),
   }));
 
-  // Transactions: cap to avoid huge pulls (see REMOTE_TRANSACTIONS_LIMIT).
-  const txRes = await supabase
-    .from("budget_transactions")
-    .select(
-      "id, user_id, cycle_id, bucket, category_id, amount, note, occurred_at, source, debt_id, created_at"
-    )
-    .eq("user_id", userId)
-    .order("occurred_at", { ascending: false })
-    .limit(REMOTE_TRANSACTIONS_LIMIT);
-  if (txRes.error) throw txRes.error;
-
-  const transactions: BudgetTransaction[] = (txRes.data ?? []).map(
-    (r: any) => ({
-      id: String(r.id),
-      userId: String(r.user_id),
-      cycleId: String(r.cycle_id),
-      // Utilities are treated as part of Needs (v1). Normalize older rows.
-      bucket:
-        r.bucket === "needs" || r.bucket === "wants" || r.bucket === "savings"
-          ? r.bucket
-          : r.bucket === "utilities"
-          ? "needs"
-          : "needs",
-      categoryId: r.category_id ? String(r.category_id) : null,
-      amount: Math.max(0, toNumber(r.amount)),
-      note: r.note ? String(r.note) : undefined,
-      occurredAt: String(
-        r.occurred_at ?? r.created_at ?? new Date().toISOString()
-      ),
-      source:
-        r.source === "sms_webhook" || r.source === "manual"
-          ? r.source
-          : "manual",
-      debtId: r.debt_id ? String(r.debt_id) : null,
-      createdAt: String(r.created_at ?? new Date().toISOString()),
-    })
-  );
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const window = resolveBudgetHistoryWindow(cycles, new Date(), timeZone);
+  const page = await readBudgetHistoryPage({
+    expectedRevision: setup.revision,
+    pageSize: FIRST_PAGE_SIZE,
+    timeZone,
+    cycleId: window.cycleIds[0] ?? null,
+    windowStart: window.windowStart,
+    windowEnd: window.windowEnd,
+  });
+  if (page.revision !== setup.revision) throw new Error("Budget setup and history page revisions do not match");
+  await readBudgetHistoryRevision(setup.revision);
+  const transactions: BudgetTransaction[] = page.rows;
 
   // If absolutely nothing exists remotely, treat as no data (caller won't replace local).
   // When hasAny is true but cycles/categories/transactions are empty (e.g. profile row
@@ -218,7 +255,7 @@ export async function fetchBudgetStateRemote(
     prefs: {
       ...(paydayDay ? { paydayDay } : {}),
       ...(interests ? { interests } : {}),
-      budgetEngineMode,
+      ...(budgetEngineMode ? { budgetEngineMode } : {}),
     },
     incomeSources: dedupePrimaryIncomeSources(incomeSources),
     cycles,
@@ -227,7 +264,34 @@ export async function fetchBudgetStateRemote(
     updatedAt: new Date().toISOString(),
   };
 
-  return next;
+  return {
+    state: next,
+    revision: setup.revision,
+    window,
+    page,
+    coverage: {
+      revision: setup.revision,
+      windowStart: window.windowStart,
+      windowEnd: window.windowEnd,
+      state: "partial",
+    },
+    modeColumnAvailable,
+  };
+}
+
+export async function hydrateBudgetFirstPage(userId: string): Promise<BudgetFirstPage | null> {
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      return await fetchBudgetFirstPageAttempt(userId);
+    } catch (error) {
+      if (!isRevisionMismatch(error) || attempt === 2) throw error;
+    }
+  }
+  return null;
+}
+
+function isRevisionMismatch(error: unknown): boolean {
+  return !!error && typeof error === "object" && "code" in error && error.code === "40001";
 }
 
 function mergeById<T extends { id: string }>(remote: T[], local: T[]): T[] {
@@ -238,23 +302,6 @@ function mergeById<T extends { id: string }>(remote: T[], local: T[]): T[] {
   return Array.from(map.values());
 }
 
-/** Keep budget engine mode from local storage; never sourced from Supabase. */
-function withLocalBudgetEnginePrefs(
-  remote: BudgetState,
-  local: BudgetState | null
-): BudgetState {
-  if (!local) return remote;
-  return {
-    ...remote,
-    prefs: {
-      ...remote.prefs,
-      budgetEngineMode: normalizeBudgetEngineMode(
-        local.prefs?.budgetEngineMode ?? null
-      ),
-    },
-  };
-}
-
 export function mergeBudgetState(
   remote: BudgetState,
   local: BudgetState
@@ -262,6 +309,7 @@ export function mergeBudgetState(
   return {
     version: 1,
     userId: local.userId,
+    persistenceRevision: local.persistenceRevision,
     // Prefer local prefs, but keep any remote keys we don't have.
     prefs: { ...remote.prefs, ...local.prefs },
     incomeSources: dedupePrimaryIncomeSources(
@@ -274,33 +322,171 @@ export function mergeBudgetState(
   };
 }
 
-export async function hydrateBudgetStateFromRemote(
+export function hydrateBudgetStateFromRemote(
   userId: string,
-  persist: (state: BudgetState) => Promise<void>,
   options?: {
     mode?: HydrateMode;
-    getLocalState?: () => Promise<BudgetState>;
+    force?: boolean;
+    onStatus?: (status: BudgetHydrationStatus, error?: string | null) => void;
+    revisionRestartCount?: number;
+  },
+): Promise<HydrateResult> {
+  const existing = inFlightHydrations.get(userId);
+  if (existing) return existing;
+  let request: Promise<HydrateResult>;
+  request = hydrateBudgetStateFromRemoteOnce(userId, options).finally(() => {
+    if (inFlightHydrations.get(userId) === request) inFlightHydrations.delete(userId);
+  });
+  inFlightHydrations.set(userId, request);
+  return request;
+}
+
+async function hydrateBudgetStateFromRemoteOnce(
+  userId: string,
+  options?: {
+    mode?: HydrateMode;
+    force?: boolean;
+    onStatus?: (status: BudgetHydrationStatus, error?: string | null) => void;
+    revisionRestartCount?: number;
   }
 ): Promise<HydrateResult> {
-  const online = await isOnline();
-  if (!online) return { ok: true, hydrated: false, reason: "offline" };
+  const generation = beginBudgetHydrationSession(userId);
 
   try {
-    const remote = await fetchBudgetStateRemote(userId);
-    if (!remote) return { ok: true, hydrated: false, reason: "no_remote_data" };
-    const mode: HydrateMode = options?.mode ?? "replace";
-    if (mode === "merge" && options?.getLocalState) {
-      const local = await options.getLocalState();
-      await persist(mergeBudgetState(remote, local));
-    } else if (options?.getLocalState) {
-      const local = await options.getLocalState();
-      await persist(withLocalBudgetEnginePrefs(remote, local));
-    } else {
-      await persist(remote);
+    options?.onStatus?.("loading", null);
+    await suspendStagedBudgetProjection(userId);
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
     }
+    const online = await isOnline();
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    if (!online) {
+      options?.onStatus?.("unavailable", null);
+      return { ok: true, hydrated: false, reason: "offline" };
+    }
+    // Offline-first: the user's pending writes sync before any history scan takes the lock.
+    const { flushBudgetQueue } = await import("./budgetSync");
+    await flushBudgetQueue(userId).catch(() => undefined);
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    // Suspension can persist a rollback and advance the local revision. Capture
+    // state only after that write so subsequent staged commits use a current CAS.
+    const snapshot = await loadBudgetHydrationSnapshot(userId);
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    const mode = options?.mode ?? (snapshot.queue.items.length > 0 ? "merge" : "replace");
+    if (snapshot.queue.items.some((item) => item.kind === "reset_budget")) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    const firstPage = await hydrateBudgetFirstPage(userId);
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    if (!firstPage) {
+      options?.onStatus?.("unavailable", null);
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    const engine = resolveEngineMode(
+      firstPage.state.prefs.budgetEngineMode,
+      snapshot.state.prefs?.budgetEngineMode,
+      hasPendingBudgetSettingsUpload(snapshot.queue.items),
+    );
+    firstPage.state.prefs.budgetEngineMode = engine.mode;
+    const stage = snapshot.state.historyStage;
+    if (stage && stage.revision === firstPage.revision && stage.windowStart === firstPage.window.windowStart &&
+        stage.windowEnd === firstPage.window.windowEnd && stage.cycleIds.join(",") === firstPage.window.cycleIds.join(",")) {
+      await resumeHistoryStage(userId, generation, firstPage.revision, firstPage.window, firstPage.state, mode);
+    } else {
+      await initializeBudgetHistoryFirstPage(
+        userId, generation, snapshot.state, snapshot.queue, firstPage.state,
+        firstPage.revision, firstPage.window, firstPage.page, mode,
+      );
+    }
+    // After the staged commits, so it cannot invalidate their revision.
+    if (engine.backfill && firstPage.modeColumnAvailable) {
+      // Best effort: the next load retries it.
+      await enqueueMutation(userId, {
+        id: uuidv4(), userId, createdAt: new Date().toISOString(), kind: "upsert_profile",
+        payload: { id: userId, budget_engine_mode: engine.backfill, enable_auto_reallocation: false },
+      }).catch(() => undefined);
+    }
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
+    options?.onStatus?.("partial", null);
+    void continueBudgetHistoryFill(
+      userId,
+      generation,
+      firstPage.revision,
+      firstPage.window,
+      options?.onStatus,
+      options?.revisionRestartCount ?? 0,
+    ).catch((error) => {
+      if (isBudgetHydrationSessionActive(userId, generation)) {
+        options?.onStatus?.("error", error instanceof Error ? error.message : "History sync failed");
+      }
+    });
     return { ok: true, hydrated: true };
   } catch (e) {
+    if (!isBudgetHydrationSessionActive(userId, generation)) {
+      return { ok: true, hydrated: false, reason: "no_remote_data" };
+    }
     const msg = e instanceof Error ? e.message : "Failed to hydrate budget";
+    options?.onStatus?.("error", msg);
     return { ok: false, error: msg };
+  }
+}
+
+export async function continueBudgetHistoryFill(
+  userId: string,
+  generation: number,
+  revision: string,
+  window: BudgetHistoryWindow,
+  onStatus?: (status: BudgetHydrationStatus, error?: string | null) => void,
+  revisionRestartCount = 0,
+): Promise<void> {
+  try {
+    while (isBudgetHydrationSessionActive(userId, generation)) {
+      const current = await loadBudgetState(userId);
+      const stage = current.historyStage;
+      if (!stage || stage.generation !== generation || stage.revision !== revision) {
+        throw new Error("Budget history session was superseded");
+      }
+      if (!stage.hasMore) {
+        await replaceConfirmedWindow(userId, generation, revision, window);
+        if (!isBudgetHydrationSessionActive(userId, generation)) return;
+        onStatus?.("complete", null);
+        return;
+      }
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+      await readAndCommitHistoryPage(userId, generation, revision, {
+        expectedRevision: revision,
+        cursor: stage.cursor,
+        pageSize: FIRST_PAGE_SIZE,
+        timeZone,
+        cycleId: window.cycleIds[0] ?? null,
+        windowStart: window.windowStart,
+        windowEnd: window.windowEnd,
+      });
+      if (!isBudgetHydrationSessionActive(userId, generation)) return;
+    }
+  } catch (error) {
+    if (!isBudgetHydrationSessionActive(userId, generation)) return;
+    if (isRevisionMismatch(error) && revisionRestartCount < 1) {
+      if (!isBudgetHydrationSessionActive(userId, generation)) return;
+      const restarted = await hydrateBudgetStateFromRemote(userId, {
+        force: true,
+        onStatus,
+        revisionRestartCount: revisionRestartCount + 1,
+      });
+      if (restarted.ok && restarted.hydrated) return;
+      throw new Error(restarted.ok ? "Budget history restart found no remote data" : restarted.error);
+    }
+    await suspendHistoryStage(userId, generation, revision);
+    throw error;
   }
 }

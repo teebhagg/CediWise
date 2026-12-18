@@ -1,10 +1,24 @@
 import { BackButton } from "@/components/BackButton";
+import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
+
+/** Budget writes in this save re-read the persisted state on a stale revision, then retry. */
+const retryBudgetWrite = <T,>(run: () => Promise<T>) =>
+  retryOnStateRevisionChange(run, 3, () => useBudgetStore.getState().reload());
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { BUDGET_TEMPLATES } from "@/components/features/vitals/budgetTemplates";
 import {
   StepIncome,
   StepPreview,
   StepStyle,
 } from "@/components/features/vitals/Steps";
+import { StepPlans } from "@/components/features/vitals/StepPlans";
+import { resolveBudgetSplit } from "@/components/features/vitals/resolveBudgetSplit";
+import { collectFixedEditAllocationAmounts, findAllocationOverflow } from "@/components/features/vitals/adjustBudgetSplit";
+import { planEditedCategoryLimits, resolveEditCycleSplit } from "@/components/features/vitals/editBudgetHelpers";
+import {
+  SetupSavingScreen,
+  type SetupSavingStage,
+} from "@/components/features/vitals/SetupSavingScreen";
 import type { BudgetPreview, Draft, StepErrors } from "@/components/features/vitals/types";
 import {
   computeIntelligentStrategy,
@@ -21,54 +35,61 @@ import { SecondaryButton } from "@/components/SecondaryButton";
 import { useAISuggestions } from "@/hooks/useAISuggestions";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudget } from "@/hooks/useBudget";
+import { useTaxConfig } from "@/hooks/useTaxConfig";
 import { usePersonalizationStore } from "@/stores/personalizationStore";
 import { useBudgetStore } from "@/stores/budgetStore";
 import { useProfileVitalsStore } from "@/stores/profileVitalsStore";
 import { useRecurringExpensesStore } from "@/stores/recurringExpensesStore";
 import { usePendingAISelections } from "@/utils/aiSelections";
 import { analytics } from "@/utils/analytics";
-import { enqueueMutation } from "@/utils/budgetStorage";
+import { enqueueMutation, loadBudgetQueue, pauseBudgetEmits } from "@/utils/budgetStorage";
 import { trySyncProfileWithRetries } from "@/utils/budgetSync";
 import { isOnline } from "@/utils/connectivity";
 import { findPrimaryIncomeSource } from "@/utils/incomeSourceHelpers";
+import { getMonthlyNetIncome } from "@/utils/incomeCalculations";
+import { filterEffectiveRecurringExpenses, toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
 import { log } from "@/utils/logger";
 import {
+  clearVitalsDraftCache,
+  readVitalsDraftCache,
   writePersonalizationStatusCache,
-  writeProfileVitalsCache,
+  writeVitalsDraftCache,
 } from "@/utils/profileVitals";
+import {
+  retryPendingVitalsSkipSync,
+  setAccountVitalsSkipped,
+} from "@/utils/onboardingState";
+import {
+  readPendingPersonalizationSetup,
+  type PendingPersonalizationSetup,
+  retryPendingPersonalizationSetup,
+  writePendingPersonalizationSetup,
+} from "@/utils/personalizationSetupSync";
 import { markPostVitalsHomeFirstOnboarding } from "@/utils/tourSessionGuard";
 import { readTourSeen } from "@/utils/tourStorage";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
-import { Separator } from "heroui-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  Keyboard,
-  LayoutChangeEvent,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-  useWindowDimensions,
-} from "react-native";
+import { Keyboard, Platform, Text, View, useWindowDimensions } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Animated, {
   Easing,
-  Extrapolate,
+  FadeIn,
   interpolate,
-  runOnJS,
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
   withTiming,
 } from "react-native-reanimated";
 import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
+import { Card } from "@/components/Card";
+import { WHATS_NEW_ENTRIES } from "@/constants/featureGuides";
+import { markFeatureGuidesSeen } from "@/utils/featureGuideState";
+import { markMomoImportIntroPending } from "@/utils/momoImportIntro";
 
 const AnimatedView = Animated.createAnimatedComponent(View);
-const SETUP_LOGO = require("../../assets/images/logo/cediwise-transparent-emerald-logo.png");
 
 /** Default budget preview used when income is not yet entered. */
 const DEFAULT_PREVIEW: BudgetPreview = {
@@ -78,6 +99,7 @@ const DEFAULT_PREVIEW: BudgetPreview = {
   netIncome: 0,
   strategy: "balanced",
 };
+const EMPTY_INCOME_SOURCES: import("@/types/budget").IncomeSource[] = [];
 
 function makeDefaultDraft(): Draft {
   return {
@@ -99,6 +121,7 @@ function makeDefaultDraft(): Draft {
     aiSuggestionsApplied: false,
     aiCategories: [],
     aiBudgetSplit: null,
+    customBudgetSplit: null,
   };
 }
 
@@ -109,16 +132,22 @@ export default function VitalsWizard() {
 
   const { width } = useWindowDimensions();
   const { user, isLoading: authLoading } = useAuth();
+  const taxConfig = useTaxConfig();
   const budget = useBudget(user?.id);
 
   const noUser = !authLoading && !user?.id;
 
-  const totalSteps = 3;
+  const totalSteps = 4;
   const vitals = useProfileVitalsStore((s) => s.vitals);
+  const profileStoreUserId = useProfileVitalsStore((s) => s.userId);
+  const budgetStateForPreview = useBudgetStore((s) => s.state);
+  const budgetStoreUserId = useBudgetStore((s) => s.userId);
+  const currentIncomeSourcesForPreview = budgetStateForPreview?.incomeSources ?? EMPTY_INCOME_SOURCES;
 
   const [draft, setDraft] = useState<Draft>(() => {
     if (editMode) {
-      const storedVitals = useProfileVitalsStore.getState().vitals;
+      const storedProfile = useProfileVitalsStore.getState();
+      const storedVitals = storedProfile.userId === user?.id ? storedProfile.vitals : null;
       if (storedVitals) {
         // Recurring lines hydrate after loadRecurringExpenses finishes (see effects below).
         return vitalsToInitialDraft(storedVitals);
@@ -128,6 +157,11 @@ export default function VitalsWizard() {
   });
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [draftHydratedUserId, setDraftHydratedUserId] = useState<string | null>(null);
+  const [editDraftUserId, setEditDraftUserId] = useState<string | null>(null);
+  const draftHydrated = editMode
+    ? (!!user?.id && editDraftUserId === user.id && profileStoreUserId === user.id)
+    : (!authLoading && (!user?.id || draftHydratedUserId === user.id));
 
   const ai = useAISuggestions();
   const {
@@ -137,39 +171,89 @@ export default function VitalsWizard() {
     updatePriorityExpenses,
   } = usePendingAISelections();
 
-  const transition = useSharedValue(1);
-  const direction = useSharedValue<1 | -1>(1);
-  const containerHeight = useSharedValue(360);
   const backBtnVisible = useSharedValue(editMode ? 1 : 0);
-  const outgoingStepRef = useRef<number | null>(null);
   const editRecurringHydratedRef = useRef(false);
+  const editHydratedUserIdRef = useRef<string | null>(null);
+  const savedBudgetKeyRef = useRef<string | null>(null);
   const scrollViewRef = useRef<any>(null);
   const [showValidationHint, setShowValidationHint] = useState(false);
+  const [editAllocationTouched, setEditAllocationTouched] = useState(false);
   const insets = useSafeAreaInsets();
+
+  useEffect(() => {
+    if (!editMode || authLoading || !user?.id) return;
+    if (editHydratedUserIdRef.current === user.id) return;
+    const profile = useProfileVitalsStore.getState();
+    if (profile.userId !== user.id) return;
+    let active = true;
+    queueMicrotask(() => {
+      if (!active) return;
+      setEditAllocationTouched(false);
+      setDraft(profile.vitals ? vitalsToInitialDraft(profile.vitals) : makeDefaultDraft());
+      editRecurringHydratedRef.current = false;
+      editHydratedUserIdRef.current = user.id;
+      setEditDraftUserId(user.id);
+    });
+    return () => { active = false; };
+  }, [authLoading, editMode, user?.id, vitals]);
+
+  useEffect(() => {
+    if (editMode) {
+      return;
+    }
+    if (authLoading) return;
+    if (!user?.id) return;
+
+    let active = true;
+    const userId = user.id;
+    void readVitalsDraftCache(userId).then((savedDraft) => {
+      if (!active) return;
+      setDraft(savedDraft ?? makeDefaultDraft());
+      setDraftHydratedUserId(userId);
+    });
+    return () => {
+      active = false;
+    };
+  }, [authLoading, editMode, user?.id]);
+
+  useEffect(() => {
+    if (editMode || authLoading || !user?.id || !draftHydrated) return;
+    const userId = user.id;
+    const timer = setTimeout(() => {
+      void writeVitalsDraftCache(userId, draft).catch((saveError) => {
+        log.warn("Unable to save the local vitals setup draft:", saveError);
+      });
+    }, 180);
+    return () => clearTimeout(timer);
+  }, [authLoading, draft, draftHydrated, editMode, user?.id]);
 
   // Skip link is now in the top nav bar, so the bottom bar only holds the button row.
   const bottomBarHeight = 16 + 52 + Math.max(16, insets.bottom);
 
   const progress = useSharedValue(0);
-  const setupProgress = useSharedValue(0.1);
+  const [savingStage, setSavingStage] = useState<SetupSavingStage>("income");
+  const barFullRef = useRef<(() => void) | null>(null);
+  const handleBarFull = useCallback(() => barFullRef.current?.(), []);
 
-  const clearOutgoing = useCallback(() => {
-    outgoingStepRef.current = null;
-  }, []);
-
+  /** Resolves after the bar is full and has been seen, so navigation never cuts it off. */
   const completeSetupProgress = useCallback(async () => {
-    setupProgress.value = withTiming(1, {
-      duration: 1000,
-      easing: Easing.out(Easing.cubic),
+    await new Promise<void>((resolve) => {
+      // Fallback so a missed animation callback can never strand the user here.
+      const fallback = setTimeout(resolve, 2000);
+      barFullRef.current = () => {
+        clearTimeout(fallback);
+        resolve();
+      };
+      setSavingStage("done");
     });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-  }, [setupProgress]);
+    await new Promise((resolve) => setTimeout(resolve, 350));
+  }, []);
 
   const recurringLoading = useRecurringExpensesStore((s) => s.isLoading);
 
   useEffect(() => {
     editRecurringHydratedRef.current = false;
-  }, [user?.id]);
+  }, [user]);
 
   useEffect(() => {
     if (!editMode || !user?.id) return;
@@ -178,7 +262,7 @@ export default function VitalsWizard() {
 
   // Cold-start fallback: hydrate draft when vitals / recurring load (salary still empty).
   useEffect(() => {
-    if (!editMode || !vitals || recurringLoading) return;
+    if (!editMode || !user?.id || useProfileVitalsStore.getState().userId !== user.id || !vitals || recurringLoading) return;
     if (toMoney(draft.stableSalary) > 0) return;
     setDraft(
       vitalsToInitialDraft(vitals, {
@@ -187,7 +271,7 @@ export default function VitalsWizard() {
     );
     editRecurringHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editMode, vitals, recurringLoading]);
+  }, [editMode, user?.id, vitals, recurringLoading]);
 
   // After recurring store finishes loading, merge wizard recurring lines (edit mode only).
   useEffect(() => {
@@ -207,41 +291,9 @@ export default function VitalsWizard() {
     });
   }, [draft.step, progress]);
 
-  useEffect(() => {
-    if (!loading) {
-      setupProgress.value = 0.1;
-      return;
-    }
-    const id = setInterval(() => {
-      const next = Math.min(0.9, setupProgress.value + 0.01);
-      setupProgress.value = withTiming(next, {
-        duration: 100,
-        easing: Easing.linear,
-      });
-    }, 100);
-    return () => clearInterval(id);
-  }, [loading, setupProgress]);
-
   const progressStyle = useAnimatedStyle(() => ({
     width: Math.max(0, Math.min(1, progress.value)) * width,
   }));
-  const setupProgressStyle = useAnimatedStyle(() => ({
-    width: 260 * Math.max(0.08, Math.min(1, setupProgress.value)),
-  }));
-
-  const title = useMemo(() => {
-    switch (draft.step) {
-      case 0:
-        return "Your Money";
-      case 1:
-        return "Your Style";
-      case 2:
-        return "Your Budget";
-      default:
-        return editMode ? "Update your profile" : "Vitals";
-    }
-  }, [draft.step, editMode]);
-
   // Per-step errors: only Screen 0 has required fields
   const stepErrors: StepErrors = useMemo(() => {
     const e: Record<string, string> = {};
@@ -271,8 +323,8 @@ export default function VitalsWizard() {
   const canContinue = Object.keys(stepErrors).length === 0;
 
   const netPreview = useMemo(
-    () => getNetPreview(draft.stableSalary, draft.incomeFrequency),
-    [draft.stableSalary, draft.incomeFrequency],
+    () => getNetPreview(draft.stableSalary, draft.incomeFrequency, taxConfig),
+    [draft.stableSalary, draft.incomeFrequency, taxConfig],
   );
 
   /** Computed budget preview — recomputes live as inputs or template selection change. */
@@ -283,11 +335,27 @@ export default function VitalsWizard() {
     // Only "needs"-bucket expenses count as fixed costs in the strategy engine
     const needsTotal = draft.recurringExpenses
       .filter((e) => e.bucket === "needs")
-      .reduce((sum, e) => sum + toMoney(e.amount), 0);
+      .reduce((sum, e) => sum + toMonthlyEquivalentAmount(toMoney(e.amount), e.frequency ?? "monthly"), 0);
+    const scopedIncomeSources = budgetStoreUserId === user?.id ? currentIncomeSourcesForPreview : EMPTY_INCOME_SOURCES;
+    const existingPrimary = findPrimaryIncomeSource(scopedIncomeSources);
+    const previewIncomeSources = [
+      ...scopedIncomeSources.filter((source) => source.id !== existingPrimary?.id),
+      {
+        id: existingPrimary?.id ?? "onboarding-preview-primary",
+        userId: user?.id ?? "",
+        name: existingPrimary?.name ?? "Primary income",
+        type: "primary" as const,
+        amount: stableSalary,
+        applyDeductions: draft.autoTax,
+        createdAt: existingPrimary?.createdAt ?? "",
+        updatedAt: existingPrimary?.updatedAt ?? "",
+      },
+    ];
     const result = computeIntelligentStrategy({
       stableSalary,
       autoTax: draft.autoTax,
-      sideIncome: 0,
+      sideIncome: getMonthlyNetIncome(previewIncomeSources, taxConfig) -
+        (draft.autoTax ? getNetPreview(draft.stableSalary, draft.incomeFrequency, taxConfig)?.netTakeHome ?? stableSalary : stableSalary),
       rent: 0,
       titheRemittance: 0,
       debtObligations: 0,
@@ -297,27 +365,20 @@ export default function VitalsWizard() {
       incomeFrequency: draft.incomeFrequency,
       spendingStyle: draft.spendingStyle,
       financialPriority: draft.financialPriority,
+      taxConfig,
     });
 
-    // If the user picked a named template, override the computed percentages
-    // but keep the real net income so GHS amounts remain accurate.
     const tmpl = BUDGET_TEMPLATES[draft.selectedTemplate];
-    if (tmpl.needsPct !== null) {
-      return {
-        needsPct: tmpl.needsPct,
-        wantsPct: tmpl.wantsPct!,
-        savingsPct: tmpl.savingsPct!,
-        netIncome: result.netIncome,
-        strategy: tmpl.strategyKey,
-      };
-    }
-
+    const selectedSplit = resolveBudgetSplit(draft.aiBudgetSplit, tmpl, result, draft.customBudgetSplit ?? null);
+    const displayedSplit = editMode && budget.activeCycle && !editAllocationTouched
+      ? budget.activeCycle
+      : selectedSplit;
     return {
-      needsPct: result.needsPct,
-      wantsPct: result.wantsPct,
-      savingsPct: result.savingsPct,
+      ...displayedSplit,
       netIncome: result.netIncome,
-      strategy: result.strategy,
+      strategy: draft.customBudgetSplit || (editMode && budget.activeCycle && !editAllocationTouched)
+        ? "custom"
+        : tmpl.needsPct !== null ? tmpl.strategyKey : result.strategy,
     };
   }, [
     draft.stableSalary,
@@ -328,77 +389,34 @@ export default function VitalsWizard() {
     draft.financialPriority,
     draft.recurringExpenses,
     draft.selectedTemplate,
+    draft.aiBudgetSplit,
+    draft.customBudgetSplit,
+    draft.aiCategories,
+    budget.activeCycle,
+    editMode,
+    editAllocationTouched,
+    taxConfig,
+    user?.id,
+    currentIncomeSourcesForPreview,
+    budgetStoreUserId,
   ]);
 
-  const animateStepChange = useCallback(
-    (nextStep: number, dir: "forward" | "back") => {
-      outgoingStepRef.current = draft.step;
-      direction.value = dir === "forward" ? 1 : -1;
-      transition.value = 0;
-      transition.value = withSpring(
-        1,
-        {
-          damping: 22,
-          stiffness: 180,
-          overshootClamping: false,
-        },
-        (finished) => {
-          if (finished) runOnJS(clearOutgoing)();
-        },
-      );
-    },
-    [clearOutgoing, direction, draft.step, transition],
-  );
-
-  const outgoingStyle = useAnimatedStyle(() => {
-    const t = transition.value;
-    const opacity = interpolate(t, [0, 0.6], [1, 0], Extrapolate.CLAMP);
-    const scale = interpolate(t, [0, 1], [1, 0.96], Extrapolate.CLAMP);
-    const translateX =
-      direction.value === 1
-        ? interpolate(t, [0, 1], [0, -16], Extrapolate.CLAMP)
-        : interpolate(t, [0, 1], [0, 16], Extrapolate.CLAMP);
-    return { opacity, transform: [{ translateX }, { scale }] };
-  }, [direction, transition]);
-
-  const incomingStyle = useAnimatedStyle(() => {
-    const t = transition.value;
-    const opacity = interpolate(t, [0.2, 0.8], [0, 1], Extrapolate.CLAMP);
-    const translateX = interpolate(
-      t,
-      [0, 1],
-      [direction.value * 24, 0],
-      Extrapolate.CLAMP,
-    );
-    const scale = interpolate(t, [0, 1], [0.98, 1], Extrapolate.CLAMP);
-    return { opacity, transform: [{ translateX }, { scale }] };
-  }, [direction, transition]);
-
-  const containerStyle = useAnimatedStyle(() => ({
-    height: containerHeight.value,
-  }));
-
-  const onStepLayout = useCallback(
-    (e: LayoutChangeEvent) => {
-      const h = e.nativeEvent.layout.height;
-      if (h > 0) {
-        containerHeight.value = withSpring(Math.max(200, h), {
-          damping: 20,
-          stiffness: 200,
-        });
-      }
-    },
-    [containerHeight],
-  );
-
   const updateDraft = useCallback((patch: Partial<Draft>) => {
+    if (editMode && (
+      "selectedTemplate" in patch ||
+      "aiBudgetSplit" in patch ||
+      "customBudgetSplit" in patch
+    )) {
+      setEditAllocationTouched(true);
+    }
     setDraft((prev) => ({ ...prev, ...patch }));
-  }, []);
+  }, [editMode]);
 
   useFocusEffect(
     useCallback(() => {
       if (pendingAiSelections) {
         const selections = pendingAiSelections;
+        if (editMode) setEditAllocationTouched(true);
         updateCurrent(null);
 
         const newRecurring =
@@ -412,6 +430,7 @@ export default function VitalsWizard() {
           selectedTemplate: selections.templateKey || "smart",
           aiCategories: selections.categories,
           aiBudgetSplit: selections.budgetSplit ?? null,
+          customBudgetSplit: null,
           recurringExpenses: newRecurring ?? prev.recurringExpenses,
           goalType: firstGoal ? firstGoal.type : prev.goalType,
           goalAmount: firstGoal ? firstGoal.goalAmount : prev.goalAmount,
@@ -420,13 +439,12 @@ export default function VitalsWizard() {
 
         const nextStep = 2;
         updateDraft({ step: nextStep });
-        animateStepChange(nextStep, "forward");
       }
     }, [
-      animateStepChange,
       updateDraft,
       pendingAiSelections,
       updateCurrent,
+      editMode,
     ])
   );
 
@@ -447,6 +465,7 @@ export default function VitalsWizard() {
         draft.stableSalary,
         draft.incomeFrequency,
         draft.autoTax,
+        taxConfig,
       );
 
       const results = await ai.fetchSuggestions({
@@ -477,9 +496,18 @@ export default function VitalsWizard() {
       }
     } catch (e) {
       log.error("Error fetching AI suggestions", e);
-      setError(e instanceof Error ? e.message : "Failed to generate suggestions. Please try again.");
+      const code = e instanceof Error ? e.message : "";
+      setError(
+        code === "ai_consent_required"
+          ? "AI assistance is off. Turn it on in Profile → AI privacy, then try again."
+          : `Couldn't get AI suggestions (${code || "unknown error"}). Continue manually or try again.`,
+      );
     }
   }, [ai, canContinue, draft, updatePriorityExpenses, updateRawSuggestions]);
+
+  useEffect(() => {
+    scrollViewRef.current?.scrollTo({ y: 0, animated: false });
+  }, [draft.step]);
 
   useEffect(() => {
     const showBack = editMode || draft.step > 0;
@@ -509,12 +537,23 @@ export default function VitalsWizard() {
   }, []);
 
   const exitWizard = useCallback(async () => {
-    setDraft(makeDefaultDraft());
     if (user?.id) {
-      await writePersonalizationStatusCache(user.id, false, { skippedVitals: true });
+      try {
+        await setAccountVitalsSkipped(user.id, true);
+        await writePersonalizationStatusCache(user.id, false, {
+          skippedVitals: true,
+          serverSetupCompleted: false,
+          required: true,
+        });
+        await clearVitalsDraftCache(user.id);
+      } catch (clearError) {
+        setError("Couldn't save your skip choice on this device. Try again.");
+        log.warn("Unable to save or clear the local vitals setup:", clearError);
+        return;
+      }
     }
-    router.replace("/(tabs)");
-  }, [user?.id]);
+    router.dismissTo("/(tabs)");
+  }, [user]);
 
   const goNext = useCallback(async () => {
     Keyboard.dismiss();
@@ -532,8 +571,7 @@ export default function VitalsWizard() {
     }
     const nextStep = Math.min(totalSteps - 1, draft.step + 1);
     updateDraft({ step: nextStep });
-    animateStepChange(nextStep, "forward");
-  }, [animateStepChange, canContinue, draft.step, totalSteps, updateDraft]);
+  }, [canContinue, draft.step, totalSteps, updateDraft]);
 
   const goBack = useCallback(() => {
     Keyboard.dismiss();
@@ -549,13 +587,28 @@ export default function VitalsWizard() {
     }
     const nextStep = Math.max(0, draft.step - 1);
     updateDraft({ step: nextStep });
-    animateStepChange(nextStep, "back");
-  }, [animateStepChange, draft.step, editMode, exitWizard, updateDraft]);
+  }, [draft.step, editMode, exitWizard, updateDraft]);
 
   const doFinish = useCallback(
     async () => {
       Keyboard.dismiss();
       if (!user?.id) return;
+      if (editMode && (editDraftUserId !== user.id || useProfileVitalsStore.getState().userId !== user.id)) {
+        setError("Your account changed while editing. Reopen this screen to load the correct profile.");
+        return;
+      }
+      let existingPendingSetup = await readPendingPersonalizationSetup(user.id);
+      if (existingPendingSetup?.profileReady) {
+        const retry = await retryPendingPersonalizationSetup(user.id);
+        if (retry.ok) {
+          existingPendingSetup = null;
+          usePersonalizationStore.getState().applyOptimisticSetupCompleted(user.id);
+        }
+      }
+      // Read before saving anything: setup may be marked complete part-way through.
+      const isFirstSetup =
+        !editMode &&
+        (!usePersonalizationStore.getState().setupCompleted || !!existingPendingSetup);
       if (Object.keys(allStepsErrors).length > 0) {
         setShowValidationHint(true);
         scrollViewRef.current?.scrollTo({ y: 120, animated: true });
@@ -568,9 +621,49 @@ export default function VitalsWizard() {
       }
 
       setError(null);
+      setSavingStage("income");
       setLoading(true);
+      let saved = false;
+      const requiredMutationIds: string[] = [];
+      let setupMarker: PendingPersonalizationSetup | null = null;
+      // Store updates still apply; only the full reload after each write is held.
+      const resumeBudgetEmits = pauseBudgetEmits(user.id);
 
       try {
+        if (isFirstSetup) {
+          const queuedBefore = await loadBudgetQueue(user.id);
+          setupMarker = existingPendingSetup ?? {
+            version: 1,
+            userId: user.id,
+            requiredMutationIds: [],
+            completionMutationId: `vitals-setup-complete:${user.id}`,
+            createdAt: new Date().toISOString(),
+            profileReady: false,
+          };
+          setupMarker = {
+            ...setupMarker,
+            requiredMutationIds: [...new Set([
+              ...setupMarker.requiredMutationIds,
+              ...queuedBefore.items.map((item) => item.id),
+            ])],
+          };
+          await writePendingPersonalizationSetup(setupMarker);
+        }
+        const trackRequiredMutationIds = async (ids: string[]) => {
+          if (!setupMarker) return;
+          requiredMutationIds.push(...ids);
+          const queued = await loadBudgetQueue(user.id);
+          setupMarker = {
+            ...setupMarker,
+            requiredMutationIds: [...new Set([
+              ...setupMarker.requiredMutationIds,
+              ...ids,
+              ...queued.items.map((item) => item.id),
+            ])],
+          };
+          await writePendingPersonalizationSetup(setupMarker);
+        };
+        if (!editMode) await writeVitalsDraftCache(user.id, draft);
         const rawSalary = toMoney(draft.stableSalary);
         const stableSalary = toMonthlySalary(rawSalary, draft.incomeFrequency);
 
@@ -578,13 +671,43 @@ export default function VitalsWizard() {
         const rent = 0;
         const utilitiesTotal = draft.recurringExpenses
           .filter((e) => e.bucket === "needs")
-          .reduce((sum, e) => sum + toMoney(e.amount), 0);
+          .reduce((sum, e) => sum + toMonthlyEquivalentAmount(toMoney(e.amount), e.frequency ?? "monthly"), 0);
         const primaryGoal = draft.goalType ?? null;
 
+        const ensureCurrentSetupAccount = () => {
+          if (
+            useBudgetStore.getState().userId !== user.id ||
+            useRecurringExpensesStore.getState().userId !== user.id ||
+            usePersonalizationStore.getState().userId !== user.id
+          ) {
+            throw new Error("Your account changed during setup. Reopen setup to continue safely.");
+          }
+        };
+        ensureCurrentSetupAccount();
+
+        const currentIncomeSources = useBudgetStore.getState().state?.incomeSources ?? [];
+        const existingPrimary = findPrimaryIncomeSource(currentIncomeSources);
+        const previewIncomeSources = [
+          ...currentIncomeSources.filter((source) => source.id !== existingPrimary?.id),
+          {
+            id: existingPrimary?.id ?? "onboarding-preview-primary",
+            userId: user.id,
+            name: existingPrimary?.name ?? "Primary income",
+            type: "primary" as const,
+            amount: stableSalary,
+            applyDeductions: draft.autoTax,
+            createdAt: existingPrimary?.createdAt ?? "",
+            updatedAt: existingPrimary?.updatedAt ?? "",
+          },
+        ];
+        const netPrimary = draft.autoTax
+          ? getNetPreview(draft.stableSalary, draft.incomeFrequency, taxConfig)?.netTakeHome ?? stableSalary
+          : stableSalary;
+        const sideIncome = getMonthlyNetIncome(previewIncomeSources, taxConfig) - netPrimary;
         const computed = computeIntelligentStrategy({
           stableSalary,
           autoTax: draft.autoTax,
-          sideIncome: 0,
+          sideIncome,
           rent,
           titheRemittance: 0,
           debtObligations: 0,
@@ -594,18 +717,22 @@ export default function VitalsWizard() {
           incomeFrequency: draft.incomeFrequency,
           spendingStyle: draft.spendingStyle,
           financialPriority: draft.financialPriority,
+          taxConfig,
         });
 
-        // Resolve final percentages — AI split → named template → engine output
         const tmpl = BUDGET_TEMPLATES[draft.selectedTemplate];
-        const aiSplit = draft.aiBudgetSplit;
-        const finalNeedsPct =
-          aiSplit?.needsPct ?? tmpl.needsPct ?? computed.needsPct;
-        const finalWantsPct =
-          aiSplit?.wantsPct ?? tmpl.wantsPct ?? computed.wantsPct;
-        const finalSavingsPct =
-          aiSplit?.savingsPct ?? tmpl.savingsPct ?? computed.savingsPct;
-        const finalStrategy = tmpl.strategyForDb ?? computed.strategy;
+        const {
+          needsPct: finalNeedsPct,
+          wantsPct: finalWantsPct,
+          savingsPct: finalSavingsPct,
+        } = resolveEditCycleSplit(
+          resolveBudgetSplit(draft.aiBudgetSplit, tmpl, computed, draft.customBudgetSplit ?? null),
+          budget.activeCycle ?? { needsPct: 0, wantsPct: 0, savingsPct: 0 },
+          !editMode || editAllocationTouched || !budget.activeCycle,
+        );
+        const finalStrategy = editMode && !editAllocationTouched
+          ? vitals?.strategy ?? computed.strategy
+          : tmpl.strategyForDb ?? computed.strategy;
 
         const fixedAmountsByCategory: Record<string, number> = {};
         const customCategories: {
@@ -628,11 +755,189 @@ export default function VitalsWizard() {
           });
         }
 
+        const existingRecurring = useRecurringExpensesStore.getState();
+        const activeCategories = (budget.state?.categories ?? []).filter(
+          (category) => category.cycleId === budget.activeCycle?.id && !category.isArchived,
+        );
+        const recurringFixedAmounts = existingRecurring.userId === user.id
+          ? filterEffectiveRecurringExpenses(existingRecurring.recurringExpenses, new Date())
+              .filter((expense) => expense.autoAllocate)
+              .map((expense) => {
+                const draftLine = draft.recurringExpenses.find((line) => line.id === expense.id);
+                const name = draftLine?.name.trim() || expense.name;
+                const bucket = draftLine?.bucket ?? expense.bucket;
+                const changedCategory = name !== expense.name || bucket !== expense.bucket;
+                return {
+                  name,
+                  bucket,
+                  categoryId: changedCategory ? null : draftLine?.categoryId ?? expense.categoryId,
+                  monthlyAmount: toMonthlyEquivalentAmount(
+                    draftLine ? toMoney(draftLine.amount) : expense.amount,
+                    draftLine?.frequency ?? expense.frequency,
+                  ),
+                };
+              })
+          : [];
+        const fixedAllocationAmounts = editMode
+          ? collectFixedEditAllocationAmounts(
+              draft.aiCategories,
+              activeCategories,
+              recurringFixedAmounts,
+            )
+          : [
+              ...draft.aiCategories.map((cat) => ({ bucket: cat.bucket, amount: cat.limit })),
+              ...(existingRecurring.userId === user.id
+                ? filterEffectiveRecurringExpenses(existingRecurring.recurringExpenses, new Date())
+                    .filter((expense) => expense.autoAllocate)
+                    .map((expense) => ({
+                      bucket: expense.bucket,
+                      amount: toMonthlyEquivalentAmount(expense.amount, expense.frequency),
+                    }))
+                : []),
+            ];
+        const allocationError = findAllocationOverflow(computed.netIncome, {
+          needsPct: finalNeedsPct,
+          wantsPct: finalWantsPct,
+          savingsPct: finalSavingsPct,
+        }, fixedAllocationAmounts);
+        if (allocationError) {
+          setError(allocationError);
+          setLoading(false);
+          return;
+        }
+
+        // Create the budget before marking setup complete, so a failure leaves the
+        // user on this screen. A retry with unchanged answers skips what already saved.
+        const budgetKey = JSON.stringify({ ...draft, step: 0 });
+        if (savedBudgetKeyRef.current !== budgetKey) {
+          const existingPrimaryIncome = findPrimaryIncomeSource(
+            useBudgetStore.getState().state?.incomeSources ??
+              budget.state?.incomeSources,
+          );
+          if (existingPrimaryIncome) {
+            const result = await retryBudgetWrite(() => budget.updateIncomeSource(existingPrimaryIncome.id, {
+              name: existingPrimaryIncome.name || "Primary income",
+              type: "primary",
+              amount: stableSalary,
+              applyDeductions: draft.autoTax,
+            }));
+            await trackRequiredMutationIds(result?.mutationIds ?? []);
+          } else {
+            const result = await retryBudgetWrite(() => budget.addIncomeSource({
+              name: "Primary income",
+              type: "primary",
+              amount: stableSalary,
+              applyDeductions: draft.autoTax,
+            }));
+            await trackRequiredMutationIds(result?.mutationIds ?? []);
+          }
+
+          setSavingStage("budget");
+          ensureCurrentSetupAccount();
+          if (editMode && budget.activeCycle) {
+            // Editing vitals must not reseed categories: setupBudget archives active
+            // categories missing from its minimal seed, including user-created ones.
+            await retryBudgetWrite(() => budget.updateCycleDay(draft.paydayDay));
+            ensureCurrentSetupAccount();
+            await retryBudgetWrite(() => budget.updateCycleAllocation(budget.activeCycle!.id, {
+              needsPct: finalNeedsPct,
+              wantsPct: finalWantsPct,
+              savingsPct: finalSavingsPct,
+            }));
+            const categoryChanges = planEditedCategoryLimits(
+              draft.aiCategories,
+              activeCategories,
+            );
+            for (const change of categoryChanges) {
+              ensureCurrentSetupAccount();
+              if (change.kind === "update") {
+                await retryBudgetWrite(() => budget.updateCategoryLimit(change.id, change.limit));
+              } else {
+                await retryBudgetWrite(() => budget.addCategory({
+                  name: change.name,
+                  bucket: change.bucket,
+                  limitAmount: change.limit,
+                }));
+              }
+            }
+          } else {
+            const setupResult = await retryBudgetWrite(() => budget.setupBudget({
+              paydayDay: draft.paydayDay,
+              needsPct: finalNeedsPct,
+              wantsPct: finalWantsPct,
+              savingsPct: finalSavingsPct,
+              interests: draft.interests,
+              seedMode: "minimal",
+              fixedAmountsByCategory:
+                Object.keys(fixedAmountsByCategory).length > 0
+                  ? fixedAmountsByCategory
+                  : undefined,
+              customCategories:
+                customCategories.length > 0 ? customCategories : undefined,
+              lifeStage: draft.lifeStage ?? null,
+            }));
+            await trackRequiredMutationIds(setupResult?.mutationIds ?? []);
+          }
+
+          if (draft.recurringExpenses.length > 0) {
+            setSavingStage("recurring");
+            const snap = useRecurringExpensesStore.getState().recurringExpenses;
+            const seen = new Set(
+              snap.map(
+                (e) =>
+                  `${e.name.trim().toLowerCase()}:${e.bucket}:${e.frequency}:${e.amount}`,
+              ),
+            );
+            for (const line of draft.recurringExpenses) {
+              ensureCurrentSetupAccount();
+              const amt = toMoney(line.amount);
+              if (amt <= 0 || !line.name.trim()) continue;
+              const bucket = line.bucket;
+            const frequency = line.frequency ?? "monthly";
+            const key = `${line.name.trim().toLowerCase()}:${bucket}:${frequency}:${amt}`;
+            const existingById = line.id ? snap.find((expense) => expense.id === line.id) : undefined;
+            if (existingById) {
+              const changed = existingById.name !== line.name.trim() ||
+                existingById.bucket !== bucket ||
+                existingById.frequency !== frequency ||
+                existingById.amount !== amt;
+              if (changed) {
+                await useRecurringExpensesStore.getState().updateRecurringExpense(existingById.id, {
+                  name: line.name.trim(),
+                  amount: amt,
+                  frequency,
+                  bucket,
+                  ...(existingById.name !== line.name.trim() || existingById.bucket !== bucket
+                    ? { categoryId: null }
+                    : {}),
+                });
+              }
+              continue;
+            }
+              if (seen.has(key)) continue;
+              seen.add(key);
+              const mutationId = await useRecurringExpensesStore.getState().addRecurringExpense({
+                name: line.name.trim(),
+                amount: amt,
+              frequency,
+                bucket,
+                autoAllocate: false,
+              }, user.id);
+              await trackRequiredMutationIds([mutationId]);
+            }
+          }
+          setSavingStage("balance");
+          const recalculateMutationIds = await retryBudgetWrite(() => budget.recalculateBudget());
+          await trackRequiredMutationIds(recalculateMutationIds);
+          savedBudgetKeyRef.current = budgetKey;
+        }
+
+        setSavingStage("profile");
         const createdAt = new Date().toISOString();
 
         const payload = {
           id: user.id,
-          setup_completed: true,
+          setup_completed: !isFirstSetup,
           payday_day: draft.paydayDay,
           interests: draft.interests,
           stable_salary: stableSalary,
@@ -665,20 +970,25 @@ export default function VitalsWizard() {
           kind: "upsert_profile",
           payload,
         });
+        await trackRequiredMutationIds([queued.id]);
 
         const online = await isOnline();
-        if (online) {
+        if (online && editMode) {
           const syncResult = await trySyncProfileWithRetries(user.id, queued);
           if (!syncResult.ok) {
             setError(
-              "Couldn't save your profile. Check your connection and try again.",
+              "Couldn't save your profile. Check your connection and tap the button again.",
             );
             return;
           }
         }
 
-        await writePersonalizationStatusCache(user.id, true);
-        await writeProfileVitalsCache(user.id, {
+        await writePersonalizationStatusCache(user.id, true, {
+          serverSetupCompleted: !isFirstSetup,
+          skippedVitals: false,
+          required: true,
+        });
+        await useProfileVitalsStore.getState().saveLocalVitals(user.id, {
           setup_completed: true,
           payday_day: draft.paydayDay,
           interests: draft.interests,
@@ -705,79 +1015,33 @@ export default function VitalsWizard() {
           profile_version: 1,
         });
 
+        if (isFirstSetup) {
+          if (!setupMarker) throw new Error("Setup sync checkpoint could not be created.");
+          setupMarker = { ...setupMarker, profileReady: true };
+          await writePendingPersonalizationSetup(setupMarker);
+          if (online) {
+            const syncResult = await retryPendingPersonalizationSetup(user.id);
+            if (!syncResult.ok) {
+              log.info("Personalization setup remains pending remote sync.");
+            }
+          }
+        }
+
         if (!editMode) {
           await markPostVitalsHomeFirstOnboarding(user.id);
         }
-        usePersonalizationStore.getState().applyOptimisticSetupCompleted();
-
-        if (!editMode) {
-          router.replace("/(tabs)?fromVitals=1");
+        // A first-time setup: nothing released so far is new to this account.
+        // Saved before Home can read it.
+        if (isFirstSetup) {
+          await markFeatureGuidesSeen(user.id, WHATS_NEW_ENTRIES);
+          await markMomoImportIntroPending(user.id);
         }
-
-        await usePersonalizationStore.getState().refresh();
-        await useProfileVitalsStore.getState().refresh();
-
-        const existingPrimaryIncome = findPrimaryIncomeSource(
-          useBudgetStore.getState().state?.incomeSources ??
-            budget.state?.incomeSources,
-        );
-        if (existingPrimaryIncome) {
-          await budget.updateIncomeSource(existingPrimaryIncome.id, {
-            name: existingPrimaryIncome.name || "Primary income",
-            type: "primary",
-            amount: stableSalary,
-            applyDeductions: draft.autoTax,
-          });
-        } else {
-          await budget.addIncomeSource({
-            name: "Primary income",
-            type: "primary",
-            amount: stableSalary,
-            applyDeductions: draft.autoTax,
-          });
+        await setAccountVitalsSkipped(user.id, false);
+        await retryPendingVitalsSkipSync(user.id);
+        ensureCurrentSetupAccount();
+        if (!usePersonalizationStore.getState().applyOptimisticSetupCompleted(user.id)) {
+          throw new Error("Your account changed during setup. Reopen setup to continue safely.");
         }
-
-        await budget.setupBudget({
-          paydayDay: draft.paydayDay,
-          needsPct: finalNeedsPct,
-          wantsPct: finalWantsPct,
-          savingsPct: finalSavingsPct,
-          interests: draft.interests,
-          seedMode: "minimal",
-          fixedAmountsByCategory:
-            Object.keys(fixedAmountsByCategory).length > 0
-              ? fixedAmountsByCategory
-              : undefined,
-          customCategories:
-            customCategories.length > 0 ? customCategories : undefined,
-          lifeStage: draft.lifeStage ?? null,
-        });
-
-        if (draft.recurringExpenses.length > 0) {
-          const snap = useRecurringExpensesStore.getState().recurringExpenses;
-          const seen = new Set(
-            snap.map(
-              (e) =>
-                `${e.name.trim().toLowerCase()}:${e.bucket}:${e.frequency}:${e.amount}`,
-            ),
-          );
-          for (const line of draft.recurringExpenses) {
-            const amt = toMoney(line.amount);
-            if (amt <= 0 || !line.name.trim()) continue;
-            const bucket = line.bucket;
-            const key = `${line.name.trim().toLowerCase()}:${bucket}:monthly:${amt}`;
-            if (seen.has(key)) continue;
-            seen.add(key);
-            await useRecurringExpensesStore.getState().addRecurringExpense({
-              name: line.name.trim(),
-              amount: amt,
-              frequency: "monthly",
-              bucket,
-              autoAllocate: false,
-            });
-          }
-        }
-        await budget.recalculateBudget();
 
         try {
           await Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
@@ -785,25 +1049,34 @@ export default function VitalsWizard() {
           // ignore
         }
 
-        analytics.onboardingEssentialCompleted({ userId: user.id });
-        const [seenHomeTour, seenBudgetTour, seenLearnTour] = await Promise.all([
-          readTourSeen(user.id, "home"),
-          readTourSeen(user.id, "budget"),
-          readTourSeen(user.id, "learn"),
-        ]);
-        analytics.vitalsCompleteAfterTour({
-          userId: user.id,
-          seenHomeTour,
-          seenBudgetTour,
-          seenLearnTour,
-        });
-
+        resumeBudgetEmits();
         await completeSetupProgress();
+        ensureCurrentSetupAccount();
+        saved = true;
         if (editMode) {
           router.back();
         } else {
-          await budget.syncNow();
+          router.dismissTo("/(tabs)?fromVitals=1");
         }
+
+        // Everything is saved. These must not block or fail the setup.
+        void usePersonalizationStore.getState().refresh();
+        void useProfileVitalsStore.getState().refresh({ force: true });
+        if (!editMode) void budget.syncNow();
+
+        analytics.onboardingEssentialCompleted({ userId: user.id });
+        void Promise.all([
+          readTourSeen(user.id, "home"),
+          readTourSeen(user.id, "budget"),
+          readTourSeen(user.id, "learn"),
+        ]).then(([seenHomeTour, seenBudgetTour, seenLearnTour]) => {
+          analytics.vitalsCompleteAfterTour({
+            userId: user.id,
+            seenHomeTour,
+            seenBudgetTour,
+            seenLearnTour,
+          });
+        });
       } catch (e) {
         const offline = !(await isOnline());
         const message = offline
@@ -818,10 +1091,12 @@ export default function VitalsWizard() {
           // ignore
         }
       } finally {
-        setLoading(false);
+        resumeBudgetEmits();
+        // On success keep the saving screen up while navigating away.
+        if (!saved) setLoading(false);
       }
     },
-    [allStepsErrors, budget, completeSetupProgress, draft, user?.id, editMode],
+    [allStepsErrors, budget, completeSetupProgress, draft, user, editMode, editDraftUserId, taxConfig, vitals?.strategy, editAllocationTouched],
   );
 
   const handleFinish = useCallback(() => doFinish(), [doFinish]);
@@ -834,6 +1109,7 @@ export default function VitalsWizard() {
           errors={stepErrors}
           keyboardAccessoryId={keyboardAccessoryId}
           netPreview={netPreview}
+          showErrors={showValidationHint}
           updateDraft={updateDraft}
         />
       );
@@ -847,69 +1123,32 @@ export default function VitalsWizard() {
         />
       );
     }
-    return (
-      <StepPreview
-        draft={draft}
-        updateDraft={updateDraft}
-        preview={budgetPreview}
-      />
-    );
-  };
-
-  const outgoingNode = () => {
-    const s = outgoingStepRef.current;
-    if (s === null) return null;
-    if (s === 0) {
+    if (draft.step === 2) {
       return (
-        <StepIncome
+        <StepPreview
           draft={draft}
-          errors={stepErrors}
-          keyboardAccessoryId={keyboardAccessoryId}
-          netPreview={netPreview}
           updateDraft={updateDraft}
+          preview={budgetPreview}
         />
       );
     }
-    if (s === 1) {
-      return (
-        <StepStyle
-          draft={draft}
-          toggleInterest={toggleInterest}
-          updateDraft={updateDraft}
-        />
-      );
-    }
-    return (
-      <StepPreview
-        draft={draft}
-        updateDraft={updateDraft}
-        preview={budgetPreview}
-      />
-    );
+    return <StepPlans />;
   };
 
   // ─── Skip link text / action per step ──────────────────────────────────────
-  const skipLabel = useMemo(() => {
-    if (draft.step === 0) return "I'll set this up later";
-    if (draft.step === 1) return "Skip for now";
-    return "Skip for now";
-  }, [draft.step]);
+  // The last step has no skip: leaving there would discard everything entered.
+  const isLastStep = draft.step === totalSteps - 1;
+  // Short labels keep the native header title centred; the long form is for VoiceOver.
+  const skipLabel = draft.step === 0 ? "I'll set this up later" : "Skip";
 
   const handleSkip = useCallback(() => {
     if (draft.step === 0) {
       exitWizard();
-    } else if (draft.step === 1) {
+    } else {
       // Advance to preview screen without personalization
       goNext();
-    } else {
-      // Preview: leave without persisting (same as step-0 exit; no saving overlay)
-      if (editMode) {
-        router.back();
-      } else {
-        void exitWizard();
-      }
     }
-  }, [draft.step, editMode, exitWizard, goNext]);
+  }, [draft.step, exitWizard, goNext]);
 
   // ─── No user ────────────────────────────────────────────────────────────────
   if (noUser) {
@@ -940,85 +1179,48 @@ export default function VitalsWizard() {
     );
   }
 
-  // ─── Loading overlay ────────────────────────────────────────────────────────
-  if (loading) {
+  if (!draftHydrated) {
     return (
       <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: "#000000" }}>
-        <View
-          style={{
-            flex: 1,
-            alignItems: "center",
-            justifyContent: "center",
-            paddingHorizontal: 24,
-            marginTop: -60,
-          }}>
-          <Image source={SETUP_LOGO} contentFit="contain" style={{ width: 120, height: 120 }} />
-          <View
-            style={{
-              width: 260,
-              height: 6,
-              borderRadius: 999,
-              backgroundColor: "rgba(148,163,184,0.30)",
-              marginTop: 22,
-              overflow: "hidden",
-            }}>
-            <AnimatedView
-              style={[
-                {
-                  height: 6,
-                  borderRadius: 999,
-                  backgroundColor: "#22C55E",
-                },
-                setupProgressStyle,
-              ]}
-            />
-          </View>
+        <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Text
-            style={{
-              marginTop: 28,
-              color: "#94A3B8",
-              fontFamily: "Figtree-SemiBold",
-              fontSize: 14,
-              lineHeight: 20,
-              textAlign: "center",
-            }}>
-            Saving your profile...
+            accessibilityLiveRegion="polite"
+            style={{ color: "#CBD5E1", fontFamily: "Figtree-Medium", fontSize: 16 }}>
+            Loading your saved setup…
           </Text>
         </View>
       </SafeAreaView>
     );
   }
 
+  // ─── Loading overlay ────────────────────────────────────────────────────────
+  if (loading) {
+    return <SetupSavingScreen stage={savingStage} onFull={handleBarFull} />;
+  }
+
   // ─── Main wizard ─────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: "#000000" }}>
-      <View
-        style={{
-          height: 44,
-          paddingHorizontal: 12,
-          flexDirection: "row",
-          alignItems: "center",
-          justifyContent: "space-between",
-        }}>
-        <View style={{ width: 64 }}>
-          {editMode && <BackButton onPress={goBack} />}
-        </View>
-
-        <Pressable
-          onPress={handleSkip}
-          hitSlop={{ top: 8, bottom: 8, left: 12, right: 12 }}
-          style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}>
-          <Text
-            style={{
-              color: "#64748B",
-              fontFamily: "Figtree-Regular",
-              fontSize: 13,
-              textDecorationLine: "underline",
-            }}>
-            {skipLabel}
-          </Text>
-        </Pressable>
-      </View>
+    <SafeAreaView edges={Platform.OS === "ios" ? ["top"] : []} style={{ flex: 1, backgroundColor: "#000000" }}>
+      <StandardHeader
+        title={editMode ? "Edit budget profile" : "Set up your budget"}
+        leading={editMode ? <BackButton onPress={goBack} /> : undefined}
+        centered
+        centeredSideWidth={96}
+        actions={isLastStep ? [] : [
+          <Pressable
+            key="skip"
+            onPress={handleSkip}
+            accessibilityRole="button"
+            accessibilityLabel={skipLabel}
+          >
+            <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 13 }}>
+              {skipLabel}
+            </Text>
+          </Pressable>,
+        ]}
+      />
+      {/* Clears the transparent header. */}
+      <View style={{ height: Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : insets.top + 64 }} />
 
       {/* Progress bar */}
       <View style={{ height: 3, backgroundColor: "rgba(16,185,129,0.18)" }}>
@@ -1035,93 +1237,22 @@ export default function VitalsWizard() {
       </View>
 
       <View style={{ flex: 1 }}>
-        {/* Step header */}
-        <View
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            paddingHorizontal: 20,
-            paddingTop: 12,
-            paddingBottom: 4,
-          }}>
-          <View style={{ flex: 1 }}>
-            <Text
-              style={{
-                color: "#9CA3AF",
-                fontFamily: "Figtree-Medium",
-                fontSize: 12,
-                letterSpacing: 0.8,
-                textTransform: "uppercase",
-              }}>
-              Step {draft.step + 1} of {totalSteps}
-            </Text>
-            <Text
-              style={{
-                color: "#FFFFFF",
-                fontFamily: "Figtree-Bold",
-                fontSize: 28,
-                marginTop: 8,
-                letterSpacing: -0.5,
-              }}>
-              {title}
-            </Text>
-          </View>
-        </View>
-
-        <Separator className="mt-4 mx-4" />
-
         {/* Scrollable step content */}
         <KeyboardAwareScrollView
           ref={scrollViewRef}
           style={{ flex: 1 }}
           contentContainerStyle={{ paddingBottom: bottomBarHeight }}
           className="px-5 py-4">
-          {showValidationHint && !canContinue ? (
-            <Text
-              style={{
-                color: "#FCA5A5",
-                fontFamily: "Figtree-Regular",
-                fontSize: 13,
-                marginBottom: 12,
-              }}>
-              Complete required fields above to continue.
-            </Text>
-          ) : null}
-
           {error ? (
-            <View
-              style={{
-                borderWidth: 1,
-                borderColor: "rgba(248,113,113,0.5)",
-                backgroundColor: "rgba(127,29,29,0.25)",
-                borderRadius: 12,
-                padding: 12,
-                marginBottom: 12,
-              }}>
+            <Card tone="danger" padding="sm" style={{ marginBottom: 12 }}>
               <Text style={{ color: "#FCA5A5", fontFamily: "Figtree-Regular", fontSize: 12 }}>
                 {error}
               </Text>
-            </View>
+            </Card>
           ) : null}
 
-          <Animated.View style={[containerStyle]}>
-            {outgoingStepRef.current !== null ? (
-              <Animated.View
-                style={[StyleSheet.absoluteFill, outgoingStyle]}
-                accessibilityElementsHidden>
-                {outgoingNode()}
-              </Animated.View>
-            ) : null}
-
-            <Animated.View
-              style={[
-                { position: "absolute", left: 0, right: 0, top: 0 },
-                incomingStyle,
-              ]}
-              onLayout={onStepLayout}>
-              {currentStepNode()}
-            </Animated.View>
+          <Animated.View key={draft.step} entering={FadeIn.duration(150)}>
+            {currentStepNode()}
           </Animated.View>
         </KeyboardAwareScrollView>
 
@@ -1169,8 +1300,7 @@ export default function VitalsWizard() {
               {draft.step < totalSteps - 1 ? (
                 <PrimaryButton
                   onPress={goNext}
-                  disabled={!canContinue}
-                  style={{ flex: 1, opacity: canContinue ? 1 : 0.5 }}>
+                  style={{ flex: 1 }}>
                   Continue
                 </PrimaryButton>
               ) : (
@@ -1179,7 +1309,7 @@ export default function VitalsWizard() {
                   loading={loading}
                   disabled={loading}
                   style={{ flex: 1 }}>
-                  {loading ? "Saving…" : editMode ? "Save changes" : "Complete"}
+                  {loading ? "Saving…" : editMode ? "Save changes" : "Apply this budget"}
                 </PrimaryButton>
               )}
             </View>

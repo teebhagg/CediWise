@@ -4,7 +4,11 @@ export const TIER_PRICES: Record<string, number> = {
   sme: 25, // GHS/month
 };
 
-export const EARLY_BIRD_SLOTS_TOTAL = 100;
+export const TIER_QUARTERLY_PRICES: Record<string, number> = {
+  budget: 39, // GHS/quarter
+  sme: 65, // GHS/quarter
+};
+
 
 export const TIER_LABELS: Record<string, string> = {
   free: "Free",

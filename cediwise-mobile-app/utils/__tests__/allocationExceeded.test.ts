@@ -114,6 +114,21 @@ describe("checkCategoryLimitImpact", () => {
     expect(result.message).toBe("Budget exceeds income. Debt will occur.");
   });
 
+  it("excludes archived category limits from current allocation checks", () => {
+    const active = makeCategory("needs", 100, cycle.id, "active");
+    const archived = { ...makeCategory("needs", 450, cycle.id, "archived"), isArchived: true };
+    const result = checkCategoryLimitImpact({
+      cycle,
+      categories: [active, archived],
+      incomeSources,
+      bucket: "needs",
+      newLimit: 100,
+    });
+    expect(result.currentCategoryLimitSum).toBe(200);
+    expect(result.exceedsBucket).toBe(false);
+    expect(result.exceedsIncome).toBe(false);
+  });
+
   it("uses IncomeSource with applyDeductions for net income (primary)", () => {
     const withDeductions: IncomeSource[] = [
       makeIncomeSource({ amount: 1000, applyDeductions: true }),

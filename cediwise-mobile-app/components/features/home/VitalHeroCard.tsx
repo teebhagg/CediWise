@@ -3,9 +3,11 @@ import { useRouter } from 'expo-router';
 import { Calculator, ChevronDown, ChevronRight } from 'lucide-react-native';
 import { memo, useCallback, useMemo, useState } from 'react';
 import type { StyleProp, ViewStyle } from 'react-native';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '@/components/PlatformPressable';
 import Animated, {
   Easing,
+  FadeInDown,
   interpolate,
   useAnimatedStyle,
   useReducedMotion,
@@ -28,6 +30,7 @@ const AnimatedView = Animated.createAnimatedComponent(View);
 
 const EMERALD = '#22C55E';
 const CYAN_ICON = 'rgba(34, 211, 238, 0.9)';
+const HERO_CARD_ENTER = FadeInDown.duration(240);
 
 /** Room for helper copy (two lines at ~11px); avoids layout measurement. */
 const RECURRING_DETAILS_HEIGHT = 60;
@@ -127,13 +130,16 @@ function VitalHeroCardInner({
   animatedStyle,
 }: VitalHeroCardProps) {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
+  const reducedMotion = useReducedMotion();
+  const stackWideRows = fontScale >= 1.1;
 
   const { flexibleLeft, spent, taxes, recurringMonthly } = useMemo(() => {
     const taxesAmount = incomeTaxSummary.deductions ?? 0;
     if (!budgetTotals) {
       return {
-        flexibleLeft: 0,
-        spent: 0,
+      flexibleLeft: null,
+      spent: null,
         taxes: taxesAmount,
         recurringMonthly: 0,
       };
@@ -156,7 +162,10 @@ function VitalHeroCardInner({
   }, [router]);
 
   return (
-    <AnimatedView style={animatedStyle}>
+    <AnimatedView
+      entering={reducedMotion ? undefined : HERO_CARD_ENTER}
+      style={animatedStyle}
+    >
       <Card>
         <View className="gap-5">
           <View className="gap-3">
@@ -181,16 +190,16 @@ function VitalHeroCardInner({
             ) : null}
           </View>
 
-          <View className="flex-row flex-wrap gap-x-6 gap-y-2 pt-2 border-t border-white/10">
+          <View className={`${stackWideRows ? 'flex-col items-start gap-2' : 'flex-row flex-wrap gap-x-6 gap-y-2'} pt-2 border-t border-white/10`}>
             <View>
               <Text className="text-slate-500 text-[11px] uppercase tracking-wide">
                 Flexible left
               </Text>
               <Text
                 className="text-emerald-400 font-semibold text-xs mt-0.5"
-                accessibilityLabel={`Flexible budget remaining ${formatCurrency(flexibleLeft)} Ghana cedis after logged spending this cycle`}
+                accessibilityLabel={flexibleLeft == null ? "Flexible budget remaining unavailable while spending history refreshes" : `Flexible budget remaining ${formatCurrency(flexibleLeft)} Ghana cedis after logged spending this cycle`}
               >
-                ₵{formatCurrency(flexibleLeft)}
+                {flexibleLeft == null ? "—" : `₵${formatCurrency(flexibleLeft)}`}
               </Text>
             </View>
             <View>
@@ -198,7 +207,7 @@ function VitalHeroCardInner({
                 Spent
               </Text>
               <Text className="text-red-300 font-semibold text-xs mt-0.5">
-                ₵{formatCurrency(spent)}
+                {spent == null ? "—" : `₵${formatCurrency(spent)}`}
               </Text>
             </View>
             <View>
@@ -220,18 +229,18 @@ function VitalHeroCardInner({
 
           <Pressable
             onPress={handleCalculatorPress}
-            className="flex-row items-center justify-between gap-2.5 py-3 border-t border-white/10 min-h-[44px]"
+            className={`${stackWideRows ? 'flex-col items-stretch' : 'flex-row items-center justify-between'} gap-2.5 py-3 border-t border-white/10 min-h-[44px]`}
             style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
             accessibilityRole="button"
             accessibilityLabel="Open tax and salary calculator"
           >
             <View className="flex-row items-center gap-2.5">
               <Calculator size={20} color={EMERALD} />
-              <Text className="text-slate-200 font-medium text-sm">
+              <Text className="flex-1 text-slate-200 font-medium text-sm">
                 Tax & salary calculator
               </Text>
             </View>
-            <ChevronRight size={20} color={EMERALD} />
+            {!stackWideRows ? <ChevronRight size={20} color={EMERALD} /> : null}
           </Pressable>
         </View>
       </Card>

@@ -1,8 +1,10 @@
 import { useRouter } from 'expo-router';
 import { ChevronRight, RefreshCcw } from 'lucide-react-native';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 import { Card } from '@/components/Card';
+import { ButtonText } from '@/components/ButtonText';
 
 interface BudgetPendingSyncCardProps {
   /** Shown when there are pending items or a sync run is in progress (updates only on run start/end). */
@@ -22,7 +24,7 @@ export function BudgetPendingSyncCard({ visible, isSyncing, onRetry }: BudgetPen
 
   return (
     <Card
-      className="p-4! gap-3.5 border border-amber-500/25 bg-amber-500/10"
+      tone="warning" padding="sm" className="gap-3.5"
       blurred
     >
       <View className="flex-row items-start gap-3">
@@ -59,9 +61,9 @@ export function BudgetPendingSyncCard({ visible, isSyncing, onRetry }: BudgetPen
           }`}
         >
           {!isSyncing ? <RefreshCcw size={17} color={AMBER_SOFT_FG} /> : null}
-          <Text className="text-amber-100 font-semibold text-sm">
+          <ButtonText className="text-amber-100 text-sm">
             {isSyncing ? 'Syncing…' : 'Retry all'}
-          </Text>
+          </ButtonText>
         </Pressable>
 
         <Pressable
@@ -71,7 +73,7 @@ export function BudgetPendingSyncCard({ visible, isSyncing, onRetry }: BudgetPen
           accessibilityLabel="Open sync queue"
           className={`min-h-[44px] px-3 flex-row items-center gap-0.5 ${isSyncing ? 'opacity-50' : 'active:opacity-80'}`}
         >
-          <Text className="text-amber-200/90 font-medium text-sm">View sync queue</Text>
+          <ButtonText className="text-amber-200/90 text-sm">View sync queue</ButtonText>
           <ChevronRight size={18} color="rgba(253, 230, 138, 0.85)" />
         </Pressable>
       </View>

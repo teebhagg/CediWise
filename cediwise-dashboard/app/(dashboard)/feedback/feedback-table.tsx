@@ -30,6 +30,7 @@ import type {
 import { Search01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 
 interface FeedbackTableProps {
@@ -349,6 +350,9 @@ export function FeedbackTable({
                           ) : null}
 
                           <DialogFooter>
+                            <Link href={`/support-cases?feedbackId=${encodeURIComponent(item.id)}`}>
+                              <Button variant="outline">Open support case</Button>
+                            </Link>
                             <EmailComposerDialog
                               triggerLabel="Reply via email"
                               recipients={[

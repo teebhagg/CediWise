@@ -9,6 +9,7 @@ import {
   splitDisplayName,
 } from "../_shared/customerDisplayName.ts";
 import { PLAN_CARD_INIT } from "../_shared/plans.ts";
+import { subscriptionChargeSnapshot } from "../_shared/subscriptionTransitions.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -146,8 +147,92 @@ Deno.serve(async (req) => {
       resolved: !!displayName,
     });
 
+    const checkoutReference = `cedi_${crypto.randomUUID()}`;
+    const { data: currentSubscription } = await admin
+      .from("subscriptions")
+      .select("plan, status, pending_tier, updated_at, current_period_start, current_period_end, billing_cycle, pending_billing_cycle, trial_ends_at, grace_period_end, cancel_at_period_end")
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (currentSubscription?.status === "trial" &&
+      (currentSubscription.pending_tier === "budget" || currentSubscription.pending_tier === "sme")) {
+      return new Response(JSON.stringify({ error: "trial_payment_already_scheduled" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    const issuedAt = new Date();
+    const { error: expireError } = await admin.from("paystack_checkout_intents")
+      .update({ released_at: issuedAt.toISOString() })
+      .eq("user_id", userId)
+      .is("consumed_at", null)
+      .is("released_at", null)
+      .lte("expires_at", issuedAt.toISOString());
+    if (expireError) return new Response(JSON.stringify({ error: "Could not create secure checkout" }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const { data: activeIntent, error: activeIntentError } = await admin.from("paystack_checkout_intents")
+      .select("reference")
+      .eq("user_id", userId)
+      .is("consumed_at", null)
+      .is("released_at", null)
+      .gt("expires_at", issuedAt.toISOString())
+      .maybeSingle();
+    if (activeIntentError) return new Response(JSON.stringify({ error: "Could not create secure checkout" }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    if (activeIntent) return new Response(JSON.stringify({ error: "checkout_already_pending" }), {
+      status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const { data: pendingMomo, error: pendingMomoError } = await admin.from("momo_charge_attempts")
+      .select("idempotency_key")
+      .eq("user_id", userId)
+      .eq("status", "pending")
+      .limit(1)
+      .maybeSingle();
+    if (pendingMomoError) return new Response(JSON.stringify({ error: "Could not create secure checkout" }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    if (pendingMomo) return new Response(JSON.stringify({ error: "charge_already_pending" }), {
+      status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const checkoutExpiresAt = new Date(issuedAt.getTime() + 5 * 60 * 1000).toISOString();
+    const { data: reservation, error: reservationError } = await admin.rpc("reserve_subscription_checkout", {
+      p_user_id: userId,
+      p_reference: checkoutReference,
+      p_channel: "card",
+      p_plan_key: planKey,
+      p_expires_at: checkoutExpiresAt,
+    });
+    if (reservationError) return new Response(JSON.stringify({ error: "Could not reserve checkout" }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    if (reservation !== "reserved") return new Response(JSON.stringify({ error: reservation }), {
+      status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const { error: intentError } = await admin.from("paystack_checkout_intents").insert({
+      reference: checkoutReference,
+      user_id: userId,
+      plan_key: planKey,
+      intent_kind: "immediate_full",
+      amount_pesewas: planConfig.amount_pesewas,
+      currency: "GHS",
+      quoted_period_start: currentSubscription?.current_period_start ?? null,
+      quoted_period_end: currentSubscription?.current_period_end ?? null,
+      billing_cycle: currentSubscription?.billing_cycle ?? null,
+      subscription_snapshot: currentSubscription ? subscriptionChargeSnapshot(currentSubscription) : null,
+      expires_at: checkoutExpiresAt,
+      released_at: null,
+    });
+    if (intentError) {
+      console.error("[paystack-initiate] Checkout intent persistence failed", intentError.message);
+      await admin.rpc("release_subscription_checkout", { p_user_id: userId, p_reference: checkoutReference });
+      return new Response(JSON.stringify({ error: intentError.code === "23505" ? "checkout_already_pending" : "Could not create secure checkout" }), {
+        status: intentError.code === "23505" ? 409 : 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const initBody: Record<string, unknown> = {
       email,
+      reference: checkoutReference,
       amount: planConfig.amount_pesewas,
       plan: paystackPlanCode,
       callback_url: body?.callback_url || "cediwise://payment-callback",
@@ -216,7 +301,7 @@ Deno.serve(async (req) => {
     return new Response(
       JSON.stringify({
         authorization_url: paystackData.data.authorization_url,
-        reference:         paystackData.data.reference,
+        reference:         checkoutReference,
         access_code:       paystackData.data.access_code,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }

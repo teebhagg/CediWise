@@ -1,3 +1,18 @@
+/* eslint-disable import/first */
+
+jest.mock("@/services/versionUpdatePolicy", () => ({
+  compareVersions: (left: string, right: string) => {
+    const a = left.split(".").map(Number);
+    const b = right.split(".").map(Number);
+    for (let index = 0; index < 3; index += 1) {
+      const delta = (a[index] ?? 0) - (b[index] ?? 0);
+      if (delta !== 0) return delta;
+    }
+    return 0;
+  },
+  getCurrentAppVersion: () => "0.3.2",
+}));
+
 import { isFeatureEnabled, isValueFirstOnboardingEnabled } from "../featureFlags";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
@@ -11,6 +26,10 @@ describe("isFeatureEnabled", () => {
   it('returns false when no override and no env for "value_first_onboarding_v1"', async () => {
     const result = await isFeatureEnabled("value_first_onboarding_v1");
     expect(result).toBe(false);
+  });
+
+  it("keeps the SME Modified Taxation estimate disabled without a rollout flag", async () => {
+    expect(await isFeatureEnabled("sme_mts_estimate_v1", "user1")).toBe(false);
   });
 
   it('returns true when env is "1"', async () => {

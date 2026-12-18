@@ -26,6 +26,7 @@ import { Text, View } from "react-native";
 import Animated, { FadeInDown, FadeIn } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar, ListGroup } from "heroui-native";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const LIST_GROUP_CONTAINER_CLASS =
   "rounded-xl overflow-hidden bg-[rgba(18,22,33,0.9)]";
@@ -116,6 +117,7 @@ function ProviderRow({ info }: { info: AuthProviderInfo }) {
 }
 
 export default function EditProfileScreen() {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const insets = useSafeAreaInsets();
   const { user, refreshAuth } = useAuth();
   const { showError, showSuccess } = useAppToast();
@@ -229,7 +231,7 @@ export default function EditProfileScreen() {
           paddingBottom: insets.bottom + 32,
         }}
         showsVerticalScrollIndicator={false}
-        keyboardShouldPersistTaps="handled"
+        keyboardShouldPersistTaps="handled" {...headerScrollIndicator}
       >
         <Animated.View entering={FadeInDown.duration(280).delay(0)}>
           <Card className="mb-6">

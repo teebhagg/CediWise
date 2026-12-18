@@ -1,7 +1,12 @@
 "use server";
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { TIER_PRICES, EARLY_BIRD_SLOTS_TOTAL } from "@/lib/constants/pricing";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
+import {
+  FALLBACK_PLAN_PRICE_CATALOG,
+  monthlyEquivalentRevenueGhs,
+  parsePlanPriceCatalog,
+} from "@/lib/pricing/planCatalog";
 import type {
   SubscriptionMetrics,
   TierDistribution,
@@ -15,20 +20,29 @@ const ZERO_METRICS: SubscriptionMetrics = {
   budgetCount: 0,
   smeCount: 0,
   trialCount: 0,
+  trialsExpiringSoonCount: 0,
   paidActiveCount: 0,
-  earlyBirdUsed: 0,
-  earlyBirdTotal: EARLY_BIRD_SLOTS_TOTAL,
   mrr: 0,
   projectedArr: 0,
 };
 
 export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
 
     const { data: subs } = await admin
       .from("subscriptions")
-      .select("plan, status, pending_tier");
+      .select("plan, status, pending_tier, billing_cycle, trial_ends_at");
+
+    let planPrices = FALLBACK_PLAN_PRICE_CATALOG;
+    const { data: catalogData, error: catalogError } = await admin.functions.invoke(
+      "billing-plan-catalog",
+      { method: "GET" },
+    );
+    if (!catalogError) {
+      planPrices = parsePlanPriceCatalog(catalogData) ?? planPrices;
+    }
 
     const rows = subs ?? [];
     const freeCount = rows.filter((r) => r.plan === "free").length;
@@ -39,15 +53,17 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
       (r) => r.status === "active" && r.plan !== "free"
     ).length;
 
-    // Early bird: count trials + paid subs (users who got the trial)
-    const earlyBirdUsed = rows.filter(
-      (r) => r.plan !== "free" || r.status === "trial"
-    ).length;
+    const now = Date.now();
+    const trialsExpiringSoonCount = rows.filter((r) => {
+      if (r.status !== "trial" || !r.trial_ends_at) return false;
+      const end = Date.parse(r.trial_ends_at);
+      return Number.isFinite(end) && end > now && end <= now + 5 * 86400000;
+    }).length;
 
-    // MRR: sum prices for active paid subs
+    // MRR: use the published catalog and normalize quarterly plans to one month.
     const mrr = rows
       .filter((r) => r.status === "active" && r.plan !== "free")
-      .reduce((sum, r) => sum + (TIER_PRICES[r.plan] ?? 0), 0);
+      .reduce((sum, r) => sum + monthlyEquivalentRevenueGhs(r.plan, r.billing_cycle, planPrices), 0);
 
     return {
       totalSubscriptions: rows.length,
@@ -55,9 +71,8 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
       budgetCount,
       smeCount,
       trialCount,
+      trialsExpiringSoonCount,
       paidActiveCount,
-      earlyBirdUsed,
-      earlyBirdTotal: EARLY_BIRD_SLOTS_TOTAL,
       mrr,
       projectedArr: mrr * 12,
     };
@@ -67,6 +82,7 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
 }
 
 export async function fetchTierDistribution(): Promise<TierDistribution> {
+  await requireAdminActionUser();
   const metrics = await fetchSubscriptionMetrics();
   if (metrics.totalSubscriptions === 0) return [];
 
@@ -83,6 +99,7 @@ export async function fetchSubscriptionActivityLog(
   perPage = 20,
   eventTypeFilter?: string
 ): Promise<{ entries: SubscriptionActivityEntry[]; total: number }> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
 
@@ -149,6 +166,7 @@ export async function fetchSubscriptionActivityLog(
 export async function fetchSubscriptionActivityByDay(
   days = 30
 ): Promise<SubscriptionActivityByDay> {
+  await requireAdminActionUser();
   try {
     const admin = createAdminClient();
     const start = new Date();

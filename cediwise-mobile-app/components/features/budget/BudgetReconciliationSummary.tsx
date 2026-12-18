@@ -1,7 +1,9 @@
 import type { BudgetBucket } from "@/types/budget";
 import type { BudgetPlanValidationResult } from "@/utils/budgetPlanValidation";
 import { formatCurrency } from "@/utils/formatCurrency";
-import { Pressable, Text, View } from "react-native";
+import { Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
+import { Card } from "@/components/Card";
 
 type Props = {
   validation: BudgetPlanValidationResult;
@@ -27,7 +29,7 @@ export function BudgetReconciliationSummary({ validation, onBucketPress }: Props
   const anyBucketOver = validation.violations.some((v) => v.type === "L2");
 
   return (
-    <View className="rounded-lg py-8 border border-slate-700/60 bg-slate-900/80 p-5 gap-3">
+    <Card className="gap-3">
       <View>
         <Text className="text-slate-400 text-xs uppercase tracking-wide">
           Take-home pay
@@ -88,6 +90,6 @@ export function BudgetReconciliationSummary({ validation, onBucketPress }: Props
               : "Within take-home pay"}
         </Text>
       </View>
-    </View>
+    </Card>
   );
 }

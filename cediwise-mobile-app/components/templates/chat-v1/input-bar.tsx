@@ -1,12 +1,6 @@
 import React, { useState, useEffect, useRef } from "react";
-import {
-  View,
-  TextInput,
-  StyleSheet,
-  Pressable,
-  Platform,
-  type TextInputContentSizeChangeEvent,
-} from "react-native";
+import { View, TextInput, StyleSheet, Platform, type TextInputContentSizeChangeEvent } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { chatTheme } from "@/constants/chatTheme";
 import { useResponsive } from "@/helpers/hooks/use-responsive";
 import { Ionicons } from "@expo/vector-icons";
@@ -21,6 +15,8 @@ interface InputBarProps {
   maxLength?: number;
   initialValue?: string;
   autoFocus?: boolean;
+  busy?: boolean;
+  onStop?: () => void;
 }
 
 export const InputBar: React.FC<InputBarProps> = ({
@@ -30,12 +26,14 @@ export const InputBar: React.FC<InputBarProps> = ({
   maxLength = 2000,
   initialValue = "",
   autoFocus = false,
+  busy = false,
+  onStop,
 }: InputBarProps) => {
   const screen = useResponsive();
 
   const [value, setValue] = useState<string>(initialValue);
   const [inputHeight, setInputHeight] = useState<number>(0);
-  const inputRef = useRef<TextInput>(null);
+  const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
 
   useEffect(() => {
     if (initialValue) {
@@ -111,6 +109,13 @@ export const InputBar: React.FC<InputBarProps> = ({
 
         <View style={styles.bottomRow}>
           <View style={styles.rightIcons}>
+              {busy && onStop ? (
+                <Pressable onPress={onStop} accessibilityRole="button" accessibilityLabel="Stop response">
+                  <View style={[styles.voiceCircle, { width: circleSize, height: circleSize, borderRadius: circleSize / 2, backgroundColor: "#334155" }]}>
+                    <Ionicons name="stop" size={iconSize} color="#F8FAFC" />
+                  </View>
+                </Pressable>
+              ) : (
               <Pressable
                 onPress={handleOnPress}
                 disabled={disabled || !value.trim()}
@@ -134,6 +139,7 @@ export const InputBar: React.FC<InputBarProps> = ({
                   />
                 </LinearGradient>
               </Pressable>
+              )}
           </View>
         </View>
       </View>

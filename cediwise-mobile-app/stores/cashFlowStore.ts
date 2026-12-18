@@ -6,6 +6,7 @@ import { flushBudgetQueue } from "@/utils/budgetSync";
 import { log } from "@/utils/logger";
 import { supabase } from "@/utils/supabase";
 import { uuidv4 } from "@/utils/uuid";
+import { readProfileFields } from "../utils/profileRead";
 
 const CACHE_PREFIX = "@cediwise_cash_flow:";
 
@@ -16,6 +17,7 @@ function cacheKey(userId: string): string {
 type CachedCashFlow = {
   balance: number | null;
   monthlyIncome: number | null;
+  monthlyIncomeConfirmedNet?: boolean;
   lastReset: string | null;
 };
 
@@ -23,10 +25,12 @@ export type CashFlowStoreState = {
   userId: string | null;
   balance: number | null;
   monthlyIncome: number | null;
+  monthlyIncomeConfirmedNet: boolean;
   lastReset: string | null;
   isLoading: boolean;
   isSetup: boolean;
   logoutEpoch: number;
+  snapshotRevision: number;
 };
 
 export type CashFlowStoreActions = {
@@ -47,22 +51,31 @@ const initialState: CashFlowStoreState = {
   userId: null,
   balance: null,
   monthlyIncome: null,
+  monthlyIncomeConfirmedNet: false,
   lastReset: null,
   isLoading: false,
   isSetup: false,
   logoutEpoch: 0,
+  snapshotRevision: 0,
 };
 
 export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
   ...initialState,
 
   initForUser: async (userId: string | null) => {
-    set({ userId, isLoading: true });
     if (!userId) {
-      // reset state and bump epoch to invalidate in-flight refreshes
       set((state) => ({ ...initialState, logoutEpoch: state.logoutEpoch + 1 }));
       return;
     }
+    const ownerChanged = get().userId !== userId;
+    set((state) => ownerChanged
+      ? {
+          ...initialState,
+          userId,
+          isLoading: true,
+          logoutEpoch: state.logoutEpoch + 1,
+        }
+      : { userId, isLoading: true });
     await get().refresh();
   },
 
@@ -74,6 +87,7 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
     }
     // Track current logout epoch to guard against mid-refresh logout races
     const currentEpoch = get().logoutEpoch;
+    const requestSnapshotRevision = get().snapshotRevision;
 
     const startUserId = userId;
     set({ isLoading: true });
@@ -81,13 +95,19 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
     // Load from AsyncStorage cache first
     try {
       const raw = await AsyncStorage.getItem(cacheKey(startUserId));
-      if (raw && get().userId === startUserId && get().logoutEpoch === currentEpoch) {
+      if (get().userId !== startUserId || get().logoutEpoch !== currentEpoch) return;
+      if (get().snapshotRevision !== requestSnapshotRevision) {
+        set({ isLoading: false });
+        return;
+      }
+      if (raw) {
         const cached = JSON.parse(raw) as CachedCashFlow;
         const isSetup =
           cached.balance != null && cached.monthlyIncome != null;
         set({
           balance: cached.balance,
           monthlyIncome: cached.monthlyIncome,
+          monthlyIncomeConfirmedNet: cached.monthlyIncomeConfirmedNet === true,
           lastReset: cached.lastReset,
           isSetup,
           isLoading: false,
@@ -98,6 +118,15 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
       // ignore
     }
 
+    if (
+      get().userId !== startUserId ||
+      get().logoutEpoch !== currentEpoch
+    ) return;
+    if (get().snapshotRevision !== requestSnapshotRevision) {
+      set({ isLoading: false });
+      return;
+    }
+
     // Fetch from Supabase
     if (!supabase) {
       set({ isLoading: false });
@@ -105,20 +134,16 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
     }
 
     try {
-      const { data, error } = await supabase
-        .from("profiles")
-        .select(
-          "cash_flow_balance,cash_flow_monthly_income,cash_flow_last_reset,stable_salary"
-        )
-        .eq("id", startUserId)
-        .maybeSingle();
+      const { data, error } = await readProfileFields(startUserId, ["cash_flow_balance", "cash_flow_monthly_income", "cash_flow_last_reset", "stable_salary"]);
 
         // If user logged out during the fetch, skip applying updates
-        if (get().logoutEpoch !== currentEpoch) return;
+        if (
+          get().userId !== startUserId ||
+          get().logoutEpoch !== currentEpoch ||
+          get().snapshotRevision !== requestSnapshotRevision
+        ) return;
         if (error || !data) {
-          if (get().userId === startUserId) {
-            set({ isLoading: false });
-          }
+          set({ isLoading: false });
           return;
         }
 
@@ -126,19 +151,44 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
         data.cash_flow_balance != null
           ? Number(data.cash_flow_balance)
           : null;
-      const monthlyIncomeFromProfile =
-        data.cash_flow_monthly_income != null
-          ? Number(data.cash_flow_monthly_income)
-          : data.stable_salary != null
-          ? Number(data.stable_salary)
-          : null;
-      const lastReset = (data.cash_flow_last_reset as string | null) ?? null;
-      const isSetup = balance != null && monthlyIncomeFromProfile != null;
+      const currentState = get();
+      const remoteCashFlowIncome = data.cash_flow_monthly_income != null
+        ? Number(data.cash_flow_monthly_income)
+        : null;
+      const remoteIncome = remoteCashFlowIncome ??
+        (data.stable_salary != null ? Number(data.stable_salary) : null);
+      const remoteLastReset = (data.cash_flow_last_reset as string | null) ?? null;
+      const currentSnapshotTime = currentState.lastReset ? Date.parse(currentState.lastReset) : NaN;
+      const remoteSnapshotTime = remoteLastReset ? Date.parse(remoteLastReset) : NaN;
+      const remoteSnapshotIsNewer =
+        Number.isFinite(remoteSnapshotTime) &&
+        (!Number.isFinite(currentSnapshotTime) || remoteSnapshotTime > currentSnapshotTime);
+      const hasLocalNetConfirmation =
+        currentState.userId === startUserId &&
+        currentState.monthlyIncomeConfirmedNet &&
+        (!remoteSnapshotIsNewer || remoteCashFlowIncome === currentState.monthlyIncome);
+      // A local confirmation remains bound to the exact locally entered amount;
+      // never transfer it to a different or legacy remote value.
+      const monthlyIncomeFromProfile = hasLocalNetConfirmation
+        ? currentState.monthlyIncome
+        : remoteIncome;
+      const monthlyIncomeConfirmedNet = hasLocalNetConfirmation;
+      const preserveNewerLocalSnapshot =
+        Number.isFinite(currentSnapshotTime) &&
+        (!Number.isFinite(remoteSnapshotTime) || currentSnapshotTime > remoteSnapshotTime);
+      const balanceFromProfile = preserveNewerLocalSnapshot
+        ? currentState.balance
+        : balance;
+      const lastReset = preserveNewerLocalSnapshot
+        ? currentState.lastReset
+        : remoteLastReset;
+      const isSetup = balanceFromProfile != null && monthlyIncomeFromProfile != null;
       // Guard against logout during async work
-      if (get().logoutEpoch !== currentEpoch) return;
+      if (get().userId !== startUserId || get().logoutEpoch !== currentEpoch) return;
       set({
-        balance,
+        balance: balanceFromProfile,
         monthlyIncome: monthlyIncomeFromProfile,
+        monthlyIncomeConfirmedNet,
         lastReset,
         isSetup,
       });
@@ -146,8 +196,9 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
       await AsyncStorage.setItem(
         cacheKey(startUserId),
         JSON.stringify({
-          balance,
+          balance: balanceFromProfile,
           monthlyIncome: monthlyIncomeFromProfile,
+          monthlyIncomeConfirmedNet,
           lastReset,
         } satisfies CachedCashFlow)
       );
@@ -170,8 +221,10 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
     set({
       balance,
       monthlyIncome,
+      monthlyIncomeConfirmedNet: true,
       lastReset: now,
       isSetup: true,
+      snapshotRevision: get().snapshotRevision + 1,
     });
 
     await AsyncStorage.setItem(
@@ -179,6 +232,7 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
       JSON.stringify({
         balance,
         monthlyIncome,
+        monthlyIncomeConfirmedNet: true,
         lastReset: now,
       } satisfies CachedCashFlow)
     );
@@ -212,13 +266,18 @@ export const useCashFlowStore = create<CashFlowStore>((set, get) => ({
 
     const now = new Date().toISOString();
 
-    set({ balance, lastReset: now });
+    set({
+      balance,
+      lastReset: now,
+      snapshotRevision: get().snapshotRevision + 1,
+    });
 
     await AsyncStorage.setItem(
       cacheKey(userId),
       JSON.stringify({
         balance,
         monthlyIncome,
+        monthlyIncomeConfirmedNet: get().monthlyIncomeConfirmedNet,
         lastReset: now,
       } satisfies CachedCashFlow)
     );

@@ -14,15 +14,8 @@ import { AppTextField } from '@/components/AppTextField';
 import * as Haptics from 'expo-haptics';
 import { ChevronDown, ChevronUp } from 'lucide-react-native';
 import React, { useEffect, useState } from 'react';
-import {
-  LayoutAnimation,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  UIManager,
-  View,
-} from 'react-native';
+import { LayoutAnimation, Platform, StyleSheet, Text, UIManager, View } from 'react-native';
+import { Pressable } from "@/components/PlatformPressable";
 
 const INITIAL_ICON_COUNT = 12;
 const BUCKETS: { value: BudgetBucket; label: string }[] = [

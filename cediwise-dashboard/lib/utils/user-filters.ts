@@ -33,6 +33,18 @@ export function resolveLastActiveAt(
   return lastSeenAt ?? lastSignInAt ?? null;
 }
 
+/** Normalize the database spelling to the dashboard filter's public value. */
+export function normalizeSubscriptionStatus(status: unknown): string {
+  if (typeof status !== "string") return "active";
+  return status === "cancelled" ? "canceled" : status;
+}
+
+export function resolveSubscriptionStatus(
+  subscription: { status?: unknown } | null | undefined,
+): string | null {
+  return subscription ? normalizeSubscriptionStatus(subscription.status) : null;
+}
+
 export function isInactiveByDays(lastActiveAt: string | null, inactiveDays?: number) {
   if (!inactiveDays) return false;
   if (!lastActiveAt) return true;

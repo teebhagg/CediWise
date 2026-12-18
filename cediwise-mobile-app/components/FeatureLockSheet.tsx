@@ -10,6 +10,7 @@ import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { Lock, Sparkles, Zap, Crown } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
+import { bundledPlanPrice } from "@/utils/planCatalog";
 
 type FeatureLockSheetProps = {
   isOpen: boolean;
@@ -23,13 +24,13 @@ type FeatureLockSheetProps = {
 const TIER_CONFIG = {
   budget: {
     label: "Smart Budget",
-    price: "GHS 15/month",
+    price: `${bundledPlanPrice("budget", "monthly")}/month`,
     icon: Zap,
     color: "#10B981",
   },
   sme: {
     label: "SME Ledger",
-    price: "GHS 25/month",
+    price: `${bundledPlanPrice("sme", "monthly")}/month`,
     icon: Crown,
     color: "#10B981",
   },

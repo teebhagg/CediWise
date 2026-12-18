@@ -1,19 +1,30 @@
 /**
  * Upgrade Screen
  * Paystack in-app WebView (PaystackPop) for subscription payment.
- * Card and Mobile Money both use the same SDK modal; channels are set via a nested PaystackProvider.
+ * Card and Mobile Money use this route's provider so the checkout modal stays route-scoped.
  */
 
-import { Card } from "heroui-native";
 import { BackButton } from "@/components/BackButton";
 import { StandardHeader } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { CancelPlanDialog } from "@/components/CancelPlanDialog";
 import { useTierContext } from "@/contexts/TierContext";
 import { useAuth } from "@/hooks/useAuth";
 import { useAppToast } from "@/hooks/useAppToast";
 import { supabase } from "@/utils/supabase";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import {
+  parsePendingPaystackCheckout,
+  paystackCheckoutRecoveryKey,
+  startPaystackCheckoutRecoveryAttempt,
+} from "@/utils/paystackCheckoutRecovery";
+import { getPaystackPublicKey, paystackPayerEmail } from "@/utils/paystack";
+import {
+  getBillingDowngradeErrorMessage,
+} from "@/utils/billingDowngradeErrors";
+import { runSubscriptionDowngrade } from "@/utils/subscriptionDowngradeFlow";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Check,
   Clock,
@@ -26,23 +37,23 @@ import { getPostHogOptional } from "@/utils/analytics/posthogClientRef";
 import { log } from "@/utils/logger";
 import { reportError } from "@/utils/telemetry";
 import { waitForSubscriptionAfterPayment } from "@/utils/subscriptionSync";
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PaystackProvider, usePaystack } from "react-native-paystack-webview";
 import { FlashList } from "@shopify/flash-list";
+import { Card } from "@/components/Card";
+import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
+import { bundledPlanPrice, formatMobilePlanPrice, isChargeQuoteCompatible } from "@/utils/planCatalog";
 
 type PlanKey = "free_tier" | "budget_monthly" | "budget_quarterly" | "sme_monthly" | "sme_quarterly";
 type BillingCycle = "monthly" | "quarterly";
 type PayMethod = "momo" | "card";
+const PLAN_KEY_SET = new Set<PlanKey>([
+  "free_tier", "budget_monthly", "budget_quarterly", "sme_monthly", "sme_quarterly",
+]);
 
 /** Search tag for device logs when debugging Paystack + cadence issues */
 const CHECKOUT_DEBUG = "[upgrade-paystack]";
@@ -97,7 +108,7 @@ const PLANS: PlanOption[] = [
   {
     key: "budget_monthly",
     name: "Smart Budget",
-    price: "GHS 15",
+    price: bundledPlanPrice("budget", "monthly"),
     period: "/month",
     description: "Budgeting, debt & insights",
     features: [
@@ -113,7 +124,7 @@ const PLANS: PlanOption[] = [
   {
     key: "sme_monthly",
     name: "SME Ledger",
-    price: "GHS 25",
+    price: bundledPlanPrice("sme", "monthly"),
     period: "/month",
     description: "Business finance suite",
     features: [
@@ -132,8 +143,13 @@ function UpgradeScreenContent({
   payMethod,
   setPayMethod,
 }: UpgradeScreenContentProps) {
+  const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
+  const userId = user?.id;
+  const userEmail = user?.email;
   const router = useRouter();
+  const params = useLocalSearchParams<{ planKey?: string | string[] }>();
+  const requestedPlanKey = Array.isArray(params.planKey) ? params.planKey[0] : params.planKey;
   const insets = useSafeAreaInsets();
   const {
     tier: currentTier,
@@ -156,24 +172,90 @@ function UpgradeScreenContent({
       : "monthly";
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(() =>
-    serverBillingCycle === "quarterly" || serverBillingCycle === "monthly"
-      ? serverBillingCycle
-      : "monthly"
+    requestedPlanKey && PLAN_KEY_SET.has(requestedPlanKey as PlanKey)
+      ? (requestedPlanKey.endsWith("_quarterly") ? "quarterly" : "monthly")
+      : serverBillingCycle === "quarterly" || serverBillingCycle === "monthly"
+        ? serverBillingCycle
+        : "monthly"
   );
   const [isProcessing, setIsProcessing] = useState(false);
   const [isWaitingForBillingSync, setIsWaitingForBillingSync] = useState(false);
+  const [cancelPlanConfirmationVisible, setCancelPlanConfirmationVisible] = useState(false);
+  const [cancelPlanDetails, setCancelPlanDetails] = useState<{
+    paymentPreference: string | null;
+    currentPeriodEnd: string | null;
+    gracePeriodEnd: string | null;
+  }>({ paymentPreference: null, currentPeriodEnd: null, gracePeriodEnd: null });
+  const planCatalog = useMobilePlanCatalog();
   const paystack = usePaystack();
   const lastCheckoutPlanKeyRef = useRef<PlanKey | null>(null);
   const checkoutAttemptRef = useRef(0);
   const lastCheckoutDebugRef = useRef<LastCheckoutDebug | null>(null);
   /** After user taps Monthly/Quarterly, stop mirroring server (avoids refreshTier resetting the pill). */
-  const billingCycleTouchedRef = useRef(false);
+  const billingCycleTouchedRef = useRef(!!requestedPlanKey && PLAN_KEY_SET.has(requestedPlanKey as PlanKey));
+
+  useEffect(() => {
+    const client = supabase;
+    if (!userId || !client) {
+      setCancelPlanDetails({ paymentPreference: null, currentPeriodEnd: null, gracePeriodEnd: null });
+      return;
+    }
+
+    let active = true;
+    void client.from("subscriptions")
+      .select("payment_preference, current_period_end, grace_period_end")
+      .eq("user_id", userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!active) return;
+        if (error) {
+          setCancelPlanDetails({ paymentPreference: null, currentPeriodEnd: null, gracePeriodEnd: null });
+          reportError(new Error("Could not load cancellation details"), {
+            feature: "billing",
+            operation: "load_cancellation_details",
+            extra: { code: error.code },
+          });
+          return;
+        }
+        setCancelPlanDetails({
+          paymentPreference: data?.payment_preference ?? null,
+          currentPeriodEnd: data?.current_period_end ?? null,
+          gracePeriodEnd: data?.grace_period_end ?? null,
+        });
+      });
+
+    return () => { active = false; };
+  }, [userId]);
+
+  useEffect(() => {
+    const appStateSubscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void refreshTier();
+    });
+    return () => appStateSubscription.remove();
+  }, [refreshTier]);
+
+  const displayPlans = useMemo(() => PLANS.map((plan) => {
+    if (plan.key === "free_tier" || !planCatalog) return plan;
+    const tier = plan.key.startsWith("sme_") ? "sme" : "budget";
+    const remote = planCatalog.plans.find((entry) => entry.tier === tier);
+    if (!remote) return plan;
+    const billing = billingCycle === "quarterly" ? remote.quarterly : remote.monthly;
+    return {
+      ...plan,
+      name: remote.name,
+      description: remote.description,
+      features: remote.features,
+      price: formatMobilePlanPrice(billing.amount_pesewas),
+    };
+  }), [billingCycle, planCatalog]);
 
   useEffect(() => {
     if (billingCycleTouchedRef.current) return;
     if (serverBillingCycle === "monthly" || serverBillingCycle === "quarterly") {
-      setBillingCycle(serverBillingCycle);
+      const updateFrame = requestAnimationFrame(() => setBillingCycle(serverBillingCycle));
+      return () => cancelAnimationFrame(updateFrame);
     }
+    return undefined;
   }, [serverBillingCycle]);
 
   const toggleBilling = (cycle: BillingCycle) => {
@@ -191,11 +273,13 @@ function UpgradeScreenContent({
 
   const getPrice = (plan: PlanOption) => {
     if (plan.key === "free_tier") return "GHS 0";
-    if (billingCycle === "quarterly") {
-      if (plan.key === "budget_monthly") return "GHS 39";
-      if (plan.key === "sme_monthly") return "GHS 65";
+    const tier = plan.key.startsWith("sme_") ? "sme" : "budget";
+    const remote = planCatalog?.plans.find((entry) => entry.tier === tier);
+    if (remote) {
+      const billing = billingCycle === "quarterly" ? remote.quarterly : remote.monthly;
+      return formatMobilePlanPrice(billing.amount_pesewas);
     }
-    return plan.price;
+    return bundledPlanPrice(tier, billingCycle);
   };
 
   const getPeriod = (plan: PlanOption) => {
@@ -203,10 +287,24 @@ function UpgradeScreenContent({
     return billingCycle === "monthly" ? "/month" : "/quarter";
   };
 
-  const trialDaysLeft = isOnTrial && trialEndsAt
-    ? Math.max(0, Math.ceil((new Date(trialEndsAt).getTime() - Date.now()) / (1000 * 60 * 60 * 24)))
-    : 0;
-  const showTrialButtons = !isOnTrial || trialDaysLeft <= 10;
+  const [trialDaysLeft, setTrialDaysLeft] = useState(0);
+  useEffect(() => {
+    const updateTrialDaysLeft = () => {
+      const normalized = trialEndsAt?.includes(" ") ? trialEndsAt.replace(" ", "T") : trialEndsAt;
+      const endMs = normalized ? Date.parse(normalized) : Number.NaN;
+      const remaining = isOnTrial && Number.isFinite(endMs)
+        ? Math.max(0, Math.ceil((endMs - Date.now()) / (1000 * 60 * 60 * 24)))
+        : 0;
+      setTrialDaysLeft(remaining);
+    };
+    const frameId = requestAnimationFrame(updateTrialDaysLeft);
+    const intervalId = setInterval(updateTrialDaysLeft, 60_000);
+    return () => {
+      cancelAnimationFrame(frameId);
+      clearInterval(intervalId);
+    };
+  }, [isOnTrial, trialEndsAt]);
+  const showTrialButtons = !isOnTrial || trialDaysLeft <= 5;
 
   const onPaymentSuccess = useCallback(
     async (_res: unknown, planKey: PlanKey) => {
@@ -217,28 +315,81 @@ function UpgradeScreenContent({
         elapsedSinceOpenMs: meta ? Date.now() - meta.openedAt : null,
       });
       if (planKey === "free_tier") return;
-      if (!supabase || !user?.id) {
+      if (!supabase || !userId) {
         showError("Session", "Sign in again to continue.");
         return;
       }
+      const billingClient = supabase;
 
       const targetTier = planKey.includes("sme") ? "sme" : "budget";
       setIsProcessing(true);
       setIsWaitingForBillingSync(true);
+      let recoveryConfirmed = false;
 
       try {
-        const { ok } = await waitForSubscriptionAfterPayment(
-          supabase,
-          user.id,
+        let lastRecoveryAttemptAt = 0;
+        let recoveryPromise: Promise<void> | null = null;
+        const recoverCheckout = async () => {
+          const checkoutReference = meta?.paystackReference;
+          if (!checkoutReference?.startsWith("cedi_")) return;
+          const checkoutAttemptId = meta?.attemptId;
+          const checkoutOpenedAt = meta?.openedAt ?? Date.now();
+          if (recoveryPromise) return recoveryPromise;
+          lastRecoveryAttemptAt = Date.now();
+          try {
+            const recoveryKey = paystackCheckoutRecoveryKey(userId, checkoutReference);
+            const previous = parsePendingPaystackCheckout(await AsyncStorage.getItem(recoveryKey));
+            const pending = previous ?? {
+              reference: checkoutReference,
+              createdAt: new Date(checkoutOpenedAt).toISOString(),
+            };
+            await AsyncStorage.setItem(recoveryKey, JSON.stringify(startPaystackCheckoutRecoveryAttempt(pending)));
+          } catch {
+            log.warn(`${CHECKOUT_DEBUG} could not persist the checkout recovery attempt`, {
+              attemptId: checkoutAttemptId,
+            });
+          }
+          recoveryPromise = (async () => {
+            try {
+              const { data, error: recoveryError } = await billingClient.functions.invoke("paystack-momo-status", {
+                body: { reference: checkoutReference },
+              });
+              if (recoveryError) {
+                log.warn(`${CHECKOUT_DEBUG} server-side payment recovery request failed`, {
+                  attemptId: checkoutAttemptId,
+                });
+              } else if (data?.outcome === "success" && data.reference === checkoutReference) {
+                recoveryConfirmed = true;
+                await AsyncStorage.removeItem(paystackCheckoutRecoveryKey(userId, checkoutReference));
+              } else if (data?.outcome === "failed" && data.reference === checkoutReference) {
+                await AsyncStorage.removeItem(paystackCheckoutRecoveryKey(userId, checkoutReference));
+              }
+            } catch {
+              log.warn(`${CHECKOUT_DEBUG} server-side payment recovery request failed`, {
+                attemptId: checkoutAttemptId,
+              });
+            }
+          })();
+          try { await recoveryPromise; } finally { recoveryPromise = null; }
+        };
+        await recoverCheckout();
+
+        await waitForSubscriptionAfterPayment(
+          billingClient,
+          userId,
           targetTier,
           {
             timeoutMs: 120_000,
-            onTick: () => void refreshTier(),
+            onTick: () => {
+              if (Date.now() - lastRecoveryAttemptAt >= 15_000) void recoverCheckout();
+              void refreshTier();
+            },
             expectedPendingBillingCycleAfter: meta?.expectedPendingBillingCycleAfter,
           }
         );
+        if (!recoveryConfirmed) await recoverCheckout();
         await refreshTier();
-        if (ok) {
+        if (recoveryConfirmed) {
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
           showSuccess(
             "Success!",
@@ -260,17 +411,29 @@ function UpgradeScreenContent({
           extra: { planKey },
         });
         log.warn("Subscription sync after Paystack checkout:", err);
-        showInfo(
-          "Couldn’t verify subscription",
-          "We couldn’t reach our servers to confirm your plan. If you were charged, pull to refresh or reopen the app.",
-        );
+        if (recoveryConfirmed) {
+          try { await refreshTier(); } catch { /* Exact server-side charge confirmation remains authoritative. */ }
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+          showSuccess(
+            "Success!",
+            isOnTrial
+              ? "Your paid plan starts after your trial ends."
+              : "Plan upgraded!"
+          );
+          router.back();
+        } else {
+          showInfo(
+            "Couldn’t verify subscription",
+            "We couldn’t reach our servers to confirm your plan. If you were charged, reopen the app to retry verification.",
+          );
+        }
       } finally {
         setIsWaitingForBillingSync(false);
         setIsProcessing(false);
       }
     },
     [
-      user?.id,
+      userId,
       isOnTrial,
       refreshTier,
       showSuccess,
@@ -311,7 +474,7 @@ function UpgradeScreenContent({
         router.back();
         return;
       }
-      if (!user?.id || !supabase) return;
+      if (!userId || !supabase) return;
 
       const planKey = resolvePaidPlanKey(plan);
       if (!planKey) return;
@@ -343,12 +506,16 @@ function UpgradeScreenContent({
         const { data: quote, error: quoteErr } = await supabase.functions.invoke(
           "billing-upgrade-quote",
           {
-            body: { target_plan_key: planKey },
+            body: { target_plan_key: planKey, checkout_protocol: "server_reference_v1", payment_method: payMethod },
             headers: { Authorization: `Bearer ${token}` },
           }
         );
 
-        if (quoteErr) {
+        // Refusals arrive as non-2xx; their code is in the response body.
+        const refusal = quoteErr
+          ? await (quoteErr as { context?: Response }).context?.json().catch(() => null)
+          : null;
+        if (quoteErr && !refusal?.error) {
           log.warn(`${CHECKOUT_DEBUG} quote invoke error`, {
             attemptId,
             planKey,
@@ -359,19 +526,22 @@ function UpgradeScreenContent({
             operation: "billing_upgrade_quote",
             extra: { planKey },
           });
-          showError("Quote failed", quoteErr.message || "Could not load price.");
+          showError("Couldn't load the price", quoteErr.message || "Could not load price.");
           return;
         }
 
-        const q = quote as {
+        const q = (refusal ? { ...refusal, ok: false } : quote) as {
           ok?: boolean;
           error?: string;
           kind?: string;
           amount_ghs?: number;
+          amount_pesewas?: number;
           plan_key?: string;
+          checkout_reference?: string;
           period_end?: string;
           message?: string;
           pending_billing_cycle_after?: string;
+          paystack_plan_code?: string;
         };
 
         log.info(`${CHECKOUT_DEBUG} quote response`, {
@@ -393,6 +563,17 @@ function UpgradeScreenContent({
           });
           if (q.error === "already_on_plan") {
             showInfo("Current plan", "You’re already on this plan and billing cadence.");
+          } else if (q.error === "app_update_required") {
+            showError("Update required", "Update CediWise before starting a payment.");
+          } else if (q.error === "checkout_already_pending" || q.error === "trial_payment_already_scheduled") {
+            showInfo("Payment already in progress", "Wait for your current payment or trial plan to be confirmed before starting another checkout.");
+          } else if (q.error === "card_subscription_active") {
+            showError(
+              "Card subscription still active",
+              "Cancel your card subscription before making a new payment, so you are not charged twice.",
+            );
+          } else if (q.error === "card_subscription_unverified") {
+            showError("Could not check your card plan", "Try again in a moment. You have not been charged.");
           } else if (q.error === "use_downgrade_flow") {
             showError("Downgrade", "Use the downgrade options below to switch to a lower tier.");
           } else if (q.error === "grace_period_resolve_payment") {
@@ -401,7 +582,7 @@ function UpgradeScreenContent({
               "Resolve your grace period payment before changing plans."
             );
           } else {
-            showError("Unavailable", q.error || "Could not start checkout.");
+            showError("Payment can't start", q.error || "Could not start checkout.");
           }
           return;
         }
@@ -442,6 +623,17 @@ function UpgradeScreenContent({
           return;
         }
 
+        if (!isChargeQuoteCompatible(q, planKey)) {
+          log.warn(`${CHECKOUT_DEBUG} abort: quote did not match requested plan`, {
+            attemptId,
+            planKey,
+            quotePlanKey: q.plan_key,
+            quoteKind: q.kind,
+          });
+          showError("Price changed", "Refresh the plan price and try again.");
+          return;
+        }
+
         const amountGhs = typeof q.amount_ghs === "number" ? q.amount_ghs : 0;
         if (amountGhs <= 0) {
           log.warn(`${CHECKOUT_DEBUG} abort: invalid amount_ghs`, {
@@ -454,25 +646,29 @@ function UpgradeScreenContent({
           return;
         }
 
+        if (typeof q.checkout_reference !== "string" || !q.checkout_reference.startsWith("cedi_")) {
+          showError("Checkout expired", "Refresh the quote and try again.");
+          return;
+        }
+
+        if (!getPaystackPublicKey()) {
+          showError(
+            "Payments unavailable",
+            "This build does not have a valid Paystack public key configured.",
+          );
+          return;
+        }
+
         const metaPlanKey = (q.plan_key || planKey) as string;
         lastCheckoutPlanKeyRef.current = metaPlanKey as PlanKey;
 
-        const metadata: Record<string, string> = {
-          planKey: metaPlanKey,
-          userId: user.id,
-        };
-        if (q.kind === "immediate_proration" && q.period_end) {
-          metadata.billingIntent = "prorated_upgrade";
-          metadata.periodEnd = q.period_end;
-        }
-
-        /**
-         * Paystack reference must be unique per charge. The WebView SDK uses a single
-         * `ref_${Date.now()}` for the whole PaystackProvider lifetime when `reference` is omitted,
-         * so a second checkout reuses the same ref and Paystack can error-close the modal
-         * without firing onCancel (see node_modules/.../PaystackProvider.js fallbackRef).
-         */
-        const paystackReference = `cw_${attemptId}_${Date.now()}_${user.id.replace(/-/g, "").slice(0, 16)}`;
+        // This ref is issued by the authenticated quote endpoint and is bound to its
+        // server-side amount, account, plan and subscription snapshot. Never synthesize it here.
+        const paystackReference = q.checkout_reference;
+        await AsyncStorage.setItem(paystackCheckoutRecoveryKey(userId, paystackReference), JSON.stringify({
+          reference: paystackReference,
+          createdAt: new Date().toISOString(),
+        }));
 
         const expectedPendingBillingCycleAfter =
           q.kind === "immediate_proration" &&
@@ -503,15 +699,15 @@ function UpgradeScreenContent({
           serverCadence,
           payMethod,
           paystackReference,
-          metadataKeys: Object.keys(metadata),
-          billingIntent: metadata.billingIntent ?? null,
+          billingIntent: q.kind,
         });
 
         paystack.popup.checkout({
-          email: user?.email || `user-${user.id}@cediwise.app`,
+          email: paystackPayerEmail(userEmail, userId),
           amount: amountGhs,
           reference: paystackReference,
-          metadata,
+          // Card checkouts for a new or inactive plan create a Paystack subscription, which renews automatically.
+          ...(payMethod === "card" && q.paystack_plan_code ? { plan: q.paystack_plan_code } : {}),
           onSuccess: (res: unknown) =>
             void onPaymentSuccess(
               res,
@@ -528,7 +724,8 @@ function UpgradeScreenContent({
       }
     },
     [
-      user,
+      userEmail,
+      userId,
       router,
       paystack,
       onPaymentSuccess,
@@ -547,53 +744,41 @@ function UpgradeScreenContent({
   // Downgrade handler — schedules change for end of current period
   const handleDowngrade = useCallback(
     async (targetTier: "budget" | "free") => {
-      if (!user?.id || !supabase) return;
+      const client = supabase;
+      if (!userId || !client) return;
 
       setIsProcessing(true);
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
 
       try {
-        const { data: sub, error: fetchError } = await supabase
-          .from("subscriptions")
-          .select("current_period_end")
-          .eq("user_id", user.id)
-          .maybeSingle();
+        const downgradeResult = await runSubscriptionDowngrade({
+          invoke: (name, options) => client.functions.invoke(name, options),
+          openUrl: (url) => Linking.openURL(url),
+          targetTier,
+        });
 
-        if (fetchError) {
-          reportError(fetchError, {
-            feature: "billing",
-            operation: "downgrade_fetch_subscription",
-            extra: { code: fetchError.code },
-          });
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-          showError("Error", "Could not load subscription. Try again.");
+        if (downgradeResult.kind === "provider_opened") {
+          showInfo(
+            "Paystack opened",
+            downgradeResult.providerCode === "provider_cancellation_required"
+              ? "Your plan has not changed yet. Finish cancellation on Paystack, then return to My subscription to check whether it was confirmed."
+              : "Your plan has not changed yet. Complete the card plan change on Paystack, then return to My subscription to check its status.",
+          );
           return;
         }
 
-        const periodEnd =
-          sub?.current_period_end ||
-          new Date(Date.now() + 30 * 86400000).toISOString();
-
-        const { error: updateError } = await supabase
-          .from("subscriptions")
-          .update({
-            pending_tier: targetTier,
-            pending_tier_start_date: periodEnd,
-            cancel_at_period_end: true,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("user_id", user.id);
-
-        if (updateError) {
-          reportError(updateError, {
+        if (downgradeResult.kind === "error") {
+          reportError(new Error("Subscription plan change could not be completed"), {
             feature: "billing",
             operation: "downgrade_schedule_update",
-            extra: { code: updateError.code, targetTier },
+            extra: { code: downgradeResult.code ?? "unknown", targetTier },
           });
           Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
-          showError("Error", "Could not schedule downgrade. Try again.");
+          showError("Your plan hasn't changed", getBillingDowngradeErrorMessage(downgradeResult.code));
           return;
         }
+
+        const periodEnd = downgradeResult.effectiveAt;
 
         await refreshTier();
 
@@ -623,7 +808,7 @@ function UpgradeScreenContent({
         setIsProcessing(false);
       }
     },
-    [user?.id, refreshTier, showSuccess, showError, router]
+    [userId, refreshTier, showSuccess, showError, showInfo, router]
   );
 
   return (
@@ -642,10 +827,10 @@ function UpgradeScreenContent({
             paddingBottom: insets.bottom + 40 
           }
         ]}
-        showsVerticalScrollIndicator={false}
+        showsVerticalScrollIndicator={false} {...headerScrollIndicator}
       >
         {isOnTrial && (
-          <View style={styles.trialBanner}>
+          <Card tone="accent" padding="sm" style={styles.trialBanner}>
             <Shield color="#10B981" size={18} />
             <Text style={styles.trialText}>
               {pendingTier 
@@ -653,18 +838,18 @@ function UpgradeScreenContent({
                 : "You're currently enjoying a free trial"
               }
             </Text>
-          </View>
+          </Card>
         )}
 
         {isInGracePeriod && (
-          <View style={styles.graceBanner}>
+          <Card tone="warning" padding="sm" style={styles.graceBanner}>
             <Clock color="#F59E0B" size={18} />
             <Text style={styles.graceBannerText}>
               {gracePeriodEnd
                 ? `Payment pending — pay before ${new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(gracePeriodEnd.includes(" ") ? gracePeriodEnd.replace(" ", "T") : gracePeriodEnd))} to keep your plan.`
                 : "Payment pending — complete payment to keep your plan."}
             </Text>
-          </View>
+          </Card>
         )}
 
         {/* Current Tier Context */}
@@ -773,7 +958,7 @@ function UpgradeScreenContent({
 
         {/* Plan Cards */}
         <FlashList
-          data={PLANS}
+          data={displayPlans}
           keyExtractor={(p) => p.key}
           scrollEnabled={false}
           nestedScrollEnabled
@@ -794,14 +979,22 @@ function UpgradeScreenContent({
             const isFree = plan.key === "free_tier";
             const isBudgetPlan = plan.key.startsWith("budget_");
             const isSmePlan = plan.key.startsWith("sme_");
-            const isCurrentPlan =
+            const isCurrentPlan = !isOnTrial && !isInGracePeriod && (
               (currentTier === "free" && isFree) ||
               (currentTier === "budget" &&
                 isBudgetPlan &&
                 billingCycle === serverCadence) ||
               (currentTier === "sme" &&
                 isSmePlan &&
-                billingCycle === serverCadence);
+                billingCycle === serverCadence));
+            const rowPlanKey = resolvePaidPlanKey(plan);
+            const isRequestedRenewal = !!requestedPlanKey &&
+              rowPlanKey === requestedPlanKey &&
+              payMethod === "momo" &&
+              (isInGracePeriod || (
+                currentTier === (isSmePlan ? "sme" : "budget") &&
+                billingCycle === serverCadence
+              ));
             const planPaidTier: "budget" | "sme" | null = isFree
               ? null
               : isSmePlan
@@ -809,9 +1002,9 @@ function UpgradeScreenContent({
                 : "budget";
 
             return (
-              <Card 
-                className={`mb-4 ${plan.recommended ? "border-emerald-500/40 border-2" : "border-white/10"}`}
-                style={[styles.planCard]}
+              <Card
+                className={`mb-4 ${plan.recommended ? "border-emerald-500/40 border-2" : ""}`}
+                style={[styles.planCard, plan.recommended && styles.planCardRecommended]}
               >
                 {plan.recommended && (
                   <View style={styles.recommendedBadge}>
@@ -849,14 +1042,16 @@ function UpgradeScreenContent({
                   <PrimaryButton
                     onPress={() => void handleCheckoutPlan(plan)}
                     loading={isProcessing && !isFree}
-                    disabled={isCurrentPlan}
+                    disabled={isCurrentPlan && !isRequestedRenewal}
                     style={{ marginTop: 8 }}
                   >
                     {isFree
                       ? currentTier === "free"
                         ? "Current Plan"
                         : "Default Plan"
-                      : isCurrentPlan
+                      : isRequestedRenewal
+                        ? "Renew with Mobile Money"
+                        : isCurrentPlan
                         ? pendingTier === planPaidTier
                           ? "Active at Period End"
                           : "Current Plan"
@@ -865,11 +1060,11 @@ function UpgradeScreenContent({
                           : "Upgrade"}
                   </PrimaryButton>
                 ) : !isFree ? (
-                  <View style={styles.chooseLaterRow}>
+                  <Card padding="sm" style={styles.chooseLaterRow}>
                     <Text style={styles.chooseLaterText}>
-                      Available to subscribe when your trial has 10 days or fewer left.
+                      Available to subscribe when your trial has 5 days or fewer left.
                     </Text>
-                  </View>
+                  </Card>
                 ) : null}
               </Card>
             );
@@ -896,7 +1091,7 @@ function UpgradeScreenContent({
             </Pressable>
             <Pressable
               style={styles.downgradeLink}
-              onPress={() => handleDowngrade("free")}
+              onPress={() => setCancelPlanConfirmationVisible(true)}
               disabled={isProcessing}
             >
               <Text style={styles.downgradeLinkTextCancel}>Cancel subscription</Text>
@@ -908,7 +1103,7 @@ function UpgradeScreenContent({
             <Text style={styles.downgradeLabel}>Looking to downgrade?</Text>
             <Pressable
               style={styles.downgradeLink}
-              onPress={() => handleDowngrade("free")}
+              onPress={() => setCancelPlanConfirmationVisible(true)}
               disabled={isProcessing}
             >
               <Text style={styles.downgradeLinkTextCancel}>Cancel subscription</Text>
@@ -931,15 +1126,27 @@ function UpgradeScreenContent({
         statusBarTranslucent
       >
         <View style={styles.syncOverlay}>
-          <View style={styles.syncCard}>
+          <Card style={styles.syncCard}>
             <ActivityIndicator size="large" color="#10B981" />
             <Text style={styles.syncTitle}>Updating your plan</Text>
             <Text style={styles.syncSubtitle}>
               Syncing your subscription. This usually takes a few seconds.
             </Text>
-          </View>
+          </Card>
         </View>
       </Modal>
+      <CancelPlanDialog
+        visible={cancelPlanConfirmationVisible}
+        paymentPreference={cancelPlanDetails.paymentPreference}
+        effectiveDate={isInGracePeriod ? cancelPlanDetails.gracePeriodEnd : cancelPlanDetails.currentPeriodEnd}
+        isInGracePeriod={isInGracePeriod}
+        loading={isProcessing}
+        onClose={() => setCancelPlanConfirmationVisible(false)}
+        onConfirm={() => {
+          setCancelPlanConfirmationVisible(false);
+          void handleDowngrade("free");
+        }}
+      />
     </View>
   );
 }
@@ -959,16 +1166,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     padding: 24,
   },
-  syncCard: {
-    backgroundColor: "#111827",
-    borderRadius: 20,
-    padding: 28,
-    alignItems: "center",
-    gap: 16,
-    maxWidth: 320,
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-  },
+  syncCard: { alignItems: "center", gap: 16, maxWidth: 320 },
   syncTitle: {
     color: "#fff",
     fontSize: 18,
@@ -981,33 +1179,13 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 20,
   },
-  trialBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 14,
-    borderRadius: 24,
-    marginBottom: 20,
-    backgroundColor: "rgba(16,185,129,0.1)",
-    borderWidth: 1.5,
-    borderColor: "rgba(16,185,129,0.2)",
-  },
+  trialBanner: { flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 20 },
   trialText: {
     color: "#10B981",
     fontSize: 14,
     fontWeight: "600",
   },
-  graceBanner: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    padding: 14,
-    borderRadius: 24,
-    marginBottom: 20,
-    backgroundColor: "rgba(245,158,11,0.12)",
-    borderWidth: 1.5,
-    borderColor: "rgba(245,158,11,0.35)",
-  },
+  graceBanner: { flexDirection: "row", alignItems: "flex-start", gap: 10, marginBottom: 20 },
   graceBannerText: {
     color: "#FBBF24",
     fontSize: 14,
@@ -1117,26 +1295,30 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   planCard: {
-    padding: 24,
-    borderRadius: 35,
     overflow: "visible", // Critical for absolute badges to show over borders
     zIndex: 1,
+  },
+  // Solid tint instead of a plain card so the recommended plan stands out.
+  planCardRecommended: {
+    backgroundColor: "#0B2A24",
+    borderColor: "rgba(16, 185, 129, 0.5)",
+    borderWidth: 1,
   },
   recommendedBadge: {
     backgroundColor: "#10B981",
     position: 'absolute',
     top: -12,
     right: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
     zIndex: 100,
   },
   recommendedText: {
-    color: "white",
-    fontSize: 10,
+    color: "#052E22",
+    fontSize: 11,
     fontWeight: "800",
-    letterSpacing: 0.5,
+    letterSpacing: 1,
   },
   planHeader: {
     flexDirection: "row",
@@ -1146,8 +1328,9 @@ const styles = StyleSheet.create({
   },
   planName: {
     color: "white",
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: "800",
+    letterSpacing: -0.3,
   },
   planDescription: {
     color: "#9CA3AF",
@@ -1162,8 +1345,9 @@ const styles = StyleSheet.create({
   },
   price: {
     color: "white",
-    fontSize: 36,
+    fontSize: 42,
     fontWeight: "800",
+    letterSpacing: -0.5,
   },
   pricePeriod: {
     color: "#6B7280",
@@ -1171,7 +1355,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   featuresList: {
-    gap: 14,
+    gap: 12,
     marginBottom: 24,
   },
   featureRow: {
@@ -1238,16 +1422,7 @@ const styles = StyleSheet.create({
   },
 
   // Trial > 10 days: choose later message
-  chooseLaterRow: {
-    marginTop: 8,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    borderRadius: 22,
-    backgroundColor: "rgba(255,255,255,0.03)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.06)",
-    alignItems: "center",
-  },
+  chooseLaterRow: { marginTop: 8, alignItems: "center" },
   chooseLaterText: {
     color: "#6B7280",
     fontSize: 12,
@@ -1258,7 +1433,7 @@ const styles = StyleSheet.create({
 
 export default function UpgradeScreen() {
   const [payMethod, setPayMethod] = useState<PayMethod>("momo");
-  const publicKey = process.env.EXPO_PUBLIC_PAYSTACK_PUBLIC_KEY || "";
+  const publicKey = getPaystackPublicKey();
 
   return (
     <PaystackProvider

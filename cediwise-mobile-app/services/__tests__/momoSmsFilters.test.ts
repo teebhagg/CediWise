@@ -1,3 +1,5 @@
+import { readFileSync } from "fs";
+import { resolve } from "path";
 import {
   canonicalizeSmsSender,
   filterMoMoSmsMessages,
@@ -9,6 +11,8 @@ import {
   isMoMoTransactionBody as isBody,
   resolvePastedSender,
 } from "../momoSmsFilters";
+import { MOMO_SENDER_ALIASES } from "../../constants/smsImport";
+import { buildMoMoImportCandidate } from "../momoImportCandidate";
 
 const MTN_PAYMENT_COMPLETED: MoMoSmsMessage = {
   address: "MTN MoMo",
@@ -83,7 +87,102 @@ const NOISE: MoMoSmsMessage = {
   date: Date.now() - 30_000,
 };
 
+const SENDER_ALIAS_CASES = [
+  ["MobileMoney", MTN_EXPENSE.body],
+  ["Mobile Money", MTN_EXPENSE.body],
+  ["MTN", MTN_EXPENSE.body],
+  ["MTN MoMo", MTN_EXPENSE.body],
+  ["MTN Mobile Money", MTN_EXPENSE.body],
+  ["T-Cash", TELECEL_CONFIRMED.body],
+  ["TCASH", TELECEL_CONFIRMED.body],
+  ["Telecel", TELECEL_CONFIRMED.body],
+  ["Telecel Cash", TELECEL_CONFIRMED.body],
+  ["Vodafone", TELECEL_EXPENSE.body],
+  ["Vodafone Cash", TELECEL_EXPENSE.body],
+  ["AT Money", AT_MONEY_EXPENSE.body],
+  ["AT-Money", AT_MONEY_EXPENSE.body],
+  ["AirtelTigo", AT_MONEY_EXPENSE.body],
+  ["AirtelTigo Money", AT_MONEY_EXPENSE.body],
+] as const;
+
+const SPOOFED_OR_UNVERIFIED_SENDER_CASES = [
+  "SCAM-MTN-ALERT",
+  "FAKE-AT-Money",
+  "PROMO-Telecel",
+  "X-MobileMoney",
+  "TelecelCashSupport",
+  "ATMoneyOffers",
+  "MTN-Customer-Care",
+  "M0BILEMONEY",
+  "M.T.N.",
+  "*MTN*",
+  "M_T_N",
+  "MOMO",
+  "MОBILEMONEY", // The second character is Cyrillic O.
+  "MTN\u200b", // Zero-width space.
+  "100",
+  "170",
+  "181",
+  "155",
+] as const;
+
 describe("momoSmsFilters", () => {
+  it("keeps the native auto-capture sender allowlist aligned with the inbox scan", () => {
+    const nativeParser = readFileSync(
+      resolve(__dirname, "../../native/momo-sms/sms/MoMoSmsParser.kt"),
+      "utf8",
+    );
+    const aliasesBlock = nativeParser.match(/private val senderAliases = mapOf\(([\s\S]*?)\n  \)/)?.[1];
+    expect(aliasesBlock).toBeDefined();
+    const nativeAliases = [...(aliasesBlock ?? "").matchAll(/"([A-Z0-9 -]+)"/g)]
+      .map((match) => match[1])
+      .filter((alias) => !alias.includes("_"))
+      .sort();
+    const foregroundAliases = Object.values(MOMO_SENDER_ALIASES)
+      .flatMap((aliases) => aliases.map((alias) => canonicalizeSmsSender(alias)))
+      .sort();
+    expect(nativeAliases).toEqual(foregroundAliases);
+  });
+
+  it.each(SENDER_ALIAS_CASES)("accepts exact sender alias %s with its provider body", (address, body) => {
+    expect(isLikelyMoMoSms({ address, body })).toBe(true);
+    expect(isScanEligibleSender(address)).toBe(true);
+  });
+
+  it.each(SPOOFED_OR_UNVERIFIED_SENDER_CASES)("rejects non-exact or unverified sender %s", (address) => {
+    const message = { address, body: MTN_EXPENSE.body, date: Date.now() };
+    expect(isLikelyMoMoSender(address)).toBe(false);
+    expect(isScanEligibleSender(address)).toBe(false);
+    expect(isLikelyMoMoSms(message)).toBe(false);
+    expect(filterMoMoSmsMessages([message], { minDateMs: 0 })).toEqual([]);
+    expect(buildMoMoImportCandidate(message)).toBeNull();
+  });
+
+  it("does not infer a trusted provider from a body when a supplied sender is unknown", () => {
+    const message = {
+      address: "Customer-Care-Notice",
+      body: MTN_EXPENSE.body,
+      date: Date.now(),
+    };
+    expect(isLikelyMoMoSms(message)).toBe(false);
+    expect(buildMoMoImportCandidate(message)).toBeNull();
+  });
+
+  it("still infers the provider from a body when no sender is supplied for manual input", () => {
+    const candidate = buildMoMoImportCandidate({ body: MTN_EXPENSE.body, date: Date.now() });
+    expect(candidate?.provider).toBe("mtn_momo");
+  });
+
+  it.each(["GH₵", "GH¢", "GHC"])("normalizes Ghana cedi marker %s in a transaction body", (currency) => {
+    const message = {
+      address: "MobileMoney",
+      body: `Payment made for ${currency} 12.50 to TEST SHOP. Transaction ID: CURRENCY-CASE`,
+      date: Date.now(),
+    };
+    expect(isLikelyMoMoSms(message)).toBe(true);
+    expect(buildMoMoImportCandidate(message)?.principalPesewas).toBe(1250);
+  });
+
   it("accepts MTN your payment completed SMS", () => {
     expect(isLikelyMoMoSms(MTN_PAYMENT_COMPLETED)).toBe(true);
   });
@@ -92,10 +191,12 @@ describe("momoSmsFilters", () => {
     expect(isLikelyMoMoSms(MTN_AIRTIME_PAYMENT)).toBe(true);
   });
 
-  it("canonicalizes MobileMoney sender the same as Mobile Money", () => {
+  it("matches only explicitly supported sender separators", () => {
     expect(canonicalizeSmsSender("MobileMoney")).toBe("MOBILEMONEY");
-    expect(canonicalizeSmsSender("Mobile Money")).toBe("MOBILEMONEY");
-    expect(canonicalizeSmsSender("AT-Money")).toBe("ATMONEY");
+    expect(canonicalizeSmsSender("Mobile Money")).toBe("MOBILE MONEY");
+    expect(canonicalizeSmsSender("AT-Money")).toBe("AT-MONEY");
+    expect(canonicalizeSmsSender("M.T.N.")).toBe("");
+    expect(canonicalizeSmsSender("*MTN*")).toBe("");
     expect(isLikelyMoMoSender("MobileMoney")).toBe(true);
   });
 
@@ -195,6 +296,58 @@ describe("momoSmsFilters", () => {
       "Telecel",
       "Telecel",
     ]);
+  });
+
+  it("audits a clean fixture inbox and returns only the expected provider outflows", () => {
+    const now = Date.now();
+    const cleanInbox: Array<MoMoSmsMessage & { fixtureId: string }> = [
+      { ...MTN_EXPENSE, fixtureId: "mtn-outflow", date: now - 3_000 },
+      { ...TELECEL_CONFIRMED, fixtureId: "telecel-outflow", date: now - 2_000 },
+      { ...AT_MONEY_EXPENSE, fixtureId: "at-outflow", date: now - 1_000 },
+      { ...MTN_PROMO, fixtureId: "mtn-promo", date: now - 900 },
+      { ...TELECEL_PROMO, fixtureId: "telecel-promo", date: now - 800 },
+      { ...MTN_INCOME, fixtureId: "incoming-credit", date: now - 700 },
+      {
+        address: "FAKE-AT-Money",
+        body: AT_MONEY_EXPENSE.body,
+        fixtureId: "lookalike-sender",
+        date: now - 600,
+      },
+      {
+        address: "MTN MoMo",
+        body: "Payment made for GHS 10.005 to SHOP. Transaction ID: BAD-AMOUNT",
+        fixtureId: "malformed-amount",
+        date: now - 500,
+      },
+      {
+        ...MTN_EXPENSE,
+        fixtureId: "outside-scan-window",
+        date: now - 86_400_001,
+      },
+      { ...AT_MONEY_EXPENSE, fixtureId: "future-message", date: now + 1 },
+      { ...TELECEL_EXPENSE, fixtureId: "invalid-date", date: Number.NaN },
+    ];
+
+    const candidates = filterMoMoSmsMessages(cleanInbox, {
+      minDateMs: now - 86_400_000,
+      maxDateMs: now,
+    });
+
+    expect(candidates.map((message) => message.fixtureId)).toEqual([
+      "at-outflow",
+      "telecel-outflow",
+      "mtn-outflow",
+    ]);
+    expect(candidates.map((message) => buildMoMoImportCandidate(message)?.provider)).toEqual([
+      "at_money",
+      "telecel_cash",
+      "mtn_momo",
+    ]);
+    expect(candidates.every((message) => {
+      const candidate = buildMoMoImportCandidate(message);
+      return candidate != null && candidate.principalPesewas != null &&
+        candidate.principalPesewas > 0 && !("body" in candidate);
+    })).toBe(true);
   });
 });
 

@@ -3,8 +3,10 @@ import type { NwsAdjustPreview } from "@/utils/budgetNwsAdjust";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { SlidersHorizontal } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
+import { Pressable } from "@/components/PlatformPressable";
 import Slider from "@react-native-community/slider";
+import { Card } from "@/components/Card";
 
 type Props = {
   visible: boolean;
@@ -102,7 +104,7 @@ export function BudgetNwsAdjustSheet({
         <Text style={styles.value}>{pctLabel(savingsPct / 100)}</Text>
       </View>
 
-      <View style={styles.envelopeBox}>
+      <Card padding="sm" style={styles.envelopeBox}>
         <Text style={styles.envelopeTitle}>New monthly envelopes</Text>
         <Text style={styles.envelopeLine}>
           Needs ₵{formatCurrency(proposedEnvelopes.needs)} · Wants ₵
@@ -114,7 +116,7 @@ export function BudgetNwsAdjustSheet({
           {pctLabel(preview.current.wantsPct)} /{" "}
           {pctLabel(preview.current.savingsPct)}
         </Text>
-      </View>
+      </Card>
 
       {savingsPct < 0 ? (
         <Text style={styles.error}>Needs + Wants cannot exceed 100%.</Text>
@@ -140,14 +142,7 @@ const styles = StyleSheet.create({
   },
   label: { color: "#E2E8F0", fontSize: 14, fontWeight: "600" },
   value: { color: "#94A3B8", fontSize: 14 },
-  envelopeBox: {
-    marginTop: 16,
-    padding: 12,
-    borderRadius: 12,
-    backgroundColor: "rgba(30, 41, 59, 0.6)",
-    borderWidth: 1,
-    borderColor: "rgba(148, 163, 184, 0.2)",
-  },
+  envelopeBox: { marginTop: 16 },
   envelopeTitle: {
     color: "#94A3B8",
     fontSize: 12,

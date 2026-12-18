@@ -28,8 +28,10 @@ const outputPath = path.join(outputDir, `CediWise-${version}.apk`);
 
 // Run EAS build
 execSync(
-  `eas build --profile production --platform android --local --non-interactive --output "${outputPath}"`,
-  { stdio: "inherit" }
+  // `eas build --profile preview --platform android --local --non-interactive --output "${outputPath}"`,
+  // { stdio: "inherit" },
+  `eas build --profile development --platform android --local --non-interactive --output "${outputPath}"`,
+  { stdio: "inherit" },
 );
 
 // Find and rename the APK (if needed)
@@ -44,7 +46,7 @@ if (fs.existsSync(expectedPath)) {
 } else {
   // Otherwise look for build-*.apk and rename
   const apkFile = files.find(
-    (f) => f.endsWith(".apk") && f.startsWith("build-")
+    (f) => f.endsWith(".apk") && f.startsWith("build-"),
   );
   if (apkFile) {
     const oldPath = path.join(outputDir, apkFile);
@@ -63,7 +65,7 @@ if (fs.existsSync(expectedPath)) {
       console.log(`Full path: ${expectedPath}`);
     } else {
       console.warn(
-        "\nNo APK found in output directory. Build may have failed."
+        "\nNo APK found in output directory. Build may have failed.",
       );
       process.exit(1);
     }

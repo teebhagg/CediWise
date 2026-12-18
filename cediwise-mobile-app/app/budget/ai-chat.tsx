@@ -18,7 +18,26 @@ export default function BudgetAIChatScreen() {
     draftMessage?: string;
   }>();
 
-  const { insights: debtInsights, recordPayment: recordDebtPayment, debts } = useDebts(budget.totals?.monthlyNetIncome);
+  const {
+    insights: debtInsights,
+    recordPayment: saveDebtPayment,
+    debts,
+  } = useDebts(budget.totals?.monthlyNetIncome);
+
+  const recordDebtPayment = useCallback(async (debtId: string, amount: number) => {
+    const cycleId = derived.activeCycleId ?? budget.state?.cycles[0]?.id;
+    if (!cycleId) throw new Error("Set up a budget cycle before recording a debt payment.");
+    const paymentCategory = budget.state?.categories.find(
+      (category) => category.name === "Debt Payments" && category.cycleId === cycleId,
+    );
+    const interestRateAtPayment = debts.find((debt) => debt.id === debtId)?.interestRate ?? null;
+    await saveDebtPayment(debtId, amount, {
+      cycleId,
+      categoryId: paymentCategory?.id ?? null,
+      occurredAt: new Date().toISOString(),
+      interestRateAtPayment,
+    });
+  }, [budget.state, debts, derived.activeCycleId, saveDebtPayment]);
 
   const aiBudget = useAIBudgetAnalysis({
     userId: user?.id,
@@ -74,7 +93,9 @@ export default function BudgetAIChatScreen() {
       addTransaction={budget.addTransaction}
       updateCategoryLimit={budget.updateCategoryLimit}
       addCategory={budget.addCategory}
-      updateCycleAllocation={budget.updateCycleAllocation}
+      updateCycleAllocation={(id, allocation, options) =>
+        budget.updateCycleAllocation(id, allocation, options).then(() => undefined)
+      }
       // Debt props
       debts={debts}
       debtToIncomeRatio={debtInsights.debtToIncomeRatio ?? undefined}

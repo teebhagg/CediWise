@@ -21,7 +21,7 @@ begin
   where platform = 'ios' and is_active = true;
 
   update public.app_versions
-  set is_active = true, requires_update = true
+  set is_active = true, requires_update = true, minimum_supported_version = '0.3.2'
   where id = (
     select id from public.app_versions
     where platform = 'ios' and version = '0.3.2'

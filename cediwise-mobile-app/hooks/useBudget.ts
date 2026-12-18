@@ -1984,6 +1984,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           id: userId,
           enable_auto_reallocation: isAutoApplySafeRules(normalized),
           local_prefs: { budgetEngineMode: normalized },
+          budget_engine_mode: normalized,
           ...(current.prefs.paydayDay
             ? { payday_day: current.prefs.paydayDay }
             : {}),

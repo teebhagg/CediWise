@@ -93,8 +93,9 @@ function mergeBudgetSetup(
   const pendingIncomeUpserts = new Set(queue.items.filter((item) => item.kind === "upsert_income_source").map(payloadId).filter(Boolean));
   const pendingIncomeDeletes = new Set(queue.items.filter((item) => item.kind === "delete_income_source").map(payloadId).filter(Boolean));
   const pendingProfileUpdate = queue.items.some((item) => item.kind === "upsert_profile");
-  const prefs = { ...current.prefs, ...remote.prefs, budgetEngineMode: current.prefs.budgetEngineMode };
+  const prefs = { ...current.prefs, ...remote.prefs };
   if (pendingProfileUpdate) {
+    prefs.budgetEngineMode = current.prefs.budgetEngineMode;
     if (current.prefs.paydayDay !== undefined) prefs.paydayDay = current.prefs.paydayDay;
     if (current.prefs.interests !== undefined) prefs.interests = current.prefs.interests;
   }

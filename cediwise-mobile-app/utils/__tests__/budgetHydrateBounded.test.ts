@@ -26,6 +26,7 @@ jest.mock("../budgetHistoryApi", () => ({
 jest.mock("../budgetStorage", () => ({
   loadBudgetHydrationSnapshot: jest.fn(),
   loadBudgetState: jest.fn(),
+  enqueueMutation: jest.fn(async () => undefined),
 }));
 jest.mock("../budgetHistoryCache", () => ({
   initializeBudgetHistoryFirstPage: jest.fn(async () => undefined),

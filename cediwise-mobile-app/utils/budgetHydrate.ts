@@ -6,7 +6,7 @@ import type {
   BudgetTransaction,
   IncomeSource,
 } from "../types/budget";
-import { normalizeBudgetEngineMode } from "./budgetEngine";
+import { isBudgetEngineMode, resolveEngineMode } from "./budgetEngine";
 import { dedupePrimaryIncomeSources } from "./incomeSourceHelpers";
 import { isOnline } from "./connectivity";
 import { supabase } from "./supabase";
@@ -21,7 +21,9 @@ import {
 import {
   loadBudgetHydrationSnapshot,
   loadBudgetState,
+  enqueueMutation,
 } from "./budgetStorage";
+import { uuidv4 } from "./uuid";
 import {
   initializeBudgetHistoryFirstPage,
   readAndCommitHistoryPage,
@@ -95,7 +97,7 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
   }
 
   // Fetch profile prefs we mirror into local budget state.
-  const profileRes = await readProfileFields(userId, ["id", "payday_day", "interests"]);
+  const profileRes = await readProfileFields(userId, ["id", "payday_day", "interests", "budget_engine_mode"]);
   if (profileRes.error) throw profileRes.error;
   if (profileRes.data && String((profileRes.data as any).id ?? "") !== userId) {
     throw new Error("Budget profile belongs to another account");
@@ -111,8 +113,8 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
       )
     : undefined;
   
-  // budgetEngineMode is persisted locally only and not stored in the profiles table.
-  const budgetEngineMode = normalizeBudgetEngineMode(null);
+  const storedMode = (profileRes.data as any)?.budget_engine_mode;
+  const budgetEngineMode = isBudgetEngineMode(storedMode) ? storedMode : undefined;
 
   // Income sources
   const incomeRes = await supabase
@@ -234,7 +236,7 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
     prefs: {
       ...(paydayDay ? { paydayDay } : {}),
       ...(interests ? { interests } : {}),
-      budgetEngineMode,
+      ...(budgetEngineMode ? { budgetEngineMode } : {}),
     },
     incomeSources: dedupePrimaryIncomeSources(incomeSources),
     cycles,
@@ -368,10 +370,12 @@ async function hydrateBudgetStateFromRemoteOnce(
       options?.onStatus?.("unavailable", null);
       return { ok: true, hydrated: false, reason: "no_remote_data" };
     }
-    // Preserve the local-only engine preference independently of queue state.
-    firstPage.state.prefs.budgetEngineMode = normalizeBudgetEngineMode(
-      snapshot.state.prefs?.budgetEngineMode ?? null,
+    const engine = resolveEngineMode(
+      firstPage.state.prefs.budgetEngineMode,
+      snapshot.state.prefs?.budgetEngineMode,
+      snapshot.queue.items.some((item) => item.kind === "upsert_profile"),
     );
+    firstPage.state.prefs.budgetEngineMode = engine.mode;
     const stage = snapshot.state.historyStage;
     if (stage && stage.revision === firstPage.revision && stage.windowStart === firstPage.window.windowStart &&
         stage.windowEnd === firstPage.window.windowEnd && stage.cycleIds.join(",") === firstPage.window.cycleIds.join(",")) {
@@ -381,6 +385,14 @@ async function hydrateBudgetStateFromRemoteOnce(
         userId, generation, snapshot.state, snapshot.queue, firstPage.state,
         firstPage.revision, firstPage.window, firstPage.page, mode,
       );
+    }
+    // After the staged commits, so it cannot invalidate their revision.
+    if (engine.backfill) {
+      // Best effort: the next load retries it.
+      await enqueueMutation(userId, {
+        id: uuidv4(), userId, createdAt: new Date().toISOString(), kind: "upsert_profile",
+        payload: { id: userId, budget_engine_mode: engine.backfill, enable_auto_reallocation: false },
+      }).catch(() => undefined);
     }
     if (!isBudgetHydrationSessionActive(userId, generation)) {
       return { ok: true, hydrated: false, reason: "no_remote_data" };

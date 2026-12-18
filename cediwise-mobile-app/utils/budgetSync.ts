@@ -1,4 +1,5 @@
 import { ANALYTICS_EVENTS } from "@/constants/analyticsEvents";
+import { isBudgetEngineMode } from "./budgetEngine";
 import { getPostHogOptional } from "@/utils/analytics/posthogClientRef";
 import type { BudgetMutation, BudgetMutationKind, BudgetTransaction } from "../types/budget";
 import {
@@ -506,9 +507,9 @@ async function attemptMutationRemote(
     if (!supabase) return { ok: false, error: "Supabase not configured" };
 
     if (kind === "upsert_profile") {
-      // budget_engine_mode is device-local only; strip if present in older queued payloads.
       const profilePayload = { ...(payload as Record<string, unknown>) };
-      delete profilePayload.budget_engine_mode;
+      // An unknown value from an older queued payload would fail the column check forever.
+      if (!isBudgetEngineMode(profilePayload.budget_engine_mode)) delete profilePayload.budget_engine_mode;
       delete profilePayload.local_prefs;
       const { error } = await supabase
         .from("profiles")

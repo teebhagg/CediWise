@@ -90,6 +90,9 @@ export async function assembleBudgetContext(
   const income = pay.net;
   const recurring = monthlyRecurring(recRes.data ?? [], new Date().toISOString().slice(0, 10));
   const cycle = (cycleRes.data?.[0] ?? null) as CycleRow | null;
+  // The cycle's share of monthly take-home, prorated as the app does (inclusive days over 30.44).
+  const cycleDays = cycle ? Math.floor((Date.parse(`${cycle.end_date}T00:00:00Z`) - Date.parse(`${cycle.start_date}T00:00:00Z`)) / 86_400_000) + 1 : 0;
+  const cycleIncome = cycle ? income * cycleDays / 30.44 : income;
   const debts = (debtsRes.data ?? []) as DebtRow[];
   const rawMemoryRow = memoryRes.data;
   const memoryRow = rawMemoryRow ? {
@@ -152,8 +155,8 @@ export async function assembleBudgetContext(
   lines.push(`Recurring bills per month:${recurring.toFixed(2)}`);
   if (cycle) {
     const spent = needsSpent + wantsSpent + savingsSpent;
-    const bucket = (name: string, used: number, pct: number) => `${name} spent ${used.toFixed(2)} of ${(income * pct).toFixed(2)}`;
-    lines.push(`Spent this cycle, all transactions:${spent.toFixed(2)} | Take-home minus spent (left until payday):${(income - spent).toFixed(2)}`);
+    const bucket = (name: string, used: number, pct: number) => `${name} spent ${used.toFixed(2)} of ${(cycleIncome * pct).toFixed(2)}`;
+    lines.push(`Spent this cycle, all transactions:${spent.toFixed(2)} | Cycle income minus spent (left until payday):${(cycleIncome - spent).toFixed(2)}`);
     lines.push([bucket("Needs", needsSpent, Number(cycle.needs_pct)), bucket("Wants", wantsSpent, Number(cycle.wants_pct)), bucket("Savings", savingsSpent, Number(cycle.savings_pct))].join(" | "));
     const loose = [...spentByCat].filter(([id]) => !catName.has(id)).reduce((sum, [, value]) => sum + value, 0);
     if (loose > 0) lines.push(`Spending with no category (included in the totals above):${loose.toFixed(2)}`);

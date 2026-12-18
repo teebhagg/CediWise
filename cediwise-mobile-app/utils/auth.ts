@@ -1568,15 +1568,9 @@ export async function deleteAccountRemote(): Promise<AuthResult> {
     });
     if (error) {
       let msg = error.message ?? "Could not delete account";
-      const ctx = (error as { context?: { body?: string } }).context;
-      if (ctx?.body) {
-        try {
-          const parsed = JSON.parse(ctx.body) as { error?: string };
-          if (parsed?.error) msg = parsed.error;
-        } catch {
-          // keep msg
-        }
-      }
+      // The server's reason is in the unread response body.
+      const parsed = await (error as { context?: Response }).context?.json().catch(() => null);
+      if (parsed?.error) msg = parsed.error;
       return { success: false, error: msg };
     }
     const body = data as { ok?: boolean; error?: string } | null;

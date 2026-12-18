@@ -18,7 +18,7 @@ import {
   paystackCheckoutRecoveryKey,
   startPaystackCheckoutRecoveryAttempt,
 } from "@/utils/paystackCheckoutRecovery";
-import { getPaystackPublicKey } from "@/utils/paystack";
+import { getPaystackPublicKey, paystackPayerEmail } from "@/utils/paystack";
 import {
   getBillingDowngradeErrorMessage,
 } from "@/utils/billingDowngradeErrors";
@@ -506,12 +506,16 @@ function UpgradeScreenContent({
         const { data: quote, error: quoteErr } = await supabase.functions.invoke(
           "billing-upgrade-quote",
           {
-            body: { target_plan_key: planKey, checkout_protocol: "server_reference_v1" },
+            body: { target_plan_key: planKey, checkout_protocol: "server_reference_v1", payment_method: payMethod },
             headers: { Authorization: `Bearer ${token}` },
           }
         );
 
-        if (quoteErr) {
+        // Refusals arrive as non-2xx; their code is in the response body.
+        const refusal = quoteErr
+          ? await (quoteErr as { context?: Response }).context?.json().catch(() => null)
+          : null;
+        if (quoteErr && !refusal?.error) {
           log.warn(`${CHECKOUT_DEBUG} quote invoke error`, {
             attemptId,
             planKey,
@@ -526,7 +530,7 @@ function UpgradeScreenContent({
           return;
         }
 
-        const q = quote as {
+        const q = (refusal ? { ...refusal, ok: false } : quote) as {
           ok?: boolean;
           error?: string;
           kind?: string;
@@ -537,6 +541,7 @@ function UpgradeScreenContent({
           period_end?: string;
           message?: string;
           pending_billing_cycle_after?: string;
+          paystack_plan_code?: string;
         };
 
         log.info(`${CHECKOUT_DEBUG} quote response`, {
@@ -562,6 +567,13 @@ function UpgradeScreenContent({
             showError("Update required", "Update CediWise before starting a payment.");
           } else if (q.error === "checkout_already_pending" || q.error === "trial_payment_already_scheduled") {
             showInfo("Payment already in progress", "Wait for your current payment or trial plan to be confirmed before starting another checkout.");
+          } else if (q.error === "card_subscription_active") {
+            showError(
+              "Card subscription still active",
+              "Cancel your card subscription before making a new payment, so you are not charged twice.",
+            );
+          } else if (q.error === "card_subscription_unverified") {
+            showError("Could not check your card plan", "Try again in a moment. You have not been charged.");
           } else if (q.error === "use_downgrade_flow") {
             showError("Downgrade", "Use the downgrade options below to switch to a lower tier.");
           } else if (q.error === "grace_period_resolve_payment") {
@@ -691,9 +703,11 @@ function UpgradeScreenContent({
         });
 
         paystack.popup.checkout({
-          email: userEmail || `user-${userId}@cediwise.app`,
+          email: paystackPayerEmail(userEmail, userId),
           amount: amountGhs,
           reference: paystackReference,
+          // Card checkouts for a new or inactive plan create a Paystack subscription, which renews automatically.
+          ...(payMethod === "card" && q.paystack_plan_code ? { plan: q.paystack_plan_code } : {}),
           onSuccess: (res: unknown) =>
             void onPaymentSuccess(
               res,
@@ -990,7 +1004,7 @@ function UpgradeScreenContent({
             return (
               <Card
                 className={`mb-4 ${plan.recommended ? "border-emerald-500/40 border-2" : ""}`}
-                style={[styles.planCard]}
+                style={[styles.planCard, plan.recommended && styles.planCardRecommended]}
               >
                 {plan.recommended && (
                   <View style={styles.recommendedBadge}>
@@ -1284,21 +1298,27 @@ const styles = StyleSheet.create({
     overflow: "visible", // Critical for absolute badges to show over borders
     zIndex: 1,
   },
+  // Solid tint instead of a plain card so the recommended plan stands out.
+  planCardRecommended: {
+    backgroundColor: "#0B2A24",
+    borderColor: "rgba(16, 185, 129, 0.5)",
+    borderWidth: 1,
+  },
   recommendedBadge: {
     backgroundColor: "#10B981",
     position: 'absolute',
     top: -12,
     right: 20,
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 5,
+    borderRadius: 999,
     zIndex: 100,
   },
   recommendedText: {
-    color: "white",
-    fontSize: 10,
+    color: "#052E22",
+    fontSize: 11,
     fontWeight: "800",
-    letterSpacing: 0.5,
+    letterSpacing: 1,
   },
   planHeader: {
     flexDirection: "row",
@@ -1308,8 +1328,9 @@ const styles = StyleSheet.create({
   },
   planName: {
     color: "white",
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: "800",
+    letterSpacing: -0.3,
   },
   planDescription: {
     color: "#9CA3AF",
@@ -1324,8 +1345,9 @@ const styles = StyleSheet.create({
   },
   price: {
     color: "white",
-    fontSize: 36,
+    fontSize: 42,
     fontWeight: "800",
+    letterSpacing: -0.5,
   },
   pricePeriod: {
     color: "#6B7280",
@@ -1333,7 +1355,7 @@ const styles = StyleSheet.create({
     fontWeight: "500",
   },
   featuresList: {
-    gap: 14,
+    gap: 12,
     marginBottom: 24,
   },
   featureRow: {

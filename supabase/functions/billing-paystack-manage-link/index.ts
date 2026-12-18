@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { liveSubscriptionCodes } from "../_shared/paystackLookups.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -37,10 +38,17 @@ Deno.serve(async (req) => {
     .maybeSingle();
   if (readError) return respond(500, { error: "subscription_read_failed" });
   if (!subscription) return respond(404, { error: "subscription_not_found" });
-  if (subscription.payment_preference !== "card" || !["active", "grace_period"].includes(subscription.status)) {
+  if (!["card", "momo"].includes(subscription.payment_preference) || !["active", "grace_period"].includes(subscription.status)) {
     return respond(409, { error: "card_subscription_not_manageable" });
   }
-  const subscriptionCode = subscription.paystack_subscription_code;
+  let subscriptionCode = subscription.paystack_subscription_code;
+  if (subscription.payment_preference === "momo") {
+    // Paid by Mobile Money since, but an earlier card subscription is still billing.
+    const { data: owned, error: ownedError } = await admin.from("paystack_recurring_bindings")
+      .select("subscription_code").eq("user_id", authData.user.id).limit(20);
+    if (ownedError) return respond(500, { error: "provider_binding_read_failed" });
+    subscriptionCode = (await liveSubscriptionCodes(paystackSecret, (owned ?? []).map((row) => row.subscription_code)))?.[0];
+  }
   if (typeof subscriptionCode !== "string" || !/^SUB_[A-Za-z0-9]+$/.test(subscriptionCode)) {
     return respond(409, { error: "provider_subscription_unavailable" });
   }

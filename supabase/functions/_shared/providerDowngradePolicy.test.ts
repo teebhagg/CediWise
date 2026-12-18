@@ -89,3 +89,16 @@ Deno.test("a card binding that does not match the subscription row cannot be han
     targetTier: "free",
   }), "verified_provider_binding_required");
 });
+
+Deno.test("Mobile Money after card: a live card subscription must be cancelled, a dead one is ignored", () => {
+  const momo = (liveCodes: string[] | null) => getProviderDowngradeError({
+    paymentPreference: "momo",
+    subscriptionCode: null,
+    ownedBindingCodes: ["SUB_older456"],
+    targetTier: "free",
+    liveCodes,
+  });
+  assertEquals(momo(["SUB_older456"]), "provider_cancellation_required");
+  assertEquals(momo([]), null);
+  assertEquals(momo(null), "provider_state_unverified");
+});

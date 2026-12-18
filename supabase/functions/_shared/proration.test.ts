@@ -4,7 +4,6 @@ import {
   pesewasToCheckoutGhs,
   pesewasToGhsMajor,
   planKeyToCadence,
-  priceInPeriodForTierCadence,
 } from "./proration.ts";
 
 const periodStartIso = "2026-12-01T00:00:00.000Z";
@@ -15,7 +14,6 @@ Deno.test("proration rejects non-upgrades and invalid or exhausted periods", () 
     fromTier: "budget" as const,
     toTier: "sme" as const,
     periodCadence: "monthly" as const,
-    toCadence: "monthly" as const,
     periodStartIso,
     periodEndIso,
     now: new Date("2026-12-16T12:00:00.000Z"),
@@ -40,7 +38,6 @@ Deno.test("proration computes monthly midpoint and rounds upward to whole GHS", 
     fromTier: "budget",
     toTier: "sme",
     periodCadence: "monthly",
-    toCadence: "monthly",
     periodStartIso,
     periodEndIso,
     now: new Date("2026-12-17T00:00:00.000Z"),
@@ -50,20 +47,18 @@ Deno.test("proration computes monthly midpoint and rounds upward to whole GHS", 
   assertEquals(result?.ratio, 15 / 31);
 });
 
-Deno.test("cross-cadence proration and near-full-period snap retain current pricing", () => {
-  assertEquals(priceInPeriodForTierCadence("sme", "quarterly", "monthly"), 2167);
-  assertEquals(priceInPeriodForTierCadence("sme", "monthly", "quarterly"), 7500);
-  const crossCadence = computeProratedTierUpgrade({
-    fromTier: "budget",
-    toTier: "sme",
-    periodCadence: "monthly",
-    toCadence: "quarterly",
-    periodStartIso,
-    periodEndIso,
-    now: new Date("2026-12-01T06:12:00.000Z"),
-  });
-  assertEquals(crossCadence?.deltaFullPeriodPesewas, 5000);
-  assertEquals(crossCadence?.amountPesewas, 5000);
+Deno.test("an upgrade charges the difference at the current period's cadence", () => {
+  const charge = (periodCadence: "monthly" | "quarterly") =>
+    computeProratedTierUpgrade({
+      fromTier: "budget",
+      toTier: "sme",
+      periodCadence,
+      periodStartIso,
+      periodEndIso,
+      now: new Date("2026-12-01T06:12:00.000Z"),
+    })?.amountPesewas;
+  assertEquals(charge("monthly"), 1000);
+  assertEquals(charge("quarterly"), 2600);
 });
 
 Deno.test("positive sub-cedi proration rounds up to the minimum whole GHS", () => {
@@ -71,7 +66,6 @@ Deno.test("positive sub-cedi proration rounds up to the minimum whole GHS", () =
     fromTier: "budget",
     toTier: "sme",
     periodCadence: "monthly",
-    toCadence: "monthly",
     periodStartIso,
     periodEndIso,
     now: new Date("2026-12-30T00:00:00.000Z"),
@@ -85,7 +79,6 @@ Deno.test("98 percent boundary snaps the full delta while below it rounds normal
     fromTier: "budget" as const,
     toTier: "sme" as const,
     periodCadence: "monthly" as const,
-    toCadence: "quarterly" as const,
     periodStartIso,
     periodEndIso,
   };
@@ -98,8 +91,8 @@ Deno.test("98 percent boundary snaps the full delta while below it rounds normal
     now: new Date("2026-12-01T14:52:48.001Z"),
   });
   assertEquals(atBoundary?.ratio, 0.98);
-  assertEquals(atBoundary?.amountPesewas, 5000);
-  assertEquals(justBelow?.amountPesewas, 4900);
+  assertEquals(atBoundary?.amountPesewas, 1000);
+  assertEquals(justBelow?.amountPesewas, 1000);
 });
 
 Deno.test("plan cadence and checkout conversion retain existing whole-GHS behavior", () => {

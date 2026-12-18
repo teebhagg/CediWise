@@ -3,6 +3,7 @@
  * Deploy: `supabase functions deploy delete-account --project-ref <ref>`
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { cancelSubscriptions } from "../_shared/paystackLookups.ts";
 
 const corsHeaders: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -56,6 +57,28 @@ Deno.serve(async (req) => {
   }
 
   const userId = userData.user.id;
+
+  // Stop card billing first: once the user is gone nothing links them to it.
+  // shortcut: only subscriptions on record; unlinked ones sit in paystack_charge_reconciliation.
+  const [row, bound] = await Promise.all([
+    admin.from("subscriptions").select("paystack_subscription_code").eq("user_id", userId).maybeSingle(),
+    admin.from("paystack_recurring_bindings").select("subscription_code").eq("user_id", userId),
+  ]);
+  const codes = [...new Set<string>(
+    [row.data?.paystack_subscription_code, ...(bound.data ?? []).map((b) => b.subscription_code)].filter(Boolean),
+  )];
+  const paystackSecretKey = Deno.env.get("PAYSTACK_SECRET_KEY");
+  const stopped = !row.error && !bound.error &&
+    (codes.length === 0 || (!!paystackSecretKey && await cancelSubscriptions(paystackSecretKey, codes)));
+  if (!stopped) {
+    return new Response(
+      JSON.stringify({
+        error:
+          "We couldn't cancel your card subscription, so your account was not deleted. Try again in a moment or contact support.",
+      }),
+      { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+    );
+  }
 
   const { error: delErr } = await admin.auth.admin.deleteUser(userId);
   if (delErr) {

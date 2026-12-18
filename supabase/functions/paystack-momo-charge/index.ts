@@ -13,6 +13,7 @@ import {
   splitDisplayName,
 } from "../_shared/customerDisplayName.ts";
 import { PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
+import { blockedByLiveCard } from "../_shared/paystackLookups.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -250,6 +251,12 @@ Deno.serve(async (req) => {
       if (subscription?.status === "trial" &&
         (subscription.pending_tier === "budget" || subscription.pending_tier === "sme")) {
         return new Response(JSON.stringify({ error: "trial_payment_already_scheduled" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const blocked = await blockedByLiveCard(admin, paystackSecretKey, userId);
+      if (blocked) {
+        return new Response(JSON.stringify({ error: blocked }), {
           status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }

@@ -27,6 +27,7 @@ import {
 } from "../_shared/subscriptionTransitions.ts";
 import { planKeyToCadence } from "../_shared/proration.ts";
 import { verifyLegacyPaystackSignature, verifyPaystackSigningSecret } from "../_shared/paystackWebhookSignature.ts";
+import { chargePlanCode, findChargeSubscriptions } from "../_shared/paystackLookups.ts";
 
 const WEBHOOK_LOG = "[webhook]";
 type AdminClient = SupabaseClient<any, "public", "public", any, any>;
@@ -389,7 +390,17 @@ Deno.serve(async (req) => {
             planKey = String(momoAttempt.plan_key);
             checkoutReservationReference = String(momoAttempt.idempotency_key);
           } else {
-            const subscriptionCode = (data?.subscription as Record<string, unknown> | undefined)?.subscription_code;
+            let subscriptionCode = (data?.subscription as Record<string, unknown> | undefined)?.subscription_code;
+            if (!subscriptionCode) {
+              // Renewal charges name no subscription: take the one bound here among the customer's matches.
+              const codes = (await findChargeSubscriptions(paystackSecretKey, data)).map((s) => s.code);
+              if (codes.length) {
+                const { data: bound, error: boundError } = await admin.from("paystack_recurring_bindings")
+                  .select("subscription_code").in("subscription_code", codes);
+                if (boundError) throw new Error(`Recurring subscription lookup failed: ${boundError.message}`);
+                if (bound?.length === 1) subscriptionCode = bound[0].subscription_code;
+              }
+            }
             if (typeof subscriptionCode === "string" && subscriptionCode) {
               const { data: binding, error: recurringError } = await admin
                 .from("paystack_recurring_bindings")
@@ -408,7 +419,7 @@ Deno.serve(async (req) => {
                 if (recurringSub) {
                   source = "recurring";
                   userId = recurringUserId;
-                const providerPlanCode = (data?.plan as Record<string, unknown> | undefined)?.plan_code;
+                const providerPlanCode = chargePlanCode(data);
                 const mappedProviderPlan = typeof providerPlanCode === "string"
                   ? Object.entries(PLAN_CARD_INIT).find(([_, config]) =>
                     Deno.env.get(config.plan_code_env) === providerPlanCode
@@ -459,7 +470,7 @@ Deno.serve(async (req) => {
         const { data: sub, error: subFetchErr } = await admin
           .from("subscriptions")
           .select(
-            "plan, status, updated_at, trial_ends_at, grace_period_days, paystack_subscription_code, paystack_plan_code, paystack_customer_id, cancel_at_period_end, billing_cycle, pending_billing_cycle, current_period_start, current_period_end, next_billing_date, grace_period_end"
+            "plan, status, payment_preference, updated_at, trial_ends_at, grace_period_days, paystack_subscription_code, paystack_plan_code, paystack_customer_id, cancel_at_period_end, billing_cycle, pending_billing_cycle, current_period_start, current_period_end, next_billing_date, grace_period_end"
           )
           .eq("user_id", userId)
           .single();
@@ -545,7 +556,6 @@ Deno.serve(async (req) => {
           const currentCadence = (checkoutIntent.billing_cycle ?? "monthly") as "monthly" | "quarterly";
           const targetCadence = planKeyToCadence(planKey);
           const prChannel = (data?.channel as string) || "";
-          const prPaymentPreference = prChannel === "mobile_money" ? "momo" : "card";
           const prMomoPhone = (metadata.momo_phone as string) || null;
           const prMomoProvider = (metadata.momo_provider as string) || null;
           const prSubCode = data?.subscription?.subscription_code as string | undefined;
@@ -554,6 +564,12 @@ Deno.serve(async (req) => {
           const prPaystackSub = prSubCode ?? sub.paystack_subscription_code ?? null;
           const prPaystackPlan = prPlanCode ?? sub.paystack_plan_code ?? null;
           const prPaystackCust = prCustCode ?? sub.paystack_customer_id ?? null;
+
+          // "momo" means renewed by hand: a one-off card payment has nothing to renew it either.
+          const prPaymentPreference = prChannel !== "mobile_money" &&
+              (prSubCode || (sub.payment_preference === "card" && sub.paystack_subscription_code))
+            ? "card"
+            : "momo";
 
           const prNowISO = new Date().toISOString();
           const prStatePatch = proratedUpgradeStatePatch({
@@ -696,12 +712,18 @@ Deno.serve(async (req) => {
             : (sub?.pending_billing_cycle ?? null);
 
         const channel = (data?.channel as string) || "";
-        const paymentPreference = channel === "mobile_money" ? "momo" : "card";
         const momoPhone = (metadata.momo_phone as string) || null;
         const momoProvider = (metadata.momo_provider as string) || null;
 
-        const subCode = data?.subscription?.subscription_code as string | undefined;
-        const planCode = data?.plan?.plan_code as string | undefined;
+        let subCode = data?.subscription?.subscription_code as string | undefined;
+        const planCode = chargePlanCode(data);
+        // "momo" means renewed by hand: a card charge with no plan has nothing to renew it either.
+        const paymentPreference = channel !== "mobile_money" && (planCode || subCode) ? "card" : "momo";
+        const needsBinding = source === "intent" && paymentPreference === "card" && !!planCode;
+        if (needsBinding && !subCode) {
+          const since = Date.parse(String(checkoutIntent?.created_at)) - 60_000;
+          subCode = (await findChargeSubscriptions(paystackSecretKey, data)).find((s) => s.createdAt >= since)?.code;
+        }
         const custCode = data?.customer?.customer_code as string | undefined;
 
         const paystack_subscription_code =
@@ -822,6 +844,16 @@ Deno.serve(async (req) => {
             user: shortId(userId),
           });
           break;
+        }
+
+        if (needsBinding && !subCode) {
+          // Access is granted either way; without a binding this subscription needs a person.
+          await recordPaidIntentReconciliation(admin, {
+            reference, userId, planKey,
+            intentKind: String(checkoutIntent?.intent_kind),
+            amountPesewas: Number(checkoutIntent?.amount_pesewas),
+            reason: "card_subscription_unbound_manual_review",
+          });
         }
 
         console.log(`${WEBHOOK_LOG} charge.success upsert ok`, {
@@ -1091,6 +1123,9 @@ Deno.serve(async (req) => {
         if (!sub) {
           return permanentError(`subscription.disable: sub ${subscriptionCode} not found`);
         }
+
+        // Access now comes from a Mobile Money payment; ending the old card plan must not touch it.
+        if (sub.payment_preference === "momo") break;
 
         const userId = sub.user_id;
         const now = new Date().toISOString();

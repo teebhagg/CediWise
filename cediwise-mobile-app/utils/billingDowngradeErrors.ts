@@ -33,9 +33,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function readResponseErrorCode(response: unknown): Promise<string | null> {
-  if (!(response instanceof Response)) return null;
+  // Not `instanceof Response`: the fetch in the app has its own Response class.
+  if (!isRecord(response) || typeof response.json !== "function") return null;
   try {
-    const body: unknown = await response.clone().json();
+    const body: unknown = await response.json();
     return isRecord(body) && typeof body.error === "string" ? body.error : null;
   } catch {
     return null;

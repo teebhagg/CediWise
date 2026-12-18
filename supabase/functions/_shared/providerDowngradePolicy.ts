@@ -5,11 +5,14 @@ export function getProviderDowngradeError(input: {
   subscriptionCode: string | null;
   ownedBindingCodes: readonly string[];
   targetTier: ProviderDowngradeTier;
+  /** Codes Paystack may still charge; null or omitted when that is unknown. */
+  liveCodes?: readonly string[] | null;
 }): string | null {
   if (input.paymentPreference === "momo") {
-    return input.subscriptionCode || input.ownedBindingCodes.length > 0
-      ? "provider_state_unverified"
-      : null;
+    // A card subscription left over from before must be cancelled first, or it keeps billing.
+    if (!input.subscriptionCode && input.ownedBindingCodes.length === 0) return null;
+    if (!input.liveCodes) return "provider_state_unverified";
+    return input.liveCodes.length > 0 ? "provider_cancellation_required" : null;
   }
   if (input.paymentPreference !== "card") return "provider_state_unverified";
 

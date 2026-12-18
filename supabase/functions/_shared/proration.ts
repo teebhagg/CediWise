@@ -41,36 +41,10 @@ export type ProrationInput = {
   toTier: "budget" | "sme";
   /** Active subscription invoice cadence (length of current_period_*). */
   periodCadence: BillingCadence;
-  /** Plan cadence the user is upgrading into (e.g. sme_quarterly). */
-  toCadence: BillingCadence;
   periodStartIso: string;
   periodEndIso: string;
   now: Date;
 };
-
-/**
- * List price for a tier on `tierCadence`, expressed as the cost for one subscription
- * invoice of type `periodCadence` (to compare apples with the current period length).
- * e.g. quarterly SME in a monthly period → one-third of quarterly; monthly SME in a quarterly period → 3× monthly.
- */
-export function priceInPeriodForTierCadence(
-  tier: "budget" | "sme",
-  tierCadence: BillingCadence,
-  periodCadence: BillingCadence
-): number {
-  if (tierCadence === periodCadence) {
-    return pricePesewasForTierAndCadence(tier, tierCadence);
-  }
-  const m = pricePesewasForTierAndCadence(tier, "monthly");
-  const q = pricePesewasForTierAndCadence(tier, "quarterly");
-  if (periodCadence === "monthly" && tierCadence === "quarterly") {
-    return Math.ceil(q / 3);
-  }
-  if (periodCadence === "quarterly" && tierCadence === "monthly") {
-    return 3 * m;
-  }
-  return pricePesewasForTierAndCadence(tier, tierCadence);
-}
 
 export type ProrationResult = {
   amountPesewas: number;
@@ -84,7 +58,7 @@ export type ProrationResult = {
 export function computeProratedTierUpgrade(
   input: ProrationInput
 ): ProrationResult | null {
-  const { fromTier, toTier, periodCadence, toCadence, periodStartIso, periodEndIso, now } =
+  const { fromTier, toTier, periodCadence, periodStartIso, periodEndIso, now } =
     input;
 
   if (tierRank(toTier) <= tierRank(fromTier)) return null;
@@ -95,18 +69,8 @@ export function computeProratedTierUpgrade(
   if (end <= start) return null;
 
   const fromPrice = pricePesewasForTierAndCadence(fromTier, periodCadence);
-  /**
-   * Budget (monthly) → SME (quarterly): match the in-app headline gap (GHS 65 − GHS 15 = 50)
-   * for a full month left in the period. Do **not** use the per-month share of the quarterly
-   * list price (which would be ~GHS 22 and imply a ~GHS 7 top-up and confuse users).
-   */
-  const toPrice =
-    fromTier === "budget" &&
-    toTier === "sme" &&
-    periodCadence === "monthly" &&
-    toCadence === "quarterly"
-      ? pricePesewasForTierAndCadence("sme", "quarterly")
-      : priceInPeriodForTierCadence(toTier, toCadence, periodCadence);
+  // Both tiers at the current period's cadence: a new cadence is billed from renewal, not now.
+  const toPrice = pricePesewasForTierAndCadence(toTier, periodCadence);
   const delta = toPrice - fromPrice;
   if (delta <= 0) return null;
 

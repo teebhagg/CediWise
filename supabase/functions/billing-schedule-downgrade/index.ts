@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getProviderDowngradeError } from "../_shared/providerDowngradePolicy.ts";
+import { liveSubscriptionCodes } from "../_shared/paystackLookups.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -47,15 +48,24 @@ Deno.serve(async (req) => {
   const { data: bindings, error: bindingError } = await admin.from("paystack_recurring_bindings")
       .select("subscription_code")
       .eq("user_id", authData.user.id)
-      .limit(3);
+      .limit(20);
   if (bindingError) return respond(500, { error: "provider_binding_read_failed" });
   const ownedBindingCodes = (bindings ?? [])
     .map((binding) => binding.subscription_code)
     .filter((code): code is string => typeof code === "string");
+  // Only subscriptions Paystack can still charge matter; old cancelled ones stay on record.
+  const currentCode = subscription.paystack_subscription_code;
+  const paystackSecret = Deno.env.get("PAYSTACK_SECRET_KEY");
+  const toCheck = [...new Set([currentCode, ...ownedBindingCodes])]
+    .filter((code): code is string => !!code && (subscription.payment_preference === "momo" || code !== currentCode));
+  const liveCodes = paystackSecret ? await liveSubscriptionCodes(paystackSecret, toCheck) : null;
   const providerDowngradeError = getProviderDowngradeError({
     paymentPreference: subscription.payment_preference,
-    subscriptionCode: subscription.paystack_subscription_code,
-    ownedBindingCodes,
+    subscriptionCode: currentCode,
+    ownedBindingCodes: liveCodes && subscription.payment_preference === "card"
+      ? ownedBindingCodes.filter((code) => code === currentCode || liveCodes.includes(code))
+      : ownedBindingCodes,
+    liveCodes,
     targetTier,
   });
   if (action === "keep_plan") {

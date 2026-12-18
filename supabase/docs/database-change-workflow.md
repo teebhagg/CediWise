@@ -10,7 +10,7 @@
 
 - Single, reviewable path for schema changes (PRs, CI, rollback story).
 - No drift between “what’s in git” and production.
-- Safe adoption of a database that already existed before CLI linking (`supabase db pull` baseline).
+- Safe adoption of a database that already existed before CLI linking (`supabase db pull --remote` baseline).
 - Clear ownership so two teams don’t fight the same table.
 
 ---
@@ -22,8 +22,8 @@ flowchart LR
   A[supabase migration new] --> B[Edit SQL locally]
   B --> C[supabase db reset locally]
   C --> D[PR review]
-  D --> E[supabase db push --dry-run]
-  E --> F[supabase db push]
+  D --> E[supabase db push --remote --dry-run]
+  E --> F[supabase db push --remote]
   F --> G[Regenerate schema.generated.sql optional]
 ```
 
@@ -31,8 +31,8 @@ flowchart LR
 2. Edit the new file; use **additive** changes when possible (`ADD COLUMN IF NOT EXISTS`, new tables, new indexes CONCURRENTLY in raw SQL if needed).
 3. `supabase db reset` — applies **all** migrations + seeds on local Postgres; smoke test.
 4. Open PR; owner of table signs off.
-5. `supabase db push --dry-run` against linked prod — confirm only expected files run.
-6. `supabase db push`
+5. `supabase db push --remote --dry-run` against linked prod — confirm only expected files run.
+6. `supabase db push --remote`
 7. Optionally refresh `supabase/schema.generated.sql` for developers who read DDL without linking.
 
 ---
@@ -54,7 +54,7 @@ Never drop columns, tighten enums, or remove tables in the same release that sti
 ## 4. Out-of-band recovery (someone edited prod in SQL editor)
 
 1. Do **not** revert the remote by hand unless incident response.
-2. Run `supabase db pull` — generates a migration that matches reality.
+2. Run `supabase db pull --remote` — generates a migration that matches reality.
 3. Commit + PR: “Capture accidental prod drift.”
 4. Follow up: disable dashboard DDL access for non-break-glass roles.
 
@@ -64,7 +64,7 @@ Never drop columns, tighten enums, or remove tables in the same release that sti
 
 - **PR:** `supabase db lint` (when available) or `supabase db diff` against shadow DB.
 - **Optional:** spin up ephemeral Postgres, `supabase db reset`, run app integration tests.
-- **Deploy:** human-gated `supabase db push` from maintainer machine or release job with `SUPABASE_ACCESS_TOKEN` + DB password secret.
+- **Deploy:** human-gated `supabase db push --remote` from maintainer machine or release job with `SUPABASE_ACCESS_TOKEN` + DB password secret.
 
 Do not embed production DB passwords in repo; use CI secrets.
 

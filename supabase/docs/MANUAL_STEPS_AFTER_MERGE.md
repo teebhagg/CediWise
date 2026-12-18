@@ -5,12 +5,12 @@ These steps **cannot** be completed in a sandbox CI without your access token an
 1. **PITR / dashboard backup** — per [OPERATOR_PREFLIGHT.md](OPERATOR_PREFLIGHT.md).
 2. **Local dumps** — `DATABASE_URL=... ./scripts/backup-supabase-prod.sh`
 3. **Link + baseline** — `./scripts/sync-remote-baseline.sh`  
-   This runs `supabase login`, `supabase link --project-ref etilowirjbuyknsfdtpt`, `supabase db pull`.
-4. **Verify** — `supabase db diff --linked` (empty output).
+   This runs `supabase login`, `supabase link --project-ref etilowirjbuyknsfdtpt`, `supabase db pull --remote`.
+4. **Verify** — `supabase db diff --remote` (empty output).
 5. **Rename drift migration if needed** — if the new `*_remote_schema.sql` filename sorts **after** `99999999999999_fix_schema_drift_if_missing.sql`, rename the drift file to a **later** timestamp so order is: baseline → drift fix.
 6. **Second backup** — run `backup-supabase-prod.sh` again into `backups/pre-push-<ts>/`.
-7. **Push** — `supabase db push --dry-run` then `supabase db push`.
-8. **Regenerate** — `supabase db dump --schema public -f supabase/schema.generated.sql` and commit.
+7. **Push** — `supabase db push --remote --dry-run` then `supabase db push --remote`.
+8. **Regenerate** — `supabase db dump --remote --schema public -f supabase/schema.generated.sql` and commit.
 
 9. **Redeploy Edge Functions** — from repo root, especially if production still uses the old name `paystack-initiates`:
 

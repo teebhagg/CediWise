@@ -34,10 +34,12 @@ Effect: closes self-granted paid plans and the public billing log. Old apps can 
 
 ## Step 2: full deploy (when the new build is submitted or approved)
 
+`.github/workflows/supabase-deploy.yml` can do items 1–3 after a merge to `main`: it shows the comparison, rehearses the pending migrations, then waits for approval. It stays off until the repository variable `SUPABASE_DEPLOY_ENABLED` is `true` (setup is listed in the file). Back up first; the workflow does not.
+
 The released apps (iOS 0.3.2, Android 0.3.0) lose AI features, payments and automatic vault rollovers once this runs.
 
-1. `supabase db push --dry-run --include-all`: expect exactly the 60 pending files.
-2. `supabase db push --include-all`
+1. `supabase db push --dry-run --include-all --remote` (without `--remote` it targets the local database): expect exactly the 60 pending files.
+2. `supabase db push --include-all --remote`
 3. `supabase functions deploy --project-ref etilowirjbuyknsfdtpt` (auth settings come from `config.toml`).
 4. In the SQL editor, add the cleanup job's secrets:
    `select vault.create_secret('https://etilowirjbuyknsfdtpt.supabase.co', 'project_url');`
@@ -46,7 +48,7 @@ The released apps (iOS 0.3.2, Android 0.3.0) lose AI features, payments and auto
 
 ## Step 3: check
 
-- [ ] `supabase migration list` shows nothing pending.
+- [ ] `supabase migration list --remote` shows nothing pending.
 - [ ] Signed in as a test user: AI consent then chat; a small live payment (then refund); a budget entry and an SME sale sync.
 - [ ] As that user, updating your own `subscriptions.plan` changes nothing.
 - [ ] Function logs show no 401 on `paystack-webhook`.

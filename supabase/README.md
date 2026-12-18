@@ -8,11 +8,11 @@ All database migrations, Edge Functions, and seeds for the shared Supabase proje
 | --- | --- |
 | First-time link + baseline | `./scripts/sync-remote-baseline.sh` |
 | New migration | `supabase migration new short_description` |
-| Apply to production | `supabase db push` (after `supabase link`) |
-| Dry run | `supabase db push --dry-run` |
-| Pick up ad-hoc prod edits | `supabase db pull` → commit new file |
+| Apply to production | `supabase db push --remote` (after `supabase link`) |
+| Dry run | `supabase db push --remote --dry-run` |
+| Pick up ad-hoc prod edits | `supabase db pull --remote` → commit new file |
 | Local reset (all migrations + seeds) | `supabase db reset` |
-| Regenerate schema snapshot | `supabase db dump --schema public -f supabase/schema.generated.sql` |
+| Regenerate schema snapshot | `supabase db dump --remote --schema public -f supabase/schema.generated.sql` |
 
 **Operator checklist before first push:** [docs/OPERATOR_PREFLIGHT.md](docs/OPERATOR_PREFLIGHT.md)
 
@@ -34,7 +34,7 @@ supabase/
 
 1. **No hand-edited SQL in the Supabase Dashboard** on production once this workflow is active — changes go through PRs and `supabase/migrations/*.sql`.
 2. **Never re-apply** files under [`/legacy`](../legacy/) — they are archived only.
-3. **Baseline first:** `supabase db pull` must run once to create `*_remote_schema.sql` before relying on `db push` for new environments.
+3. **Baseline first:** `supabase db pull --remote` must run once to create `*_remote_schema.sql` before relying on `db push` for new environments.
 4. **Drift fix:** `99999999999999_fix_schema_drift_if_missing.sql` must sort **after** the baseline file. If your baseline timestamp is lexicographically larger, rename the drift file.
 
 ## Edge Functions (current)

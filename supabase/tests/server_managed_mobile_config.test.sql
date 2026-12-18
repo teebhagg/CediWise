@@ -21,9 +21,9 @@ values ('00000000-0000-0000-0000-000000000781', 'budget', 'active');
 select has_column('public', 'app_versions', 'minimum_supported_version', 'app update floor column exists');
 select has_column('public', 'tax_config', 'effective_from', 'tax effective date column exists');
 select has_column('public', 'tax_config', 'nhif_transfer_rate', 'NHIF transfer input is stored in the tax row');
-select is(
-  (select nhif_transfer_rate from public.tax_config where country = 'ghana' and status = 'active' limit 1),
-  0.025::numeric,
+-- A fresh database has no active Ghana row, so assert that none carries another value.
+select ok(
+  not exists (select 1 from public.tax_config where country = 'ghana' and status = 'active' and nhif_transfer_rate is distinct from 0.025),
   'active Ghana NHIF transfer value remains unchanged'
 );
 

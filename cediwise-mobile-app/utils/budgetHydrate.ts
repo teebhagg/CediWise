@@ -77,6 +77,8 @@ export type BudgetFirstPage = {
   window: BudgetHistoryWindow;
   page: BudgetHistoryPage;
   coverage: BudgetHistoryCoverage;
+  // False on a backend without the budget_engine_mode column: no mode can be saved there.
+  modeColumnAvailable: boolean;
 };
 
 const toNumber = (v: unknown): number => {
@@ -96,9 +98,27 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
     throw new Error("Budget history setup belongs to another account");
   }
 
-  // Fetch profile prefs we mirror into local budget state.
-  const profileRes = await readProfileFields(userId, ["id", "payday_day", "interests", "budget_engine_mode"]);
+  // Fetch profile prefs we mirror into local budget state. The mode is read outside the
+  // shared profile batch, so a missing column (backends before migration 20261218200000)
+  // cannot fail the other profile reads batched with this one.
+  const profileRes = await readProfileFields(userId, ["id", "payday_day", "interests"]);
   if (profileRes.error) throw profileRes.error;
+  let storedMode: unknown;
+  let modeColumnAvailable = true;
+  {
+    const { data, error } = await supabase
+      .from("profiles")
+      .select("budget_engine_mode")
+      .eq("id", userId)
+      .maybeSingle();
+    if (error) {
+      // 42703: column missing. PGRST204: column missing from the API schema cache.
+      if (error.code !== "42703" && error.code !== "PGRST204") throw error;
+      modeColumnAvailable = false;
+    } else {
+      storedMode = (data as { budget_engine_mode?: unknown } | null)?.budget_engine_mode;
+    }
+  }
   if (profileRes.data && String((profileRes.data as any).id ?? "") !== userId) {
     throw new Error("Budget profile belongs to another account");
   }
@@ -113,7 +133,6 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
       )
     : undefined;
   
-  const storedMode = (profileRes.data as any)?.budget_engine_mode;
   const budgetEngineMode = isBudgetEngineMode(storedMode) ? storedMode : undefined;
 
   // Income sources
@@ -256,6 +275,7 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
       windowEnd: window.windowEnd,
       state: "partial",
     },
+    modeColumnAvailable,
   };
 }
 
@@ -387,7 +407,7 @@ async function hydrateBudgetStateFromRemoteOnce(
       );
     }
     // After the staged commits, so it cannot invalidate their revision.
-    if (engine.backfill) {
+    if (engine.backfill && firstPage.modeColumnAvailable) {
       // Best effort: the next load retries it.
       await enqueueMutation(userId, {
         id: uuidv4(), userId, createdAt: new Date().toISOString(), kind: "upsert_profile",

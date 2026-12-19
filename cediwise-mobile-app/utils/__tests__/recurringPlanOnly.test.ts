@@ -15,7 +15,7 @@ const item = (overrides: Partial<RecurringExpense>) =>
     startDate: "2026-01-01", isActive: true, autoAllocate: true, ...overrides }) as RecurringExpense;
 
 describe("recurring expenses are plan-only", () => {
-  it.each(["stores/recurringExpensesStore.ts", "hooks/useRecurringExpenses.ts", "app/recurring-expenses.tsx", "utils/recurringHelpers.ts"])(
+  it.each(["stores/recurringExpensesStore.ts", "hooks/useRecurringExpenses.ts", "app/(tabs)/(home,budget,learn,business)/recurring-expenses.tsx", "utils/recurringHelpers.ts"])(
     "%s never writes a ledger transaction",
     (path) => {
       expect(read(path)).not.toMatch(/insert_transaction|addTransaction|budget_transactions|submitBatchTransactions/);

@@ -62,13 +62,13 @@ describe("onboarding and What's New flow gates", () => {
 
   it("routes completed and skipped Home tours into Budget only for first-setup handoff", () => {
     expect(getHomeTourEndDestination("completed", true)).toBe(
-      "/(tabs)/budget?fromVitals=1",
+      "/(tabs)/(budget)?fromVitals=1",
     );
     expect(getHomeTourEndDestination("skipped", true)).toBe(
-      "/(tabs)/budget?fromVitals=1",
+      "/(tabs)/(budget)?fromVitals=1",
     );
     expect(getHomeTourEndDestination("completed", false)).toBe(
-      "/(tabs)/budget",
+      "/(tabs)/(budget)",
     );
     expect(getHomeTourEndDestination("skipped", false)).toBeNull();
   });

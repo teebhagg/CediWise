@@ -3,7 +3,7 @@ import path from "path";
 
 describe("Home add-expense sheet", () => {
   const source = fs.readFileSync(
-    path.join(__dirname, "../../app/(tabs)/index.tsx"),
+    path.join(__dirname, "../../app/(tabs)/(home)/index.tsx"),
     "utf8",
   );
 

@@ -23,7 +23,7 @@ export function SmeTaskSuggestion(props: SmeTaskSuggestionProps) {
         >
           <SmeSuggestionCard
             pattern={pattern}
-            onAdd={(p) => router.push({ pathname: "/(sme)/batch-transaction", params: suggestionRouteParams(p) })}
+            onAdd={(p) => router.push({ pathname: "/sme/batch-transaction", params: suggestionRouteParams(p) })}
             onDismiss={dismiss}
           />
         </Animated.View>

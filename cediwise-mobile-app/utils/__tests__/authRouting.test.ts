@@ -39,10 +39,10 @@ describe("post-login history", () => {
   it("drops sign-in screens before showing the signed-in route", async () => {
     const { router } = jest.requireMock("expo-router");
     router.canDismiss = jest.fn(() => true);
-    mockGetPostAuthRoute.mockResolvedValue("/(tabs)");
+    mockGetPostAuthRoute.mockResolvedValue("/(tabs)/(home)");
     await onLoginSuccess("user-1");
     expect(router.dismissAll).toHaveBeenCalled();
-    expect(mockReplace).toHaveBeenCalledWith("/(tabs)");
+    expect(mockReplace).toHaveBeenCalledWith("/(tabs)/(home)");
   });
 });
 

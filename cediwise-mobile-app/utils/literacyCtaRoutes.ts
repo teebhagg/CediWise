@@ -5,7 +5,7 @@
 const FEATURE_ROUTES: Record<string, string> = {
   "feature://salary-calculator": "/salary-calculator",
   "feature://tax-calculator": "/salary-calculator",
-  "feature://budget-builder": "/(tabs)/budget",
+  "feature://budget-builder": "/(tabs)/(budget)",
   "feature://budget-builder-v1": "/literacy/calculator/budget-builder-v1",
   "feature://savings-goal": "/literacy/calculator/savings-goal-v1",
   "feature://tbill-calculator": "/literacy/calculator/tbill-simulator-v1",
@@ -14,7 +14,7 @@ const FEATURE_ROUTES: Record<string, string> = {
   "feature://retirement-calc": "/literacy/calculator/investment-v1",
   "feature://loan-calculator": "/literacy/calculator/loan-amortization-v1",
   "feature://debt-planner": "/debt-dashboard",
-  "feature://sme-tools": "/(tabs)/sme",
+  "feature://sme-tools": "/(tabs)/(business)",
 };
 
 export function resolveCtaRoute(destination: string): string | null {

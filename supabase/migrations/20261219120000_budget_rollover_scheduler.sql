@@ -53,10 +53,12 @@ $$;
 -- Walks the explicitly opted-in profiles and commits after each user. A failure
 -- for one user is logged and the loop continues. Must be run with CALL at the top
 -- level (pg_cron does this), not inside an explicit transaction block.
+-- Deliberately SECURITY INVOKER with no SET clause: PostgreSQL rejects COMMIT in a
+-- procedure that is SECURITY DEFINER or has a SET clause. The privileged work stays
+-- in budget_jobs.run_rollover_for_user, which is SECURITY DEFINER.
 create or replace procedure budget_jobs.run_due_rollovers_proc()
 language plpgsql
-security definer
-set search_path = ''
+security invoker
 as $$
 declare
   target_ids uuid[];

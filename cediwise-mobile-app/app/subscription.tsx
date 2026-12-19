@@ -1042,12 +1042,12 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   nudgeTitle: {
-    color: "white",
+    color: "#020617",
     fontSize: 15,
     fontWeight: "600",
   },
   nudgeSubtitle: {
-    color: "#94A3B8",
+    color: "#022C22",
     fontSize: 13,
     marginTop: 2,
   },

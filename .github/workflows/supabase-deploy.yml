@@ -106,4 +106,6 @@ jobs:
       # Migrations first: functions may depend on the new schema.
       - run: supabase db push --include-all --remote --yes
       # --yes: without a terminal the CLI refuses hosted changes unless it is given.
-      - run: supabase functions deploy --remote="$SUPABASE_PROJECT_REF" --yes
+      # --use-api: bundle on Supabase instead of uploading the local bundle. The local
+      # bundle of tax-source-preview (pdfjs-dist) is 32 MB and the API rejected it with 413.
+      - run: supabase functions deploy --remote="$SUPABASE_PROJECT_REF" --yes --use-api

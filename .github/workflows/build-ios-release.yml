@@ -153,7 +153,7 @@ jobs:
           const eas = JSON.parse(fs.readFileSync('eas.json', 'utf8'));
           eas.build = eas.build || {};
           eas.build.production = eas.build.production || {};
-          eas.build.production.env = {
+          const prodEnv = {
             EXPO_PUBLIC_SUPABASE_URL: process.env.EXPO_PUBLIC_SUPABASE_URL,
             EXPO_PUBLIC_SUPABASE_KEY: process.env.EXPO_PUBLIC_SUPABASE_KEY,
             EXPO_PUBLIC_SUPABASE_ANON_KEY: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY,
@@ -164,6 +164,9 @@ jobs:
             EXPO_PUBLIC_SENTRY_DSN: process.env.EXPO_PUBLIC_SENTRY_DSN,
             SENTRY_AUTH_TOKEN: process.env.SENTRY_AUTH_TOKEN,
           };
+          // Keep checked-in keys this script doesn't set; drop unset (empty) secrets so they don't override EAS values.
+          const keptEnv = Object.fromEntries(Object.entries(eas.build.production.env || {}).filter(([key]) => !(key in prodEnv)));
+          eas.build.production.env = { ...keptEnv, ...Object.fromEntries(Object.entries(prodEnv).filter(([, value]) => value)) };
           fs.writeFileSync('eas.json', JSON.stringify(eas, null, 2));
           "
 

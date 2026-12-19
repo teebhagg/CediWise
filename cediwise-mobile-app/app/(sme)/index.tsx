@@ -49,6 +49,7 @@ import {
   getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
+  getStandardHeaderBodyOffsetTop,
   usesIOS26NativeHeader,
 } from "@/utils/screenHeaderInsets";
 import { Card } from "@/components/Card";
@@ -139,24 +140,19 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
   // ─── Setup Screen (no business profile yet) ─────
   if (!sme.isLoading && !sme.profile) {
     return (
-      <View
-        collapsable={usesIOS26NativeHeader() ? false : undefined}
-        style={styles.container}>
-        {nativeTabTitle && usesIOS26NativeHeader() ? (
-          <ExpandedHeader scrollY={scrollY} title="Business Setup" nativeTabTitle />
-        ) : (
-          <StandardHeader
-            title="Business Setup"
-            actions={[connectivityIndicator]}
-          />
-        )}
+      <View style={styles.container}>
+        {/* Without a business there is nothing to expand, so the header stays collapsed. */}
+        <StandardHeader
+          title="Business Setup"
+          actions={[connectivityIndicator]}
+        />
         <RefreshStatus refreshing={refreshing} />
         <Animated.ScrollView
-          contentInsetAdjustmentBehavior={(nativeTabTitle && usesIOS26NativeHeader()) ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
+          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={{
-            paddingTop: DEFAULT_EXPANDED_HEIGHT + insets.top + 16,
+            paddingTop: getStandardHeaderBodyOffsetTop(insets.top) + 16,
             paddingBottom: insets.bottom + 40,
             paddingHorizontal: 20,
           }}

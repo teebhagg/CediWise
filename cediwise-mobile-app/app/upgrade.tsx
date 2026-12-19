@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 /**
  * Upgrade Screen
  * Paystack in-app WebView (PaystackPop) for subscription payment.
@@ -811,13 +814,17 @@ function UpgradeScreenContent({
 
   return (
     <View style={styles.container}>
-      <Stack.Screen options={{ title: "Upgrade Plan", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Upgrade Plan", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : <StandardHeader 
+        title="Upgrade Plan" 
+        centered
+        leading={<BackButton />}
+      />}
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent, 
           { 
-            paddingTop: 140, // Safe spacing under the floating StandardHeader
+            paddingTop: usesIOS26NativeHeader() ? 16 : 140, // Android keeps the floating StandardHeader
             paddingBottom: insets.bottom + 40 
           }
         ]}

@@ -1,4 +1,9 @@
-import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import {
+  DEFAULT_STANDARD_HEIGHT,
+  StandardHeader,
+} from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { AppTextField } from "@/components/AppTextField";
 import { Card } from "@/components/Card";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
@@ -146,6 +151,15 @@ export default function EditProfileScreen() {
     };
   }, [user]);
 
+  const handleBackPress = useCallback(async () => {
+    try {
+      await Haptics.selectionAsync();
+    } catch {
+      // ignore
+    }
+    router.back();
+  }, []);
+
   const trimmed = name.trim();
   const nameTooShort =
     trimmed.length > 0 && trimmed.length < MIN_NAME_LENGTH;
@@ -205,13 +219,17 @@ export default function EditProfileScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <Stack.Screen
+      {usesIOS26NativeHeader() ? <Stack.Screen
         options={{
           title: "Edit Profile",
           headerLargeTitle: false,
           headerBackButtonDisplayMode: "minimal",
         }}
-      />
+      /> : <StandardHeader
+        title="Edit Profile"
+        centered
+        leading={<BackButton onPress={handleBackPress} />}
+      />}
       <KeyboardAwareScrollView
         className="flex-1"
         contentContainerStyle={{

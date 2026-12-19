@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -626,7 +629,7 @@ export default function RecurringExpensesScreen() {
   return (
     <View style={styles.container}>
       <FeatureIntroSheet intro={FEATURE_INTROS["recurring"]} isOpen={recurring.isOpen} onOpenChange={recurring.onOpenChange} />
-      <Stack.Screen options={{
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{
         title: "Recurring Expenses",
         headerLargeTitle: false,
         headerBackButtonDisplayMode: "minimal",
@@ -635,7 +638,7 @@ export default function RecurringExpensesScreen() {
 <FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />
           ]}</View>
         ),
-      }} />
+      }} /> : <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />]} />}
 
       <RefreshStatus refreshing={refreshing} />
       <FlashList

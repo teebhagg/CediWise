@@ -95,7 +95,7 @@ export default function DevEmailOtpScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-background">
-      <Stack.Screen options={{ title: "Development email sign-in", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
+      {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Development email sign-in", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1 }}

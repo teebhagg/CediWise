@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -231,8 +234,14 @@ export default function BudgetTemplatesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-[#0A0A0A]">
       <FeatureIntroSheet intro={FEATURE_INTROS["budget-templates"]} isOpen={budgetTemplates.isOpen} onOpenChange={budgetTemplates.onOpenChange} />
-      <Stack.Screen options={{ title: "Budget Templates", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerRight: () => (<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />) }} />
-      <View style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>{lifeStageBottom}</View>
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Budget Templates", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true, headerRight: () => (<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />) }} /> : <StandardHeader
+        title="Budget Templates"
+        leading={<BackButton />}
+        centered
+        bottom={lifeStageBottom}
+        actions={[<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />]}
+      />}
+      {usesIOS26NativeHeader() ? <View style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>{lifeStageBottom}</View> : null}
 
       <RefreshStatus refreshing={refreshing} />
       <FlashList
@@ -241,7 +250,7 @@ export default function BudgetTemplatesScreen() {
         renderItem={renderTemplateRow}
         contentContainerStyle={{
           paddingHorizontal: 20,
-          paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top) + 8,
+          paddingTop: usesIOS26NativeHeader() ? 8 : getStandardHeaderWithBottomBodyOffsetTop(insets.top) + 8,
           paddingBottom: 32,
           gap: 16,
         }}

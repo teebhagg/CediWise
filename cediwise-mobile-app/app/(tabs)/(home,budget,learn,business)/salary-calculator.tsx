@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
@@ -121,7 +124,7 @@ export default function SalaryCalculatorScreen() {
       style={{ flex: 1, backgroundColor: "black" }}
       className="flex-1 bg-background">
       <FeatureIntroSheet intro={FEATURE_INTROS["salary-calculator"]} isOpen={salaryCalculator.isOpen} onOpenChange={salaryCalculator.onOpenChange} />
-      <Stack.Screen options={{
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{
         title: "Tax & salary calculator",
         headerLargeTitle: false,
         headerBackButtonDisplayMode: "minimal",
@@ -130,7 +133,12 @@ export default function SalaryCalculatorScreen() {
 <FeatureIntroButton key="intro" title="Tax and salary calculator" onPress={salaryCalculator.open} />
           ]}</View>
         ),
-      }} />
+      }} /> : <StandardHeader
+        title="Tax & salary calculator"
+        centered
+        leading={<BackButton />}
+        actions={[<FeatureIntroButton key="intro" title="Tax and salary calculator" onPress={salaryCalculator.open} />]}
+      />}
 
       <KeyboardAvoidingView
         className="flex-1 bg-background"

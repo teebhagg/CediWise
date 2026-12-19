@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 /**
  * Module Completion Celebration Screen
  * Route: /literacy/module-complete?moduleId=MOD-01
@@ -7,7 +10,6 @@
  * and a next-module CTA.
  */
 
-import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { LEVEL_COLORS, LEVEL_LABELS, MODULES } from "@/constants/literacy";
@@ -219,7 +221,7 @@ export default function ModuleCompleteScreen() {
   if (!module) {
     return (
       <View style={styles.root}>
-        <Stack.Screen options={{ title: "Module Complete", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+        {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Module Complete", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Module Complete" leading={<BackButton />} centered />}
         <View style={{ paddingTop: headerPadding, paddingHorizontal: 24 }}>
           <Text style={styles.errorText}>Module not found</Text>
         </View>
@@ -248,11 +250,11 @@ export default function ModuleCompleteScreen() {
 
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{
         title: "Module Complete",
         headerLargeTitle: false,
         headerBackButtonDisplayMode: "minimal",
-      }} />
+      }} /> : <StandardHeader title="Module Complete" leading={<BackButton />} centered />}
       <Confetti />
 
       <ScrollView

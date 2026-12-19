@@ -673,7 +673,8 @@ export default function ImportSmsScreen() {
     <Stack.Screen
       options={{
         title: "Import MoMo",
-        headerLargeTitle: true,
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
         headerRight: () => (
           <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
           <Pressable

@@ -209,7 +209,7 @@ export default function ModuleOverviewScreen() {
   if (!module) {
     return (
       <View style={styles.errorContainer}>
-        <Stack.Screen options={{ title: "Module not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
+        {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Module not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
         <Text style={styles.errorText}>Module not found</Text>
         {Platform.OS !== "ios" ? <BackButton /> : null}
       </View>

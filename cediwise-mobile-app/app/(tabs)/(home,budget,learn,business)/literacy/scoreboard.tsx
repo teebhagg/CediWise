@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
@@ -268,7 +271,7 @@ export default function LiteracyScoreboardScreen() {
 
   return (
     <View className="flex-1 bg-slate-950">
-      <Stack.Screen options={{ title: "Quiz comparison", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Quiz comparison", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Quiz comparison" leading={<BackButton />} centered />}
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: 20,

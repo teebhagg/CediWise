@@ -10,7 +10,7 @@ import { StandardHeader, DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHe
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
 import * as Haptics from "expo-haptics";
-import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { ArrowDownRight, ArrowUpRight, Pencil, Repeat } from "lucide-react-native";
 import { logAgainRouteParams } from "@/utils/smeSuggestionPrefill";
 import { useCallback, useMemo, useState } from "react";
@@ -148,7 +148,7 @@ export default function TransactionDetailScreen() {
   if (!id) {
     return (
       <View style={styles.root}>
-        <Stack.Screen options={{ title: "Transaction details", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+        <StandardHeader title="Transaction details" leading={<BackButton />} centered />
         <View style={[styles.centered, { paddingTop: headerPad }]}>
           <Text style={styles.mutedTitle}>Not found</Text>
           <Text style={styles.mutedBody}>
@@ -162,11 +162,7 @@ export default function TransactionDetailScreen() {
   if (!tx) {
     return (
       <View style={styles.root}>
-        <Stack.Screen options={{
-        title: "Transaction details",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-      }} />
+        <StandardHeader title="Transaction details" leading={<BackButton />} centered />
         <ScrollView
           contentContainerStyle={[
             styles.scroll,

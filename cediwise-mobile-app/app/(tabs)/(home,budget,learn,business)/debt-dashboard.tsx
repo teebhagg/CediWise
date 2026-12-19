@@ -7,7 +7,7 @@ import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/comp
 import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import {
   Banknote,
   Calendar,
@@ -448,16 +448,7 @@ export default function DebtDashboardScreen() {
   if (tierGateLoading) {
     return (
       <View style={styles.container}>
-        <Stack.Screen options={{
-        title: "Debt Dashboard",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-        headerRight: () => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
-<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />
-          ]}</View>
-        ),
-      }} />
+        <StandardHeader title="Debt Dashboard" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />]} />
         <View style={styles.gateLoadingContent}>
           <ActivityIndicator
             size="large"

@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { Button } from '@/components/PlatformButton';
@@ -122,7 +125,11 @@ export default function AnnouncementInboxScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <Stack.Screen options={{ title: "Announcements", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Announcements", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader
+        title="Announcements"
+        leading={<BackButton />}
+        centered
+      />}
 
       <RefreshStatus refreshing={refreshing} />
       {loading && items.length === 0 ? (

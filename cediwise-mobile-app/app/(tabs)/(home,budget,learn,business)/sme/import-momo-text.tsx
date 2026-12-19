@@ -1,4 +1,6 @@
-import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
@@ -78,7 +80,7 @@ export default function ImportMoMoTextScreen() {
 
   return (
     <View style={styles.root}>
-      <Stack.Screen options={{ title: "Import MoMo records", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Import MoMo records", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Import MoMo records" leading={<BackButton />} centered />}
       <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + DEFAULT_STANDARD_HEIGHT + 16, paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <Text style={styles.heading}>Paste MoMo messages or statement CSV</Text>
         <Text style={styles.body}>Parsing stays on this device. Paste one message per line, or CSV with Date, Description, Debit/Credit columns or Amount and Type columns. CSV direction must be explicit; unsupported and ambiguous rows are skipped. Review every draft, including its direction, date, category and VAT choice, before adding it to the batch.</Text>

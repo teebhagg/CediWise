@@ -98,7 +98,7 @@ export default function AIPrivacyScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <Stack.Screen options={{ title: "AI privacy", headerLargeTitle: true }} />
+      <Stack.Screen options={{ title: "AI privacy", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingTop: getStandardHeaderBodyOffsetTop(insets.top, DEFAULT_STANDARD_HEIGHT), paddingBottom: insets.bottom + 40 }}>
         <Card tone="accent" padding="md" className="gap-3">
           <View className="flex-row items-center gap-2">

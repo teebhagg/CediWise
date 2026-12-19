@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { Stack, useRouter } from "expo-router";
 import { ChevronRight, Sparkles } from "lucide-react-native";
 import { ScrollView, Text, View } from "react-native";
@@ -23,7 +26,7 @@ export default function WhatsNewHistoryScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      <Stack.Screen options={{ title: "What’s new", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "What’s new", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="What’s new" leading={<BackButton />} />}
       <ScrollView
         contentContainerStyle={{
           paddingTop: getStandardHeaderBodyOffsetTop(insets.top) + 16,

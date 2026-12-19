@@ -34,7 +34,7 @@ export default function SMETabScreen() {
   return (
     <>
       {Platform.OS === "ios" && isIOS26OrLater() ? (
-        <Stack.Screen options={{ title: "Business", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
+        <Stack.Screen options={{ title: "Business", headerLargeTitle: Platform.OS !== "ios", headerBackButtonDisplayMode: "minimal" }} />
       ) : null}
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <ScrollView

@@ -253,7 +253,7 @@ function LessonScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={styles.root}>
-        <Stack.Screen options={{ title: "Lesson not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
+        {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Lesson not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
         <View style={styles.notFound}>
           <Text style={styles.notFoundText}>Lesson not found</Text>
           {Platform.OS !== "ios" ? <BackButton /> : null}

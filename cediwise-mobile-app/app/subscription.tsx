@@ -5,6 +5,7 @@
 
 import { BackButton } from "@/components/BackButton";
 import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { CancelPlanDialog } from "@/components/CancelPlanDialog";
 import { ANALYTICS_EVENTS } from "@/constants/analyticsEvents";
@@ -408,7 +409,7 @@ export default function SubscriptionScreen() {
   );
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top + (Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : 0) }]}>
+    <View style={[styles.container, { paddingTop: usesIOS26NativeHeader() ? 0 : insets.top + (Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : 0) }]}>
       {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Subscription", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : (
         <View style={styles.headerRow}>
           <BackButton />

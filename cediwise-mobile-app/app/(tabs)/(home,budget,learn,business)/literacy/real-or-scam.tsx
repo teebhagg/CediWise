@@ -8,7 +8,7 @@ import { ScamPlay } from "@/components/features/literacy/scam/ScamPlay";
 import { ScamResults } from "@/components/features/literacy/scam/ScamResults";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
-import type { ScamBest, ScamLevel } from "@/constants/scamGame";
+import type { ScamBest, ScamLevel, ScamLevelId } from "@/constants/scamGame";
 import { useAuth } from "@/hooks/useAuth";
 import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { useScamContent } from "@/hooks/useScamContent";
@@ -23,8 +23,20 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 type View_ =
   | { name: "levels" }
   | { name: "call" }
-  | { name: "play"; level: ScamLevel; run: number }
+  | { name: "play"; level: ScamLevel; run: number; contentVersion: string }
   | { name: "results"; level: ScamLevel; answers: ScamAnswerRecord[] };
+
+const LEVEL_IDS: ScamLevelId[] = [1, 2, 3, 4, 5];
+
+/** Keeps the higher score per level, so a replay cannot lower a saved best. */
+function mergeBestByMax(saved: ScamBest, current: ScamBest): ScamBest {
+  const merged: ScamBest = { ...saved };
+  for (const id of LEVEL_IDS) {
+    const score = Math.max(saved[id] ?? -1, current[id] ?? -1);
+    if (score >= 0) merged[id] = score;
+  }
+  return merged;
+}
 
 export default function RealOrScamScreen() {
   const insets = useSafeAreaInsets();
@@ -46,7 +58,7 @@ export default function RealOrScamScreen() {
       .catch(() => undefined)
       .then(() => loadScamBest(userId))
       .then((saved) => {
-        if (!cancelled) setBest((current) => ({ ...saved, ...current }));
+        if (!cancelled) setBest((current) => mergeBestByMax(saved, current));
       })
       .catch((error) => reportError(error, { feature: "literacy", operation: "load_scam_scores" }));
     return () => {
@@ -58,14 +70,15 @@ export default function RealOrScamScreen() {
     setView(next);
     scroll.current?.scrollTo({ y: 0, animated: false });
   };
-  const play = (level: ScamLevel) => show({ name: "play", level, run: (runCount.current += 1) });
+  const play = (level: ScamLevel) =>
+    show({ name: "play", level, run: (runCount.current += 1), contentVersion: content.version });
 
-  const finish = (level: ScamLevel, answers: ScamAnswerRecord[], durationMs: number) => {
+  const finish = (level: ScamLevel, answers: ScamAnswerRecord[], durationMs: number, contentVersion: string) => {
     const score = answers.filter((answer) => answer.correct).length;
     setBest((current) => (score > (current[level.id] ?? -1) ? { ...current, [level.id]: score } : current));
     show({ name: "results", level, answers });
     if (userId) {
-      void saveScamRun(userId, { level: level.id, answers, durationMs, contentVersion: content.version }).catch((error) =>
+      void saveScamRun(userId, { level: level.id, answers, durationMs, contentVersion }).catch((error) =>
         reportError(error, { feature: "literacy", operation: "save_scam_run" }),
       );
     }
@@ -98,7 +111,7 @@ export default function RealOrScamScreen() {
           level={view.level}
           topInset={getStandardHeaderBodyOffsetTop(insets.top)}
           bottomInset={insets.bottom}
-          onFinish={(answers, ms) => finish(view.level, answers, ms)}
+          onFinish={(answers, ms) => finish(view.level, answers, ms, view.contentVersion)}
         />
       ) : (
         <ScrollView

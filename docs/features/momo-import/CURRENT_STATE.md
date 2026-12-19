@@ -17,7 +17,7 @@ Profile route supports manual/historical import and Android tracking setup. Andr
 
 ## 4. Screens, components, hooks, services, persistence
 
-- Screen: cediwise-mobile-app/app/profile/import-sms.tsx and profile tracking controls.
+- Screen: cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/profile/import-sms.tsx and profile tracking controls.
 - Client: hooks/useSmsImport.ts; services/smsImportClient.ts; Android permission/reader/listener/queue helpers; iOS handoff and catch-up helpers; candidate/filter/preview/category helpers.
 - Native: cediwise-mobile-app/native/momo-sms/ and Android configuration in app.json.
 - API: cediwise-web-official/server/api/v1/sms-import.post.ts and server/lib/sms-import/.

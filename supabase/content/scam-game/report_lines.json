@@ -1,0 +1,16 @@
+{
+  "key": "report_lines",
+  "version": "2026-12-19",
+  "payload": {
+    "lines": [
+      {
+        "name": "MTN MoMo fraud line",
+        "number": "419"
+      },
+      {
+        "name": "Cyber Security Authority",
+        "number": "292"
+      }
+    ]
+  }
+}

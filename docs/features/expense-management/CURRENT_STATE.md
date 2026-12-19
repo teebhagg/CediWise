@@ -42,7 +42,7 @@ Expenses route supports single or batch creation, month, bucket and category fil
 
 ## 4. Screens, components, hooks, state, services, and persistence
 
-- Screens: `cediwise-mobile-app/app/expenses.tsx`, `app/recurring-expenses.tsx`, `app/(tabs)/budget.tsx`.
+- Screens: `cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/expenses.tsx`, `app/(tabs)/(home,budget,learn,business)/recurring-expenses.tsx`, `app/(tabs)/(budget)/index.tsx`.
 - UI: `components/BudgetTransactionModal.tsx`, `components/BatchTransactionModal.tsx`, `components/AddRecurringExpenseModal.tsx`.
 - Logic/state: `hooks/useBudget.ts`, `hooks/useRecurringExpenses.ts`, `stores/budgetStore.ts`, `stores/recurringExpensesStore.ts`, `utils/recurringHelpers.ts`, `utils/budgetStorage.ts`, `utils/budgetSync.ts`.
 - Persistence: `budget_transactions`, `budget_categories`, `budget_cycles`, `recurring_expenses`; user-keyed AsyncStorage cache and queued mutations.
@@ -87,4 +87,4 @@ Recurring items remain plan-only by current scope: they affect budget planning, 
 
 ## Source map
 
-`cediwise-mobile-app/app/expenses.tsx`; `app/recurring-expenses.tsx`; `components/BudgetTransactionModal.tsx`; `components/BatchTransactionModal.tsx`; `components/AddRecurringExpenseModal.tsx`; `hooks/useBudget.ts`; `stores/recurringExpensesStore.ts`; `utils/expenseEntryDraft.ts`; `utils/budgetHydrate.ts`; `utils/budgetSync.ts`.
+`cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/expenses.tsx`; `app/(tabs)/(home,budget,learn,business)/recurring-expenses.tsx`; `components/BudgetTransactionModal.tsx`; `components/BatchTransactionModal.tsx`; `components/AddRecurringExpenseModal.tsx`; `hooks/useBudget.ts`; `stores/recurringExpensesStore.ts`; `utils/expenseEntryDraft.ts`; `utils/budgetHydrate.ts`; `utils/budgetSync.ts`.

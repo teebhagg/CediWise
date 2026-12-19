@@ -17,7 +17,7 @@ Profile links to edit name/provider, SMS import settings, notification toggle, f
 
 ## 4. Screens, components, hooks, state, services, and persistence
 
-- Screens: `app/profile/index.tsx`, `app/profile/edit.tsx`, `app/feedback.tsx`, `app/privacy.tsx`, `app/terms.tsx`, `app/queue/index.tsx`.
+- Screens: `app/(tabs)/(home,budget,learn,business)/profile/index.tsx`, `app/(tabs)/(home,budget,learn,business)/profile/edit.tsx`, `app/(tabs)/(home,budget,learn,business)/feedback.tsx`, `app/privacy.tsx`, `app/terms.tsx`, `app/(tabs)/(home,budget,learn,business)/queue/index.tsx`.
 - Logic: `hooks/useUpdateCheck.ts`, `services/inAppUpdates.ts`, `services/versionUpdatePolicy.ts`, `services/notifications.ts`, `utils/budgetStorage.ts`, `utils/budgetSync.ts`, `utils/auth.ts`.
 - Data: profile/auth metadata, feedback, app-version policy, notification device state, and the local budget/SME mutation queues.
 
@@ -58,4 +58,4 @@ Confirm data export, deletion completion/retry contract, support response expect
 
 ## Source map
 
-`cediwise-mobile-app/app/profile/`; `app/queue/`; `app/feedback.tsx`; `app/privacy.tsx`; `app/terms.tsx`; `utils/auth.ts`; `utils/resetStoresOnLogout.ts`; `hooks/useUpdateCheck.ts`; `services/notifications.ts`.
+`cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/profile/`; `app/(tabs)/(home,budget,learn,business)/queue/`; `app/(tabs)/(home,budget,learn,business)/feedback.tsx`; `app/privacy.tsx`; `app/terms.tsx`; `utils/auth.ts`; `utils/resetStoresOnLogout.ts`; `hooks/useUpdateCheck.ts`; `services/notifications.ts`.

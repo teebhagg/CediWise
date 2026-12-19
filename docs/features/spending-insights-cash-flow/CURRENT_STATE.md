@@ -1,7 +1,7 @@
 # Feature CW-MOB-06 — Spending insights and “Survive the Month” cash flow
 
 **Last reviewed:** 2026-12-12
-**Status:** Spending insights are present. The conservative cash-runway forecast is implemented locally, independently reviewed, and enabled by the local source flag. On 2026-12-12, ten focused mobile Jest suites passed (269 tests), and scoped ESLint passed for the calculator, forecast, setup widget and store modules. The broader Budget tab lint still reports hook/compiler errors in `app/(tabs)/budget.tsx`. On iPhone 17 Pro (iOS 26.3.1), Spending Insights displayed totals, averages, checked time, accessible period summary, recurring-bill context and category breakdown; 1-week and 1-month selections loaded updated totals after a brief history-check state. Budget displayed “Survive the Month,” and the setup form accepted synthetic GHS 0 income and kept “Start tracking” enabled. Setup was canceled without saving because the app targets a non-local Supabase host. The scheduled Edge warning that previously inferred runway from saved balance and income is disabled in local source until it uses the same history-based forecast; this Edge Function change could not be runtime-tested. Forecast output after persistence remains unverified; no hosted configuration or deployment was changed.
+**Status:** Spending insights are present. The conservative cash-runway forecast is implemented locally, independently reviewed, and enabled by the local source flag. On 2026-12-12, ten focused mobile Jest suites passed (269 tests), and scoped ESLint passed for the calculator, forecast, setup widget and store modules. The broader Budget tab lint still reports hook/compiler errors in `app/(tabs)/(budget)/index.tsx`. On iPhone 17 Pro (iOS 26.3.1), Spending Insights displayed totals, averages, checked time, accessible period summary, recurring-bill context and category breakdown; 1-week and 1-month selections loaded updated totals after a brief history-check state. Budget displayed “Survive the Month,” and the setup form accepted synthetic GHS 0 income and kept “Start tracking” enabled. Setup was canceled without saving because the app targets a non-local Supabase host. The scheduled Edge warning that previously inferred runway from saved balance and income is disabled in local source until it uses the same history-based forecast; this Edge Function change could not be runtime-tested. Forecast output after persistence remains unverified; no hosted configuration or deployment was changed.
 
 ## 1. Purpose and problem solved
 
@@ -17,7 +17,7 @@ Insights route provides period/range selection, chart-type toggle, total/average
 
 ## 4. Screens, components, hooks, state, services, and persistence
 
-- Screens: `cediwise-mobile-app/app/budget/insights.tsx`, `app/budget/cash-flow.tsx`.
+- Screens: `cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/budget/insights.tsx`, `app/(tabs)/(home,budget,learn,business)/budget/cash-flow.tsx`.
 - UI/data: `components/features/budget/SpendingInsightsChart.tsx`, insight range/chart components, `utils/spendingPatterns.ts`, `utils/spendingPatternsLogic.ts`, `utils/cashFlow.ts`.
 - State: `stores/cashFlowStore.ts`, budget store and recurring expense store.
 - Persistence: transaction history in budget tables; cash balance/monthly income/reset date in `profiles` and user-keyed AsyncStorage; mutations use budget queue.
@@ -61,4 +61,4 @@ Validate persisted forecast success/error/retry and offline behavior with a loca
 
 ## Source map
 
-`cediwise-mobile-app/constants/featureFlags.ts`; `app/budget/insights.tsx`; `app/budget/cash-flow.tsx`; `app/(tabs)/budget.tsx`; `utils/spendingPatternsLogic.ts`; `utils/cashFlow.ts`; `stores/cashFlowStore.ts`.
+`cediwise-mobile-app/constants/featureFlags.ts`; `app/(tabs)/(home,budget,learn,business)/budget/insights.tsx`; `app/(tabs)/(home,budget,learn,business)/budget/cash-flow.tsx`; `app/(tabs)/(budget)/index.tsx`; `utils/spendingPatternsLogic.ts`; `utils/cashFlow.ts`; `stores/cashFlowStore.ts`.

@@ -4,17 +4,18 @@ import { join } from "path";
 import { FEATURE_INTROS, type FeatureIntroKey } from "@/constants/featureIntros";
 
 const SCREENS: Record<FeatureIntroKey, string> = {
-  debt: "app/debt-dashboard.tsx",
-  "savings-vault": "app/vault.tsx",
-  recurring: "app/recurring-expenses.tsx",
-  "budget-categories": "app/budget/categories.tsx",
-  "budget-income": "app/budget/income.tsx",
-  "salary-calculator": "app/salary-calculator.tsx",
-  "budget-insights": "app/budget/insights.tsx",
-  "budget-templates": "app/budget-templates.tsx",
+  "real-or-scam": "app/(tabs)/(home,budget,learn,business)/literacy/real-or-scam.tsx",
+  debt: "app/(tabs)/(home,budget,learn,business)/debt-dashboard.tsx",
+  "savings-vault": "app/(tabs)/(home,budget,learn,business)/vault.tsx",
+  recurring: "app/(tabs)/(home,budget,learn,business)/recurring-expenses.tsx",
+  "budget-categories": "app/(tabs)/(home,budget,learn,business)/budget/categories.tsx",
+  "budget-income": "app/(tabs)/(home,budget,learn,business)/budget/income.tsx",
+  "salary-calculator": "app/(tabs)/(home,budget,learn,business)/salary-calculator.tsx",
+  "budget-insights": "app/(tabs)/(home,budget,learn,business)/budget/insights.tsx",
+  "budget-templates": "app/(tabs)/(home,budget,learn,business)/budget-templates.tsx",
   "sme-ledger": "app/(sme)/index.tsx",
-  "sme-threshold": "app/(sme)/threshold.tsx",
-  "sync-queue": "app/queue/index.tsx",
+  "sme-threshold": "app/(tabs)/(home,budget,learn,business)/sme/threshold.tsx",
+  "sync-queue": "app/(tabs)/(home,budget,learn,business)/queue/index.tsx",
 };
 
 describe("feature intro coverage", () => {

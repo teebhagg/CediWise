@@ -17,7 +17,7 @@ T-Bill simulator is exposed under financial-literacy calculators. Local source n
 
 ## 4. Screens, components, hooks, state, services, persistence
 
-- UI: cediwise-mobile-app/app/literacy/calculator/[calcId].tsx.
+- UI: cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/literacy/calculator/[calcId].tsx.
 - Calculation: cediwise-mobile-app/calculators/tbill-simulator.ts.
 - Rate data: `live_tbill_rates`; additive provenance migration `supabase/migrations/20261129120000_tbill_rate_provenance.sql`; admin route `cediwise-dashboard/app/(dashboard)/learning-data/tbill-rates/`; mobile lookup in the calculator route.
 - Educational references: bundled/remote lesson content and financial-literacy feature.
@@ -61,5 +61,5 @@ Confirmed 2026-11-29: education only; BoG Government T-Bill auction results; pub
 
 ## Source map
 
-cediwise-mobile-app/calculators/tbill-simulator.ts; app/literacy/calculator/[calcId].tsx; stores/lessonsStore.ts; cediwise-dashboard/app/(dashboard)/learning-data/tbill-rates/; Supabase live_tbill_rates migrations.
+cediwise-mobile-app/calculators/tbill-simulator.ts; app/(tabs)/(home,budget,learn,business)/literacy/calculator/[calcId].tsx; stores/lessonsStore.ts; cediwise-dashboard/app/(dashboard)/learning-data/tbill-rates/; Supabase live_tbill_rates migrations.
 

@@ -17,7 +17,7 @@ Vault screen shows tracked savings deposits, a sparkline, filterable history (Al
 
 ## 4. Screens, components, hooks, state, services, and persistence
 
-- Screen/components: `cediwise-mobile-app/app/vault.tsx`, `components/features/vault/VaultDepositHistory.tsx`, `VaultSparkline.tsx`, `InitialBalanceInput.tsx`.
+- Screen/components: `cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/vault.tsx`, `components/features/vault/VaultDepositHistory.tsx`, `VaultSparkline.tsx`, `InitialBalanceInput.tsx`.
 - State/logic: `stores/vaultStore.ts`, `utils/vaultCalculator.ts`, `hooks/useBudget.ts`, `utils/budgetStorage.ts`, `utils/budgetSync.ts`.
 - Persistence: `vault_deposits`, `profiles.initial_savings_balance`, user-keyed AsyncStorage cache, queued profile/deposit mutations.
 
@@ -59,4 +59,4 @@ Vault history uses FlashList; performance was not measured. Deposit amounts and 
 
 ## Source map
 
-`cediwise-mobile-app/app/vault.tsx`; `stores/vaultStore.ts`; `utils/vaultCalculator.ts`; `components/features/vault/`; `hooks/useBudget.ts`; `utils/budgetSync.ts`.
+`cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/vault.tsx`; `stores/vaultStore.ts`; `utils/vaultCalculator.ts`; `components/features/vault/`; `hooks/useBudget.ts`; `utils/budgetSync.ts`.

@@ -84,7 +84,6 @@ export const usePersonalizationStore = create<PersonalizationStore>(
         set({
           setupCompleted: cached.setupCompleted,
           hasProfile: cached.setupCompleted,
-          isLoading: false,
         });
       }
 

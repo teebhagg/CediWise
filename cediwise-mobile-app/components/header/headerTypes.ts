@@ -68,6 +68,10 @@ export interface ScreenHeaderConfig {
   bottom?: ReactNode;
   bottomHeight?: number;
   expandedTitle?: string;
+  /** iOS 26+: let UIKit draw the large title in the native navigation bar instead of the Skia overlay. */
+  nativeLargeTitle?: boolean;
+  /** iOS 26+: the screen's Stack owns the header (large title + native items); draw nothing custom. */
+  nativeTabTitle?: boolean;
   expandedSubtitle?: string;
   /** Alignment for the large title. Compact titles can stay centered independently. */
   expandedCentered?: boolean;

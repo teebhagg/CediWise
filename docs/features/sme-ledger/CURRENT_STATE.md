@@ -17,7 +17,7 @@ The SME tab routes into business setup, transaction list, single/batch entry, de
 
 ## 4. Screens, components, hooks, state, persistence
 
-- Screens: cediwise-mobile-app/app/(tabs)/sme.tsx; app/(sme)/index.tsx, setup.tsx, transactions.tsx, add-transaction.tsx, batch-transaction.tsx, threshold.tsx, transaction/[id].tsx.
+- Screens: cediwise-mobile-app/app/(tabs)/(business)/index.tsx; app/(sme)/index.tsx, setup.tsx, transactions.tsx, add-transaction.tsx, batch-transaction.tsx, threshold.tsx, transaction/[id].tsx.
 - State: hooks/useSmeLedger.ts; stores/smeLedgerStore.ts; types/sme.ts.
 - Persistence: utils/smeStorage.ts, smeSync.ts; Supabase sme_profiles, sme_categories and sme_transactions.
 - Logic/export: utils/vatEngine.ts, smeExport.ts; public description at cediwise-web-official/src/routes/sme-ledger.tsx.

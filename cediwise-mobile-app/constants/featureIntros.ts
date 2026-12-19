@@ -10,7 +10,8 @@ export type FeatureIntroKey =
   | "budget-templates"
   | "sme-ledger"
   | "sme-threshold"
-  | "sync-queue";
+  | "sync-queue"
+  | "real-or-scam";
 
 export type FeatureIntro = {
   title: string;
@@ -20,6 +21,17 @@ export type FeatureIntro = {
 };
 
 export const FEATURE_INTROS: Record<FeatureIntroKey, FeatureIntro> = {
+  "real-or-scam": {
+    title: "Real or Scam?",
+    what: "Practise spotting money scams before one reaches you. Read each message and decide if it is real or a trick.",
+    steps: [
+      "Pick a level. Each has 10 situations that get harder as you go.",
+      "Tap Real or Scam. You see straight away why, and what gave it away.",
+      "Score 7 out of 10 to open the next level. 9 fills two signal bars and 10 fills all three.",
+      "The Call is always open: ten warning signs for calls from strangers. It is not scored.",
+    ],
+    note: "Every message here is made up. Your scores are saved to your account, and CediWise looks at them in total to see which tricks people miss.",
+  },
   debt: {
     title: "Debt Dashboard",
     what: "Track every debt you owe in one place, see what each one costs you each month, and check your debt-to-income ratio.",

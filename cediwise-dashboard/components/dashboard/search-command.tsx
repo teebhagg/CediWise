@@ -34,6 +34,7 @@ const ROUTES = [
   { href: "/feedback", label: "App Feedback", icon: MessageQuestionIcon, keywords: ["beta", "reply"] },
   { href: "/reports", label: "Reports", icon: Flag01Icon, keywords: ["website", "issue", "inbox"] },
   { href: "/emails", label: "Emails", icon: Mail01Icon, keywords: ["message", "campaign", "reply"] },
+  { href: "/learning-data/scam-game", label: "Real or Scam analytics", icon: BookOpen01Icon, keywords: ["game", "fraud"] },
   { href: "/learning-data/progress", label: "Progress", icon: BookOpen01Icon, keywords: ["stats", "tracking"] },
   { href: "/learning-data/tbill-rates", label: "T-Bill Rates", icon: BookOpen01Icon, keywords: ["treasury", "rates"] },
   { href: "/notifications", label: "Notifications", icon: Notification01Icon, keywords: ["alerts"] },

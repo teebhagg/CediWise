@@ -17,7 +17,7 @@
 
 ## 4. Screens, components, hooks, state, and persistence
 
-- Screen: `cediwise-mobile-app/app/(tabs)/index.tsx`.
+- Screen: `cediwise-mobile-app/app/(tabs)/(home)/index.tsx`.
 - Composition: `components/features/home/DiscoveryHeroCard.tsx`, `MonthlyActivitiesCard.tsx`, `VaultHeroCard.tsx`, `VitalHeroCard.tsx`, `VitalHeroSkeleton.tsx`, `useHomeScreenState.ts`.
 - State: budget, profile-vitals, notification inbox, tour, connectivity, update checks, MoMo tracking, feedback prompt; data comes from Supabase and the domain stores.
 
@@ -78,4 +78,4 @@ Confirm the primary Home action for users with a complete budget, priority order
 
 ## Source map
 
-`cediwise-mobile-app/app/(tabs)/index.tsx`; `components/features/home/useHomeScreenState.ts`; `components/features/home/`; `stores/budgetStore.ts`; `stores/notificationsStore.ts`; `hooks/useConnectivity.ts`; `contexts/TourContext.tsx`.
+`cediwise-mobile-app/app/(tabs)/(home)/index.tsx`; `components/features/home/useHomeScreenState.ts`; `components/features/home/`; `stores/budgetStore.ts`; `stores/notificationsStore.ts`; `hooks/useConnectivity.ts`; `contexts/TourContext.tsx`.

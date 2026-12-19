@@ -27,7 +27,7 @@ const mockStore = (values: Record<string, unknown>) =>
   Object.assign((select: (s: unknown) => unknown) => select(values), { getState: () => values });
 
 jest.mock("react-native", () => ({ ...mockModule(["Text", "View"]), Platform: { OS: "ios", select: (o: any) => o.ios }, StyleSheet: { create: (s: unknown) => s, flatten: (s: unknown) => s } }));
-jest.mock("react-native-reanimated", () => ({ __esModule: true, default: mockModule(["ScrollView", "View"]) }));
+jest.mock("react-native-reanimated", () => ({ __esModule: true, default: mockModule(["ScrollView", "View"]), useReducedMotion: () => false }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
 jest.mock("react-native-lumen", () => mockModule(["TourZone"]));
 jest.mock("heroui-native", () => ({ Avatar: Object.assign(() => null, { Fallback: () => null, Image: () => null }) }));
@@ -41,6 +41,8 @@ jest.mock("expo-router", () => ({
 
 jest.mock("@/components/common/PullRefresh", () => mockModule(["PullRefreshControl", "PullRefreshRow"]));
 jest.mock("@/components/PlatformPressable", () => mockModule(["Pressable"]));
+jest.mock("@/components/header/NativeTabStack", () => mockModule(["NativeLargeTitleSubtitle"]));
+jest.mock("@/components/header/IOSHeaderButton", () => ({ isIOS26OrLater: () => false }));
 jest.mock("@/components/CediWiseHeader", () => ({ ...mockModule(["ExpandedHeader"]), DEFAULT_STANDARD_HEIGHT: 0 }));
 jest.mock("@/components/header/useExpandedHeaderScroll", () => ({ useExpandedHeaderScroll: () => ({ scrollY: 0, pullY: 0, expandedHeight: 0, headerInsetTop: 0 }) }));
 jest.mock("@/components/header/useHeaderScrollIndicator", () => ({ useHeaderScrollIndicator: () => ({}) }));
@@ -91,7 +93,7 @@ function renderHome(home: Record<string, unknown> = {}) {
     budgetState: { cycles: [], transactions: [] }, budgetTotals: null, activeCycleId: null,
     cycleCategories: [], recentExpenses: [], ...home,
   };
-  const Screen = require("@/app/(tabs)/index").default;
+  const Screen = require("@/app/(tabs)/(home)/index").default;
   return renderToStaticMarkup(React.createElement(Screen));
 }
 

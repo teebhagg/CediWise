@@ -138,7 +138,7 @@ export function CustomTabBar(props: BottomTabBarProps) {
           });
 
           const iconWithTour =
-            route.name === "budget" ? (
+            route.name === "(budget)" ? (
               <TourZone
                 stepKey="state1-home-budget-tab"
                 name="Budget lives here"

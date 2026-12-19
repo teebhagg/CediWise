@@ -18,7 +18,7 @@ Mobile salary, home/budget, vitals, preference bootstrap and literacy PAYE/SSNIT
 
 ## 4. Screens, state, services, persistence
 
-- Mobile: cediwise-mobile-app/app/salary-calculator.tsx; app/budget/income.tsx; app/literacy/calculator/[calcId].tsx; home, vitals and budget-preference flows.
+- Mobile: cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/salary-calculator.tsx; app/(tabs)/(home,budget,learn,business)/budget/income.tsx; app/(tabs)/(home,budget,learn,business)/literacy/calculator/[calcId].tsx; home, vitals and budget-preference flows.
 - Mobile calculations/config: utils/ghanaTax.ts, utils/taxSync.ts, utils/payeVerification.ts, calculators/paye-ssnit.ts.
 - Web: cediwise-web-official/src/lib/ghanaTax.ts; src/components/calculator/SalaryCalculatorWidget.tsx; salary-calculator and try-salary-calculator routes.
 - Admin/backend: cediwise-dashboard/app/(dashboard)/tax-config/ and lib/actions/tax-config.ts; Supabase tax_config table and related migrations.

@@ -314,7 +314,8 @@ function AppShell() {
             name="(tabs)"
             options={isIOS26OrLater()
               ? {
-                  headerShown: true,
+                  // Tab screens bring their own native stack header (Home) or the custom one (others).
+                  headerShown: false,
                   headerTransparent: true,
                   title: "CediWise",
                   headerBackVisible: false,
@@ -333,24 +334,9 @@ function AppShell() {
                 }
               : { headerShown: false }}
           />
-          <Stack.Screen name="profile" options={{ headerShown: false }} />
-          <Stack.Screen name="queue" options={{ headerShown: false }} />
           <Stack.Screen name="vitals" options={{ headerShown: false }} />
           <Stack.Screen name="budget" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="budget-templates"
-            options={{ headerShown: false }}
-          />
-          <Stack.Screen
-            name="debt-dashboard"
-            options={{ headerShown: false }}
-          />
           <Stack.Screen name="debt" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="recurring-expenses"
-            options={{ headerShown: false }}
-          />
-          <Stack.Screen name="expenses" options={{ headerShown: false }} />
           <Stack.Screen name="auth/index" options={{ headerShown: false }} />
           <Stack.Screen name="auth/otp" options={{ headerShown: false }} />
           <Stack.Screen name="auth/name" options={{ headerShown: false }} />
@@ -368,19 +354,12 @@ function AppShell() {
             name="notifications"
             options={{ headerShown: false }}
           />
-          <Stack.Screen name="feedback" options={{ headerShown: false }} />
           <Stack.Screen name="ai-chat" options={{ headerShown: false }} />
-          <Stack.Screen name="literacy" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="salary-calculator"
-            options={{ headerShown: false }}
-          />
           <Stack.Screen name="terms" options={{ headerShown: false }} />
           <Stack.Screen name="privacy" options={{ headerShown: false }} />
           <Stack.Screen name="(sme)" options={{ headerShown: false }} />
           <Stack.Screen name="upgrade" options={{ headerShown: false }} />
           <Stack.Screen name="subscription" options={{ headerShown: false }} />
-          <Stack.Screen name="vault" options={{ headerShown: false }} />
         </Stack>
             {Platform.OS === "ios" ? <IOSUnifiedHeader /> : null}
         </UpdateCheckProvider>

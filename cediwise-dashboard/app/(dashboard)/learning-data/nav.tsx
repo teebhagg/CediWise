@@ -9,6 +9,7 @@ const items = [
   { href: "/learning-data/literacy-content", label: "Quizzes & Glossary" },
   { href: "/learning-data/progress", label: "Progress" },
   { href: "/learning-data/feedback", label: "Feedback" },
+  { href: "/learning-data/scam-game", label: "Real or Scam" },
   { href: "/learning-data/tbill-rates", label: "T-Bill Rates" },
 ] as const;
 

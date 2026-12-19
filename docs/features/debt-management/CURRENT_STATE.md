@@ -17,7 +17,7 @@ Debt Dashboard lists active debts and totals, supports add/edit/delete, records 
 
 ## 4. Screens, components, hooks, state, services, and persistence
 
-- Screens: `cediwise-mobile-app/app/debt-dashboard.tsx`, `app/debt/ai-chat.tsx`.
+- Screens: `cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/debt-dashboard.tsx`, `app/debt/ai-chat.tsx`.
 - Logic/state: `hooks/useDebts.ts`, `stores/debtStore.ts`, `hooks/useBudget.ts`, `utils/budgetSync.ts`, AI debt projection/context helpers.
 - Persistence: `debts`, `debt_payments`, `budget_transactions.debt_id`, user-keyed AsyncStorage debt/payment caches, shared budget mutation queue.
 
@@ -62,7 +62,7 @@ Confirm whether the target is a balance tracker or a payoff optimizer, whether i
 
 ## Source map
 
-`cediwise-mobile-app/app/debt-dashboard.tsx`; `components/AddDebtModal.tsx`; `app/debt/ai-chat.tsx`; `app/budget/ai-chat.tsx`; `hooks/useDebts.ts`; `stores/debtStore.ts`; `hooks/useBudget.ts`; `utils/budgetSync.ts`; `utils/debtPayoff.ts`; `types/budget.ts`; `supabase/migrations/20261128180000_debt_payment_ledger.sql`; `supabase/migrations/20261128190000_debt_loan_terms.sql`; `supabase/tests/debt_payment_ledger.test.sql`; `docs/superpowers/specs/2026-11-28-debt-loan-model-design.md`; `docs/superpowers/specs/2026-04-01-cediwise-frd-v2-2-design.md` (proposal, acceptance status unverified).
+`cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/debt-dashboard.tsx`; `components/AddDebtModal.tsx`; `app/debt/ai-chat.tsx`; `app/budget/ai-chat.tsx`; `hooks/useDebts.ts`; `stores/debtStore.ts`; `hooks/useBudget.ts`; `utils/budgetSync.ts`; `utils/debtPayoff.ts`; `types/budget.ts`; `supabase/migrations/20261128180000_debt_payment_ledger.sql`; `supabase/migrations/20261128190000_debt_loan_terms.sql`; `supabase/tests/debt_payment_ledger.test.sql`; `docs/superpowers/specs/2026-11-28-debt-loan-model-design.md`; `docs/superpowers/specs/2026-04-01-cediwise-frd-v2-2-design.md` (proposal, acceptance status unverified).
 
 ## Section 6 rank 6 follow-up (2026-12-07)
 

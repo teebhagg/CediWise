@@ -272,23 +272,23 @@ export async function clearProfileVitalsCache(userId: string): Promise<void> {
  */
 export async function getPostAuthRoute(
   userId: string
-): Promise<"/(tabs)" | "/vitals"> {
+): Promise<"/(tabs)/(home)" | "/vitals"> {
   const valueFirstOnboarding = await isValueFirstOnboardingEnabled(userId);
-  if (valueFirstOnboarding) return "/(tabs)";
+  if (valueFirstOnboarding) return "/(tabs)/(home)";
 
   const cached = await readPersonalizationStatusCache(userId);
-  if (cached?.setupCompleted) return "/(tabs)";
+  if (cached?.setupCompleted) return "/(tabs)/(home)";
   let localOnboarding: Awaited<ReturnType<typeof getAccountOnboardingRecord>>;
   try {
     localOnboarding = await withPostAuthTimeout(getAccountOnboardingRecord(userId));
   } catch {
     // The saved account is valid, but setup state is unknown. Let Home show a
     // retryable profile-unavailable state instead of sending the user through setup.
-    return "/(tabs)";
+    return "/(tabs)/(home)";
   }
   if (localOnboarding.vitalsSkippedSyncPending) {
     void retryPendingVitalsSkipSync(userId);
-    if (localOnboarding.vitalsSkipped) return "/(tabs)";
+    if (localOnboarding.vitalsSkipped) return "/(tabs)/(home)";
   }
   try {
     const remoteSkip = localOnboarding.vitalsSkippedSyncPending
@@ -305,7 +305,7 @@ export async function getPostAuthRoute(
         skippedVitals: true,
         serverSetupCompleted: false,
       });
-      return "/(tabs)";
+      return "/(tabs)/(home)";
     }
     if (remoteSkip === false && !localOnboarding.vitalsSkippedSyncPending && localOnboarding.vitalsSkipped) {
       await writeAccountOnboardingRecordLocal({
@@ -321,7 +321,7 @@ export async function getPostAuthRoute(
       if (cached?.skippedVitals && !localOnboarding.vitalsSkipped) {
         void setAccountVitalsSkipped(userId, true);
       }
-      return "/(tabs)";
+      return "/(tabs)/(home)";
     }
     if (remoteSkip === false && !localOnboarding.vitalsSkippedSyncPending && cached?.skippedVitals) {
       await writePersonalizationStatusCache(userId, false, {
@@ -336,7 +336,7 @@ export async function getPostAuthRoute(
       if (cached?.skippedVitals && !localOnboarding.vitalsSkipped) {
         void setAccountVitalsSkipped(userId, true);
       }
-      return "/(tabs)";
+      return "/(tabs)/(home)";
     }
   }
   const retryDelayMs = 800;
@@ -346,7 +346,7 @@ export async function getPostAuthRoute(
       await writePersonalizationStatusCache(userId, status.setupCompleted, {
         serverSetupCompleted: status.setupCompleted,
       });
-      return status.setupCompleted ? "/(tabs)" : "/vitals";
+      return status.setupCompleted ? "/(tabs)/(home)" : "/vitals";
     } catch {
       if (attempt === 0) {
         await new Promise((r) => setTimeout(r, retryDelayMs));
@@ -354,7 +354,7 @@ export async function getPostAuthRoute(
       }
       // A failed read is not evidence that this is a new user. Home can keep
       // the session available and offer a profile refresh when connectivity returns.
-      return "/(tabs)";
+      return "/(tabs)/(home)";
     }
   }
   return "/vitals";

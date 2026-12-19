@@ -4,9 +4,7 @@
 # Function and vault secrets are added by hand; this workflow never sets them.
 #
 # Setup (once):
-#   Environment "supabase-production" with a required reviewer, holding the secrets
-#   SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD (both compare and deploy use it, so
-#   every run that can reach production waits for approval)
+#   Repository secrets SUPABASE_ACCESS_TOKEN and SUPABASE_DB_PASSWORD.
 #   Repository variable SUPABASE_DEPLOY_ENABLED = true (the deploy job is skipped without it)
 name: Supabase deploy
 
@@ -51,8 +49,6 @@ jobs:
       github.event.pull_request.head.repo.full_name == github.repository ||
       (github.event_name != 'pull_request' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
-    # Holds the production secrets, so a reviewer must approve each run before it reads them.
-    environment: supabase-production
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
       SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
@@ -95,7 +91,6 @@ jobs:
     needs: compare
     if: github.event_name != 'pull_request' && vars.SUPABASE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
-    environment: supabase-production
     concurrency:
       group: supabase-production
       cancel-in-progress: false

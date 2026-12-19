@@ -139,7 +139,7 @@ export default function Index() {
       cancelledRef.current = true;
       log.warn("Startup timed out; opening with the saved sign-in");
       void refreshAuth();
-      router.replace("/(tabs)");
+      router.replace("/(tabs)/(home)");
     }, STARTUP_DEADLINE_MS);
 
     void run();

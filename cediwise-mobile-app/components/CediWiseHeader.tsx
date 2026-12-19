@@ -2,7 +2,7 @@ import { BackButton, createBackButtonSpec, IOS_HEADER_BUTTON_STYLE } from "@/com
 import { GlassView } from "@/components/GlassView";
 import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { DESIGN_TOKENS } from "@/constants/designTokens";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import React, { ReactNode, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -26,6 +26,7 @@ import {
   type HeaderControlSpec,
 } from "@/components/header/headerTypes";
 import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
 import { useIOSHeaderRegistration } from "@/contexts/IOSHeaderCoordinatorContext";
 import { getExpandedHeaderCollapseRange } from "@/utils/headerMotion";
@@ -37,6 +38,8 @@ export const DEFAULT_EXPANDED_HEIGHT = DESIGN_TOKENS.layout.expandedHeaderHeight
 export const DEFAULT_STANDARD_HEIGHT = 64;
 /** Visible iOS navigation-bar toolbar height with a transparent native header. */
 export const IOS_NATIVE_STANDARD_HEIGHT = DESIGN_TOKENS.layout.iosNativeStandardHeaderHeight;
+/** iOS 26 native large title: 44pt navigation bar plus the large title line, below the safe area. */
+export const IOS_NATIVE_LARGE_TITLE_HEIGHT = 96;
 /** Vertical padding inside the header bottom slot (below nav / above list). */
 export const HEADER_BOTTOM_SLOT_PADDING_TOP = 13;
 export const HEADER_BOTTOM_SLOT_PADDING_BOTTOM = 17;
@@ -61,6 +64,10 @@ export interface HeaderProps {
   nativeActions?: HeaderButtonSpec[];
   /** Render iOS toolbar controls separately on screens with independent round actions. */
   iosSeparateActions?: boolean;
+  /** Shows the iOS nav-bar spinner while the screen refreshes. */
+  refreshing?: boolean;
+  /** Spinner colour for `refreshing` (iOS). */
+  refreshTintColor?: string;
   /** Center the title instead of left-aligning */
   centered?: boolean;
   /**
@@ -99,6 +106,8 @@ export interface ExpandedHeaderProps extends HeaderProps {
   refreshing?: boolean;
   /** Spinner color for {@link ExpandedHeaderProps.refreshing} (iOS). */
   refreshTintColor?: string;
+  /** iOS 26 tab screens: the screen's native stack draws the large title and right-side items. */
+  nativeTabTitle?: boolean;
 }
 
 function displayContent(value: ReactNode, prefix: string): React.ReactElement {
@@ -466,17 +475,32 @@ export const StandardHeader: React.FC<HeaderProps> = ({
   bottom,
   bottomHeight: bottomHeightProp,
   standardHeight = DEFAULT_STANDARD_HEIGHT,
+  refreshing = false,
+  refreshTintColor = PULL_REFRESH_EMERALD,
 }) => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const fallbackBack = () => router.back();
+  const navActions = useMemo(() => {
+    const base = (actions ?? []).filter(Boolean) as ReactNode[];
+    if (Platform.OS !== "ios" || !refreshing) return base.length ? base : undefined;
+    return [
+      <View
+        key="__standard_header_refresh__"
+        collapsable={false}
+        style={styles.refreshIndicatorSlot}>
+        <ActivityIndicator size="small" color={refreshTintColor} />
+      </View>,
+      ...base,
+    ];
+  }, [actions, refreshTintColor, refreshing]);
   const bottomH = bottom
     ? (bottomHeightProp ?? DEFAULT_BOTTOM_HEIGHT)
     : 0;
   const totalHeight = insets.top + standardHeight + bottomH;
   const leadingControl = toHeaderControl(leading, 0, "leading", fallbackBack);
   const headerControls = [
-    ...toHeaderControls(actions, fallbackBack),
+    ...toHeaderControls(navActions, fallbackBack),
     ...(nativeActions ?? []),
   ];
 
@@ -536,7 +560,7 @@ export const StandardHeader: React.FC<HeaderProps> = ({
         <NavBarContent
           title={title}
           leading={leading}
-          actions={actions}
+          actions={navActions}
           nativeActions={nativeActions}
           fallbackBack={fallbackBack}
           centered={centered}
@@ -579,6 +603,7 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
   standardHeight: standardHeightProp = DEFAULT_STANDARD_HEIGHT,
   refreshing = false,
   refreshTintColor = PULL_REFRESH_EMERALD,
+  nativeTabTitle = false,
 }) => {
   const insets = useSafeAreaInsets();
   const router = useRouter();
@@ -588,8 +613,11 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
     Platform.OS === "ios" && isIOS26OrLater()
       ? IOS_NATIVE_STANDARD_HEIGHT
       : standardHeightProp;
-  const expandedHeight =
-    expandedHeightOverride ?? measuredExpandedHeight ?? DEFAULT_EXPANDED_HEIGHT;
+  // iOS 26: UIKit draws the large title, so the height is fixed and nothing is measured.
+  const nativeLargeTitle = Platform.OS === "ios" && isIOS26OrLater();
+  const expandedHeight = nativeLargeTitle
+    ? IOS_NATIVE_LARGE_TITLE_HEIGHT
+    : expandedHeightOverride ?? measuredExpandedHeight ?? DEFAULT_EXPANDED_HEIGHT;
   const fallbackBack = () => router.back();
   const handleExpandedHeightChange = useCallback(
     (height: number) => {
@@ -626,8 +654,12 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
   const totalExpandedH = insets.top + expandedHeight + bottomH;
   const totalStandardH = insets.top + standardHeight + bottomH;
 
+  // The native tab title only replaces this header on iOS 26+. Older iOS keeps it.
+  const nativeTabHeader = nativeTabTitle && usesIOS26NativeHeader();
+
   useIOSHeaderRegistration({
-    visible: true,
+    visible: !nativeTabHeader,
+    nativeTabTitle: nativeTabHeader,
     title,
     collapsedTitle: collapsedTitle ?? title,
     leading: toHeaderControl(leading, 0, "leading", fallbackBack),
@@ -637,8 +669,9 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
     ],
     bottom,
     bottomHeight: bottomH,
-    expandedTitle: title,
-    expandedSubtitle: subtitle,
+    expandedTitle: nativeLargeTitle ? undefined : title,
+    nativeLargeTitle,
+    expandedSubtitle: nativeLargeTitle ? undefined : subtitle,
     expandedCentered: expandedCentered ?? centered,
     expandedTitleTopSpacing,
     expandedTitlePinned,
@@ -731,6 +764,42 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
       top: insets.top + standardHeight + collapseRange * (1 - progress),
     };
   }, [collapseRange, insets.top, reduceMotion, scrollY, standardHeight]);
+
+  if (nativeTabHeader) {
+    const items: HeaderButtonSpec[] = [
+      ...(refreshing
+        ? [{
+            id: "__refreshing__",
+            accessibilityLabel: "Refreshing",
+            systemImage: "arrow.triangle.2.circlepath",
+            disabled: true,
+            onPress: () => {},
+          } as HeaderButtonSpec]
+        : []),
+      ...(nativeActions ?? []),
+    ];
+    return (
+      <>
+        <Stack.Screen options={{ title, headerLargeTitle: true }} />
+        {items.length ? (
+          <Stack.Toolbar placement="right">
+            {items.map((action) => (
+              <Stack.Toolbar.Button
+                key={action.id}
+                icon={action.systemImage ?? "ellipsis"}
+                disabled={action.disabled}
+                onPress={action.onPress}>
+                {action.accessibilityLabel}
+                {action.badge != null ? (
+                  <Stack.Toolbar.Badge>{String(action.badge)}</Stack.Toolbar.Badge>
+                ) : null}
+              </Stack.Toolbar.Button>
+            ))}
+          </Stack.Toolbar>
+        ) : null}
+      </>
+    );
+  }
 
   if (Platform.OS === "ios") {
     if (isIOS26OrLater()) return null;

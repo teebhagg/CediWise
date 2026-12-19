@@ -10,7 +10,8 @@ import {
   type LiteracyProgressMutation,
   type LiteracyProgressPayload,
 } from "@/utils/literacyProgressQueue";
-import { flushOutbox, isTerminalWriteError, loadOutboxQueue, type OutboxPolicy } from "@/utils/offlineOutbox";
+import { flushOutbox, isTerminalWriteError, loadOutboxQueue, type OutboxPolicy, removeOutboxDomain } from "@/utils/offlineOutbox";
+import { clearScamBestForDeletedAccount } from "@/utils/scamGameRuns";
 import { clearLiteracyQuizAttemptQueueForDeletedAccount, flushLiteracyQuizAttempts } from "@/utils/literacyQuizAttemptQueue";
 import { supabase } from "@/utils/supabase";
 import { withReadTimeout } from "@/utils/withReadTimeout";
@@ -198,5 +199,10 @@ export const useProgressStore = create<ProgressStore>((set, get) => ({
 }));
 
 export async function clearProgressQueueForDeletedAccount(userId: string): Promise<void> {
-  await Promise.all([clearLiteracyProgressQueueForDeletedAccount(userId), clearLiteracyQuizAttemptQueueForDeletedAccount(userId)]);
+  await Promise.all([
+    clearLiteracyProgressQueueForDeletedAccount(userId),
+    clearLiteracyQuizAttemptQueueForDeletedAccount(userId),
+    removeOutboxDomain(userId, "scam_game_run"),
+    clearScamBestForDeletedAccount(userId),
+  ]);
 }

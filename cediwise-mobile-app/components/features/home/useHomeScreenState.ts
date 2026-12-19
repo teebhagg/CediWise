@@ -1,4 +1,5 @@
 import * as Haptics from "expo-haptics";
+import { withTimeout } from "@/utils/withTimeout";
 import { useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
@@ -228,21 +229,23 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     const start = Date.now();
     try {
       await syncNow();
-      await hydrateFromRemote({ force: true });
-      await profileVitals.refresh({ force: true });
+      await Promise.all([
+        withTimeout(hydrateFromRemote({ force: true }), 8_000).catch(() => undefined),
+        withTimeout(profileVitals.refresh({ force: true }), 6_000).catch(() => undefined),
+        withTimeout(useVaultStore.getState().refreshFromRemote(), 6_000).catch(() => undefined),
+      ]);
       await reload();
-      await useVaultStore.getState().refreshFromRemote();
     } finally {
       await waitWhile(
         () =>
           useBudgetStore.getState().isLoading ||
           useProfileVitalsStore.getState().isLoading ||
           useVaultStore.getState().isLoading,
-        { timeoutMs: 15_000, intervalMs: 48 },
+        { timeoutMs: 6_000, intervalMs: 48 },
       );
       const elapsed = Date.now() - start;
-      if (elapsed < 500) {
-        await new Promise((r) => setTimeout(r, 500 - elapsed));
+      if (elapsed < 300) {
+        await new Promise((r) => setTimeout(r, 300 - elapsed));
       }
       setRefreshing(false);
     }
@@ -252,7 +255,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
   const silentRefresh = useCallback(async () => {
     try {
       await syncNow();
-      await hydrateFromRemote({ force: true });
+      await withTimeout(hydrateFromRemote({ force: true }), 8_000).catch(() => undefined);
       await profileVitals.refresh({ force: true });
       await reload();
       await useVaultStore.getState().refreshFromRemote();

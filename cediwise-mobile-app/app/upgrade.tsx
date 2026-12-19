@@ -4,8 +4,6 @@
  * Card and Mobile Money use this route's provider so the checkout modal stays route-scoped.
  */
 
-import { BackButton } from "@/components/BackButton";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { CancelPlanDialog } from "@/components/CancelPlanDialog";
 import { useTierContext } from "@/contexts/TierContext";
@@ -24,7 +22,7 @@ import {
 } from "@/utils/billingDowngradeErrors";
 import { runSubscriptionDowngrade } from "@/utils/subscriptionDowngradeFlow";
 import * as Haptics from "expo-haptics";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   Check,
   Clock,
@@ -813,11 +811,7 @@ function UpgradeScreenContent({
 
   return (
     <View style={styles.container}>
-      <StandardHeader 
-        title="Upgrade Plan" 
-        centered
-        leading={<BackButton />}
-      />
+      <Stack.Screen options={{ title: "Upgrade Plan", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
 
       <ScrollView
         contentContainerStyle={[

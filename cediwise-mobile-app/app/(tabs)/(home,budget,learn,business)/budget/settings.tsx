@@ -12,7 +12,7 @@ import { useAppToast } from '@/hooks/useAppToast';
 import { useAuth } from '@/hooks/useAuth';
 import { clearOnboardingLocalCache } from '@/utils/onboardingState';
 import * as Haptics from 'expo-haptics';
-import { useRouter } from 'expo-router';
+import { Stack, useRouter } from 'expo-router';
 import { ListGroup, PressableFeedback, Separator } from 'heroui-native';
 import { ChevronRight, Sparkles, Trash2 } from 'lucide-react-native';
 import { formatCurrency } from '@/utils/formatCurrency';
@@ -94,7 +94,7 @@ export default function BudgetSettingsScreen() {
   if (!user?.id) {
     return (
       <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
-        <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
+        <Stack.Screen options={{ title: "Budget Settings", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
         <View className="px-5 py-4" style={{ paddingTop: headerPadding }}>
           <Text className="text-slate-400 mt-8 text-center">Sign in to manage budget settings.</Text>
         </View>

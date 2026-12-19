@@ -15,10 +15,8 @@ import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppDialog } from "@/components/AppDialog";
-import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { FeatureErrorBoundary } from "@/components/FeatureErrorBoundary";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   filterAndSortVaultDeposits,
   VaultDepositListItem,
@@ -208,14 +206,14 @@ function VaultScreenInner() {
 
   return (
     <View className="flex-1 bg-black">
-      <Stack.Screen options={{ headerShown: false }} />
       <FeatureIntroSheet intro={FEATURE_INTROS["savings-vault"]} isOpen={vaultIntro.isOpen} onOpenChange={vaultIntro.onOpenChange} />
-      <StandardHeader
-        title="Savings Vault"
-        leading={<BackButton />}
-        centered
-        actions={[
-        <FeatureIntroButton key="intro" title="Savings Vault" onPress={vaultIntro.open} />,
+      <Stack.Screen options={{
+        title: "Savings Vault",
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+<FeatureIntroButton key="intro" title="Savings Vault" onPress={vaultIntro.open} />,
           <Pressable
             key="vault-starting-balance"
             onPress={openStartingBalanceDialog}
@@ -224,9 +222,10 @@ function VaultScreenInner() {
             accessibilityLabel="Set or edit starting balance"
             accessibilityRole="button">
             <Plus size={22} color="#000000" />
-          </Pressable>,
-        ]}
-      />
+          </Pressable>
+          ]}</View>
+        ),
+      }} />
       <RefreshStatus refreshing={refreshing} />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}

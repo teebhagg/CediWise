@@ -1,6 +1,5 @@
+import { Stack } from "expo-router";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { BackButton } from "@/components/BackButton";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import Markdown from "@ronradtke/react-native-markdown-display";
 import React from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -105,11 +104,7 @@ export default function PrivacyScreen() {
   const showOtpSunset = useAuthSunsetPhase() !== "before-announcement";
   return (
     <View style={styles.root}>
-      <StandardHeader
-        title="Privacy Policy"
-        leading={<BackButton />}
-        centered
-      />
+      <Stack.Screen options={{ title: "Privacy Policy", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
       <ScrollView
         contentContainerStyle={[
           styles.content,

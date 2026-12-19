@@ -9,7 +9,7 @@ import { HeaderFilterChip } from "@/components/header/HeaderFilterChip";
 import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { router } from "expo-router";
+import { Stack, router } from "expo-router";
 import { Dialog } from "heroui-native";
 import { CheckCircle2, ChevronRight, Info, LayoutTemplate } from "lucide-react-native";
 import React, { useCallback, useEffect, useState } from "react";
@@ -18,9 +18,7 @@ import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudget } from "@/hooks/useBudget";
@@ -31,7 +29,7 @@ import { log } from "@/utils/logger";
 import { reportError } from "@/utils/telemetry";
 import { formatAllocation } from "@/utils/reallocationEngine";
 import { supabase } from "@/utils/supabase";
-import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { getStandardHeaderBodyOffsetTop, getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const LIFE_STAGE_FILTERS: { value: LifeStage | "all"; label: string }[] = [
@@ -233,13 +231,8 @@ export default function BudgetTemplatesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-[#0A0A0A]">
       <FeatureIntroSheet intro={FEATURE_INTROS["budget-templates"]} isOpen={budgetTemplates.isOpen} onOpenChange={budgetTemplates.onOpenChange} />
-      <StandardHeader
-        title="Budget Templates"
-        leading={<BackButton />}
-        centered
-        bottom={lifeStageBottom}
-        actions={[<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />]}
-      />
+      <Stack.Screen options={{ title: "Budget Templates", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerRight: () => (<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />) }} />
+      <View style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>{lifeStageBottom}</View>
 
       <RefreshStatus refreshing={refreshing} />
       <FlashList

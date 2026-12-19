@@ -1,7 +1,6 @@
 import { AppDialog } from "@/components/AppDialog";
 import { AppTextField } from "@/components/AppTextField";
-import { BackButton } from "@/components/BackButton";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
 import { KeyboardCenteringScrollView } from "@/components/common/KeyboardCenteringScrollView";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useAppToast } from "@/hooks/useAppToast";
@@ -16,7 +15,7 @@ import { isUnchangedSMELegacyAmount } from "@/utils/smeLegacyEdit";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { calculateVAT, extractVAT } from "@/utils/vatEngine";
 import * as Haptics from "expo-haptics";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -496,18 +495,17 @@ export default function SMEBatchTransactionScreen() {
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : "height"}
     >
-      <StandardHeader
-        title={
-          isEditing
+      <Stack.Screen options={{
+        title: (isEditing
             ? editingDraft ? "Edit Draft" : "Edit Transaction"
             : draftItems.length > 0
               ? `Batch · ${draftItems.length} items`
-              : "New Transaction"
-        }
-        centered
-        leading={<BackButton />}
-        actions={[
-          <Pressable
+              : "New Transaction"),
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+<Pressable
             key="save"
             onPress={handleSaveAll}
             hitSlop={12}
@@ -517,9 +515,10 @@ export default function SMEBatchTransactionScreen() {
             className={`w-11 h-11 rounded-full items-center justify-center ${isSaving ? "bg-slate-700" : "bg-emerald-500"}`}
           >
             <Check color={isSaving ? "#94A3B8" : "#020617"} size={22} strokeWidth={2.5} />
-          </Pressable>,
-        ]}
-      />
+          </Pressable>
+          ]}</View>
+        ),
+      }} />
 
       <KeyboardCenteringScrollView
         contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}

@@ -1,5 +1,4 @@
 import { BackButton } from '@/components/BackButton';
-import { StandardHeader } from '@/components/CediWiseHeader';
 import { Card } from '@/components/Card';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { useAuth } from '@/hooks/useAuth';
@@ -9,7 +8,7 @@ import {
   verifyLocalEmailOtp,
 } from '@/utils/auth';
 import { routeAfterAuth } from '@/utils/authRouting';
-import { router } from 'expo-router';
+import { Stack, router } from 'expo-router';
 import { InputOTP, REGEXP_ONLY_DIGITS } from 'heroui-native';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, Text, TextInput, View } from 'react-native';
@@ -96,7 +95,7 @@ export default function DevEmailOtpScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-background">
-      {Platform.OS === 'ios' ? <StandardHeader title="Development email sign-in" leading={<BackButton />} /> : null}
+      <Stack.Screen options={{ title: "Development email sign-in", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} />
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1 }}

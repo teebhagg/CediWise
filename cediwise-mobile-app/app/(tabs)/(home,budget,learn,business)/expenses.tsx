@@ -21,11 +21,9 @@ import { confirmExpenseDelete } from "@/utils/expenseDeleteFlow";
 import { AddExpenseMenu } from "@/components/features/expenses/AddExpenseMenu";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { BackButton } from "@/components/BackButton";
 import { BatchTransactionModal } from "@/components/BatchTransactionModal";
 import { BudgetTransactionModal } from "@/components/BudgetTransactionModal";
 import { Card } from "@/components/Card";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useConnectivity } from "@/hooks/useConnectivity";
@@ -646,11 +644,10 @@ export default function ExpensesScreen() {
   if (!activeCycleId) {
     return (
       <>
-        <Stack.Screen options={{ headerShown: false }} />
         <View
           style={{ flex: 1, backgroundColor: "black" }}
           className="flex-1 bg-[#0A0A0A]">
-          <StandardHeader title="Expenses" leading={<BackButton />} centered />
+          <Stack.Screen options={{ title: "Expenses", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
           <View
             className="px-5 py-4"
             style={{ paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top) }}
@@ -720,17 +717,16 @@ export default function ExpensesScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ headerShown: false }} />
       <View
         style={{ flex: 1, backgroundColor: "black" }}
         className="flex-1 bg-[#0A0A0A]">
-        <StandardHeader
-          title="Expenses"
-          centered={true}
-          centeredSideWidth={EXPENSES_HEADER_SIDE_WIDTH}
-          leading={<BackButton />}
-          actions={[
-            isConnected === false && (
+        <Stack.Screen options={{
+        title: "Expenses",
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+isConnected === false && (
               <View
                 key="offline"
                 accessible
@@ -764,9 +760,10 @@ export default function ExpensesScreen() {
               key="add-menu"
               onBatchAdd={() => setShowBatchModal(true)}
               onSingleExpense={() => setShowAddModal(true)}
-            />,
-          ]}
-        />
+            />
+          ]}</View>
+        ),
+      }} />
 
         <KeyboardAvoidingView enabled={Platform.OS === "ios" && keyboardVisible} behavior="padding" style={{ flex: 1 }}>
         <View className="flex-1 px-5" style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top), paddingBottom: Platform.OS === "ios" && keyboardVisible ? 0 : exportFooterHeight }}>

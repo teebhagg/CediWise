@@ -7,15 +7,14 @@
  * and a next-module CTA.
  */
 
-import { BackButton } from "@/components/BackButton";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { LEVEL_COLORS, LEVEL_LABELS, MODULES } from "@/constants/literacy";
 import { FlashList } from "@shopify/flash-list";
 import { useProgress } from "@/hooks/useProgress";
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import {
   Award,
   BookOpen,
@@ -220,7 +219,7 @@ export default function ModuleCompleteScreen() {
   if (!module) {
     return (
       <View style={styles.root}>
-        <StandardHeader title="Module Complete" leading={<BackButton />} centered />
+        <Stack.Screen options={{ title: "Module Complete", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
         <View style={{ paddingTop: headerPadding, paddingHorizontal: 24 }}>
           <Text style={styles.errorText}>Module not found</Text>
         </View>
@@ -249,7 +248,11 @@ export default function ModuleCompleteScreen() {
 
   return (
     <View style={styles.root}>
-      <StandardHeader title="Module Complete" leading={<BackButton />} centered />
+      <Stack.Screen options={{
+        title: "Module Complete",
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+      }} />
       <Confetti />
 
       <ScrollView

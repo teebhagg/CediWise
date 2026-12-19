@@ -13,7 +13,7 @@ import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefr
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { ButtonText } from "@/components/ButtonText";
 import { useAuth } from "@/hooks/useAuth";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -37,8 +37,7 @@ import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
   ExpandedHeader,
-  StandardHeader,
-} from "@/components/CediWiseHeader";
+  } from "@/components/CediWiseHeader";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import { waitWhile } from "@/utils/waitWhile";
 import Animated from "react-native-reanimated";
@@ -142,10 +141,16 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
     return (
       <View style={styles.container}>
         {/* Without a business there is nothing to expand, so the header stays collapsed. */}
-        <StandardHeader
-          title="Business Setup"
-          actions={[connectivityIndicator]}
-        />
+        <Stack.Screen options={{
+        title: "Business Setup",
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+connectivityIndicator
+          ]}</View>
+        ),
+      }} />
         <RefreshStatus refreshing={refreshing} />
         <Animated.ScrollView
           contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}

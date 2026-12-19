@@ -3,20 +3,18 @@ import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroShee
 import { FEATURE_INTROS } from "@/constants/featureIntros";
 import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { ProgressRing } from "@/components/ProgressRing";
 import { SalaryInput } from "@/components/SalaryInput";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfileVitals } from "@/hooks/useProfileVitals";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { KeyboardAvoidingView, Linking, Platform, ScrollView, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { PayeVerificationSection } from "@/components/features/salary/PayeVerificationSection";
 import { computeGhanaTax2026Monthly } from "@/utils/ghanaTax";
 import { formatCurrency } from "@/utils/formatCurrency";
@@ -123,12 +121,16 @@ export default function SalaryCalculatorScreen() {
       style={{ flex: 1, backgroundColor: "black" }}
       className="flex-1 bg-background">
       <FeatureIntroSheet intro={FEATURE_INTROS["salary-calculator"]} isOpen={salaryCalculator.isOpen} onOpenChange={salaryCalculator.onOpenChange} />
-      <StandardHeader
-        title="Tax & salary calculator"
-        centered
-        leading={<BackButton />}
-        actions={[<FeatureIntroButton key="intro" title="Tax and salary calculator" onPress={salaryCalculator.open} />]}
-      />
+      <Stack.Screen options={{
+        title: "Tax & salary calculator",
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+<FeatureIntroButton key="intro" title="Tax and salary calculator" onPress={salaryCalculator.open} />
+          ]}</View>
+        ),
+      }} />
 
       <KeyboardAvoidingView
         className="flex-1 bg-background"

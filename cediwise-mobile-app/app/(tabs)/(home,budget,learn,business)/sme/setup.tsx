@@ -6,13 +6,12 @@
 import { AppTextField } from "@/components/AppTextField";
 import { BusinessCategoryBottomSheet } from "@/components/BusinessCategoryBottomSheet";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { StandardHeader, DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
+import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { BUSINESS_CATEGORIES_DATA } from "@/types/sme";
 import type { BusinessCategoryValue } from "@/types/sme";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import {
   Briefcase,
   Check,
@@ -108,11 +107,7 @@ export default function SMESetupScreen() {
       style={styles.container}
       behavior={"padding"}
     >
-      <StandardHeader
-        title="Business Setup"
-        centered
-        leading={<BackButton />}
-      />
+      <Stack.Screen options={{ title: "Business Setup", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
 
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}

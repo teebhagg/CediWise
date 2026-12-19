@@ -1,9 +1,7 @@
-import { BackButton } from "@/components/BackButton";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import {
   DEFAULT_STANDARD_HEIGHT,
-  StandardHeader,
-} from "@/components/CediWiseHeader";
+  } from "@/components/CediWiseHeader";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useConnectivity } from "@/hooks/useConnectivity";
@@ -12,7 +10,7 @@ import { isOnline } from "@/utils/connectivity";
 import { supabase } from "@/utils/supabase";
 import { FEEDBACK_SOURCE_MOBILE_APP } from "@/constants/feedback";
 import Constants from "expo-constants";
-import { router } from "expo-router";
+import { Stack, router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Bug, Lightbulb, MessageCircle, Star } from "lucide-react-native";
 import { recordFullFeedbackScreenSubmitted } from "@/utils/feedbackPromptStorage";
@@ -186,7 +184,7 @@ export default function FeedbackScreen() {
       className="flex-1 bg-black"
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <StandardHeader title="Send feedback" centered leading={<BackButton />} />
+      <Stack.Screen options={{ title: "Send feedback", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
       <ScrollView
         className="flex-1"
         contentContainerStyle={{

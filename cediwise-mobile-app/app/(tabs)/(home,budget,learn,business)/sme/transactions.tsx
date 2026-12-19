@@ -1,3 +1,4 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 import { PullRefreshControl } from "@/components/common/PullRefresh";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
@@ -6,15 +7,12 @@ import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
  * Filtering, date range, CSV export, and AI actions grounded in the business context.
  */
 
-import { BackButton } from "@/components/BackButton";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { NativeDateSelection } from "@/components/common/NativeDateSelection";
 import { Card } from "@/components/Card";
 import { CediCalendarPickerModal } from "@/components/CediCalendarPickerModal";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { SmeAddMenu } from "@/components/features/sme/SmeAddMenu";
 import { SegmentedControl, type SegmentOption } from "@/components/common/SegmentedControl";
-import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
 import { Pressable } from "@/components/PlatformPressable";
 import {
   type DatePreset,
@@ -31,10 +29,12 @@ import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import type { PaymentMethod, SMETransaction } from "@/types/sme";
 import { PAYMENT_METHOD_LABELS } from "@/types/sme";
 import { exportSMETransactionsCSV } from "@/utils/smeExport";
-import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
+import { getStandardHeaderBodyOffsetTop, getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { waitWhile } from "@/utils/waitWhile";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { InputGroup } from "heroui-native";
 import {
   ArrowDownRight,
@@ -83,8 +83,6 @@ import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context"
 
 const ICON_MUTED = "#64748B";
 const ICON_ACTIVE = "#6EE7B7";
-const TX_HEADER_SIDE_WIDTH = 128;
-const TASK_STRIP_HEIGHT = 64;
 
 const PAYMENT_METHOD_ORDER: PaymentMethod[] = [
   "cash",
@@ -190,6 +188,9 @@ function FilterChip({
     </Pressable>
   );
 }
+
+const TX_HEADER_SIDE_WIDTH = 128;
+const TASK_STRIP_HEIGHT = 64;
 
 export default function TransactionsScreen() {
   const router = useRouter();
@@ -877,7 +878,34 @@ export default function TransactionsScreen() {
 
   return (
     <View style={styles.container}>
-      <StandardHeader
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{
+        title: "Transactions",
+        headerLargeTitle: false,
+        headerBackButtonDisplayMode: "minimal",
+        headerRight: () => (
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+          <Pressable
+            key="filters"
+            accessibilityRole="button"
+            accessibilityLabel="Filters and sort"
+            accessibilityHint="Transaction type, date range, category, payment method, and sort order"
+            hitSlop={8}
+            onPress={openFiltersSheet}
+            style={styles.headerAction}
+          >
+            <ListFilter
+              color={filters.activeFilterCount > 0 ? ICON_ACTIVE : "#94A3B8"}
+              size={20}
+            />
+          </Pressable>,
+          <SmeAddMenu
+            key="add"
+            onAddEntries={() => router.push("/sme/batch-transaction")}
+            onPasteMomo={() => router.push("/sme/import-momo-text")}
+            onScanReceipt={() => router.push("/sme/scan-receipt")}
+          />]}</View>
+        ),
+      }} /> : <StandardHeader
         title="Transactions"
         centered
         centeredSideWidth={TX_HEADER_SIDE_WIDTH}
@@ -918,7 +946,18 @@ export default function TransactionsScreen() {
             onScanReceipt={() => router.push("/sme/scan-receipt")}
           />,
         ]}
-      />
+      />}
+      {usesIOS26NativeHeader() && taskPattern ? (
+        <View style={[styles.headerStrip, { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }]}>
+          <SuggestionStrip
+            title={taskPattern.description}
+            subtitle={`${taskPattern.count}× in ${taskPattern.windowDays} days · about ${formatGHS(taskPattern.medianAmount)} each`}
+            actionLabel={suggestionButtonLabel(taskPattern)}
+            onAct={() => router.push({ pathname: "/sme/batch-transaction", params: suggestionRouteParams(taskPattern) })}
+            onDismiss={taskDismiss}
+          />
+        </View>
+      ) : null}
 
       <RefreshStatus refreshing={refreshing} />
       <FlatList
@@ -926,7 +965,7 @@ export default function TransactionsScreen() {
         keyExtractor={(item) => item.id}
         renderItem={renderTransaction}
         contentContainerStyle={{
-          paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top, { bottomHeight: taskPattern ? TASK_STRIP_HEIGHT : 0 }),
+          paddingTop: usesIOS26NativeHeader() ? (taskPattern ? 12 : getStandardHeaderBodyOffsetTop(insets.top)) : getStandardHeaderWithBottomBodyOffsetTop(insets.top, { bottomHeight: taskPattern ? TASK_STRIP_HEIGHT : 0 }),
           paddingHorizontal: 20,
           paddingBottom: insets.bottom + 120,
           gap: 12,

@@ -1,6 +1,5 @@
 import { BackButton } from "@/components/BackButton";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
@@ -13,7 +12,7 @@ import { useProgress } from "@/hooks/useProgress";
 import type { Lesson } from "@/types/literacy";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   BookOpen,
   CheckCircle2,
@@ -210,7 +209,7 @@ export default function ModuleOverviewScreen() {
   if (!module) {
     return (
       <View style={styles.errorContainer}>
-        {Platform.OS === "ios" ? <StandardHeader title="Module not found" leading={<BackButton />} /> : null}
+        {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Module not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
         <Text style={styles.errorText}>Module not found</Text>
         {Platform.OS !== "ios" ? <BackButton /> : null}
       </View>

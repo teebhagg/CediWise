@@ -1,7 +1,6 @@
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
@@ -24,7 +23,7 @@ import { useProgressStore } from "@/stores/progressStore";
 import { QuizAttemptInsights } from "@/components/features/literacy/QuizAttemptInsights";
 import type { LessonContent } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
-import { router, useLocalSearchParams } from "expo-router";
+import { Stack, router, useLocalSearchParams } from "expo-router";
 import { CheckCircle2, MessageCircle } from "lucide-react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
@@ -254,7 +253,7 @@ function LessonScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={styles.root}>
-        {Platform.OS === "ios" ? <StandardHeader title="Lesson not found" leading={<BackButton />} /> : null}
+        {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Lesson not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
         <View style={styles.notFound}>
           <Text style={styles.notFoundText}>Lesson not found</Text>
           {Platform.OS !== "ios" ? <BackButton /> : null}

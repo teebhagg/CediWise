@@ -1,5 +1,6 @@
-import { BackButton } from "@/components/BackButton";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
@@ -9,7 +10,7 @@ import { parseSMEAmountText } from "@/utils/smeMoMoTextImport";
 import { findSMEReceiptDuplicate } from "@/utils/smeReceiptDuplicate";
 import { calculateVAT } from "@/utils/vatEngine";
 import type { ImagePickerAsset } from "expo-image-picker";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useRef, useState } from "react";
 import { Alert, Image, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -135,7 +136,7 @@ export default function ScanReceiptScreen() {
 
   return (
     <View style={styles.root}>
-      <StandardHeader title="Scan receipt" leading={<BackButton />} centered />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Scan receipt", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Scan receipt" leading={<BackButton />} centered />}
       <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + DEFAULT_STANDARD_HEIGHT + 16, paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <Text style={styles.heading}>Scan a receipt</Text>
         <Text style={styles.body}>Choose or take a photo, then review every field. No transaction is saved until you confirm it in the next step.</Text>

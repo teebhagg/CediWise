@@ -1,10 +1,11 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { BackButton } from "@/components/BackButton";
 import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
 
 /** Budget writes in this save re-read the persisted state on a stale revision, then retry. */
 const retryBudgetWrite = <T,>(run: () => Promise<T>) =>
   retryOnStateRevisionChange(run, 3, () => useBudgetStore.getState().reload());
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { BUDGET_TEMPLATES } from "@/components/features/vitals/budgetTemplates";
 import {
   StepIncome,
@@ -68,7 +69,7 @@ import {
 import { markPostVitalsHomeFirstOnboarding } from "@/utils/tourSessionGuard";
 import { readTourSeen } from "@/utils/tourStorage";
 import * as Haptics from "expo-haptics";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Keyboard, Platform, Text, View, useWindowDimensions } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -1153,7 +1154,7 @@ export default function VitalsWizard() {
   // ─── No user ────────────────────────────────────────────────────────────────
   if (noUser) {
     return (
-      <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: "#000000" }}>
+      <SafeAreaView edges={usesIOS26NativeHeader() ? [] : ["top"]} style={{ flex: 1, backgroundColor: "#000000" }}>
         <View
           style={{
             flex: 1,
@@ -1181,7 +1182,7 @@ export default function VitalsWizard() {
 
   if (!draftHydrated) {
     return (
-      <SafeAreaView edges={["top"]} style={{ flex: 1, backgroundColor: "#000000" }}>
+      <SafeAreaView edges={usesIOS26NativeHeader() ? [] : ["top"]} style={{ flex: 1, backgroundColor: "#000000" }}>
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24 }}>
           <Text
             accessibilityLiveRegion="polite"
@@ -1200,8 +1201,12 @@ export default function VitalsWizard() {
 
   // ─── Main wizard ─────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView edges={Platform.OS === "ios" ? ["top"] : []} style={{ flex: 1, backgroundColor: "#000000" }}>
-      <StandardHeader
+    <SafeAreaView edges={Platform.OS === "ios" && !usesIOS26NativeHeader() ? ["top"] : []} style={{ flex: 1, backgroundColor: "#000000" }}>
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: (editMode ? "Edit budget profile" : "Set up your budget"), headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true, headerLeft: () => (editMode && !loading ? <BackButton onPress={goBack} /> : undefined) , headerRight: () => (isLastStep ? null : (
+          <Pressable onPress={handleSkip} accessibilityRole="button" accessibilityLabel={skipLabel}>
+            <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 13 }}>{skipLabel}</Text>
+          </Pressable>
+        )) }} /> : <StandardHeader
         title={editMode ? "Edit budget profile" : "Set up your budget"}
         leading={editMode ? <BackButton onPress={goBack} /> : undefined}
         centered
@@ -1218,9 +1223,9 @@ export default function VitalsWizard() {
             </Text>
           </Pressable>,
         ]}
-      />
+      />}
       {/* Clears the transparent header. */}
-      <View style={{ height: Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : insets.top + 64 }} />
+      {usesIOS26NativeHeader() ? null : <View style={{ height: Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : insets.top + 64 }} />}
 
       {/* Progress bar */}
       <View style={{ height: 3, backgroundColor: "rgba(16,185,129,0.18)" }}>

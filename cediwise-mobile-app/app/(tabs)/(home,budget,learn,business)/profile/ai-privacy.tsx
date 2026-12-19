@@ -2,10 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { ActivityIndicator, ScrollView, Text, View } from "react-native";
 import { ShieldCheck } from "lucide-react-native";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { BackButton } from "@/components/BackButton";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
+import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { Pressable } from "@/components/PlatformPressable";
 import { Card } from "@/components/Card";
@@ -99,11 +98,7 @@ export default function AIPrivacyScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <StandardHeader
-        title="AI privacy"
-        leading={<BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace("/profile"))} />}
-        centered
-      />
+      <Stack.Screen options={{ title: "AI privacy", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} />
       <ScrollView contentContainerStyle={{ padding: 20, gap: 16, paddingTop: getStandardHeaderBodyOffsetTop(insets.top, DEFAULT_STANDARD_HEIGHT), paddingBottom: insets.bottom + 40 }}>
         <Card tone="accent" padding="md" className="gap-3">
           <View className="flex-row items-center gap-2">

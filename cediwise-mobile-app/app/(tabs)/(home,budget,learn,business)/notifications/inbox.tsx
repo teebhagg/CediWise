@@ -1,9 +1,10 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { Button } from '@/components/PlatformButton';
-import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { useAuth } from "@/hooks/useAuth";
 import { useAppToast } from "@/hooks/useAppToast";
@@ -12,7 +13,7 @@ import {
   type AnnouncementInboxItem,
 } from "@/stores/notificationsStore";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { router } from "expo-router";
+import { Stack, router } from "expo-router";
 import * as Haptics from "expo-haptics";
 
 import { ChevronRight, Inbox, Megaphone } from "lucide-react-native";
@@ -124,11 +125,11 @@ export default function AnnouncementInboxScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <StandardHeader
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Announcements", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader
         title="Announcements"
         leading={<BackButton />}
         centered
-      />
+      />}
 
       <RefreshStatus refreshing={refreshing} />
       {loading && items.length === 0 ? (

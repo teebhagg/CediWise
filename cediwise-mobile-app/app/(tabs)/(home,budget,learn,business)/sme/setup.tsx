@@ -1,3 +1,6 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader, DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
 /**
  * SME Ledger - Business Setup
  * First-time setup wizard for creating an SME profile.
@@ -6,13 +9,11 @@
 import { AppTextField } from "@/components/AppTextField";
 import { BusinessCategoryBottomSheet } from "@/components/BusinessCategoryBottomSheet";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { StandardHeader, DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { BUSINESS_CATEGORIES_DATA } from "@/types/sme";
 import type { BusinessCategoryValue } from "@/types/sme";
 import * as Haptics from "expo-haptics";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import {
   Briefcase,
   Check,
@@ -108,11 +109,11 @@ export default function SMESetupScreen() {
       style={styles.container}
       behavior={"padding"}
     >
-      <StandardHeader
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Business Setup", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader
         title="Business Setup"
         centered
         leading={<BackButton />}
-      />
+      />}
 
       <ScrollView
         contentContainerStyle={[styles.scrollContent, { paddingTop: 10 }]}

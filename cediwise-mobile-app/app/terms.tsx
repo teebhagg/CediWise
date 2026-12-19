@@ -1,6 +1,8 @@
-import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { BackButton } from "@/components/BackButton";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 import { StandardHeader } from "@/components/CediWiseHeader";
+import { BackButton } from "@/components/BackButton";
+import { Stack } from "expo-router";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import Markdown from "@ronradtke/react-native-markdown-display";
 import { ScrollView, StyleSheet, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -109,15 +111,15 @@ export default function TermsScreen() {
   const insets = useSafeAreaInsets();
   return (
     <View style={styles.root}>
-      <StandardHeader
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Terms of Service", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : <StandardHeader
         title="Terms of Service"
         leading={<BackButton />}
         centered
-      />
+      />}
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
+          { paddingTop: usesIOS26NativeHeader() ? 16 : getStandardHeaderBodyOffsetTop(insets.top) },
         ]} {...headerScrollIndicator}>
         <Markdown style={markdownStyles}>{termsContent}</Markdown>
       </ScrollView>

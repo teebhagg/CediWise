@@ -1,6 +1,7 @@
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import {
@@ -8,7 +9,7 @@ import {
   QUIZ_COMPARISON_TIMEOUT_MS,
 } from "@/utils/literacyAttemptQueryState";
 import { supabase } from "@/utils/supabase";
-import { useLocalSearchParams } from "expo-router";
+import { Stack, useLocalSearchParams } from "expo-router";
 import { Sparkles } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
@@ -270,7 +271,7 @@ export default function LiteracyScoreboardScreen() {
 
   return (
     <View className="flex-1 bg-slate-950">
-      <StandardHeader title="Quiz comparison" leading={<BackButton />} centered />
+      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Quiz comparison", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Quiz comparison" leading={<BackButton />} centered />}
       <ScrollView
         contentContainerStyle={{
           paddingHorizontal: 20,

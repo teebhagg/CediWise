@@ -26,6 +26,7 @@ import {
   type HeaderControlSpec,
 } from "@/components/header/headerTypes";
 import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
 import { useIOSHeaderRegistration } from "@/contexts/IOSHeaderCoordinatorContext";
 import { getExpandedHeaderCollapseRange } from "@/utils/headerMotion";
@@ -653,9 +654,12 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
   const totalExpandedH = insets.top + expandedHeight + bottomH;
   const totalStandardH = insets.top + standardHeight + bottomH;
 
+  // The native tab title only replaces this header on iOS 26+. Older iOS keeps it.
+  const nativeTabHeader = nativeTabTitle && usesIOS26NativeHeader();
+
   useIOSHeaderRegistration({
-    visible: !nativeTabTitle,
-    nativeTabTitle,
+    visible: !nativeTabHeader,
+    nativeTabTitle: nativeTabHeader,
     title,
     collapsedTitle: collapsedTitle ?? title,
     leading: toHeaderControl(leading, 0, "leading", fallbackBack),
@@ -761,7 +765,7 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
     };
   }, [collapseRange, insets.top, reduceMotion, scrollY, standardHeight]);
 
-  if (Platform.OS === "ios" && isIOS26OrLater() && nativeTabTitle) {
+  if (nativeTabHeader) {
     const items: HeaderButtonSpec[] = [
       ...(refreshing
         ? [{

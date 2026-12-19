@@ -7,6 +7,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   users: "Users",
   subscriptions: "Subscriptions",
   "learning-data": "Learning Data",
+  "scam-game": "Real or Scam",
   lessons: "Lessons",
   new: "New",
   feedback: "Feedback",

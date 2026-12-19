@@ -183,7 +183,7 @@ export default function ProfileScreen() {
         Haptics.NotificationFeedbackType.Success,
       ).catch(() => { });
       await resetTourSeen();
-      router.dismissTo("/(tabs)");
+      router.dismissTo("/(tabs)/(home)");
       showSuccess(
         "Reset",
         "Onboarding state cleared locally and in your account. Home will reopen for fresh testing.",
@@ -224,7 +224,7 @@ export default function ProfileScreen() {
       if (user?.id) {
         await clearOnboardingLocalCache(user.id);
       }
-      router.dismissTo("/(tabs)");
+      router.dismissTo("/(tabs)/(home)");
       showSuccess(
         "Cleared",
         "App caches were cleared on this device while preserving auth state. Dev testing state is now clean.",

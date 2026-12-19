@@ -138,7 +138,7 @@ export default function SalaryCalculatorScreen() {
           className="flex-1"
           contentContainerStyle={{
             paddingHorizontal: 20,
-            paddingBottom: 40,
+            paddingBottom: insets.bottom + 40,
             paddingTop: getStandardHeaderBodyOffsetTop(insets.top),
           }}
           keyboardShouldPersistTaps="handled"

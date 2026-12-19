@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
@@ -84,12 +85,12 @@ export default function ThresholdScreen() {
       await sme.hydrate();
     } finally {
       await waitWhile(() => useSMELedgerStore.getState().isLoading, {
-        timeoutMs: 15_000,
+        timeoutMs: 6_000,
         intervalMs: 48,
       });
       const elapsed = Date.now() - start;
-      if (elapsed < 500) {
-        await new Promise<void>((r) => setTimeout(r, 500 - elapsed));
+      if (elapsed < 300) {
+        await new Promise<void>((r) => setTimeout(r, 300 - elapsed));
       }
       setRefreshing(false);
     }
@@ -152,6 +153,7 @@ export default function ThresholdScreen() {
         actions={[<FeatureIntroButton key="intro" title="Turnover Threshold" onPress={smeThreshold.open} />]}
       />
 
+      <RefreshStatus refreshing={refreshing} />
       <Animated.ScrollView
         onScroll={scrollHandler}
         scrollEventThrottle={16}

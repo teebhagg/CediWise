@@ -81,7 +81,7 @@ export default function BudgetSettingsScreen() {
         await AsyncStorage.multiRemove(keysToRemove);
       }
       await clearOnboardingLocalCache(user.id);
-      router.dismissTo("/(tabs)");
+      router.dismissTo("/(tabs)/(home)");
       showSuccess(
         "Cleared",
         "App caches were cleared on this device while preserving auth state. Dev testing state is now clean.",
@@ -171,7 +171,7 @@ export default function BudgetSettingsScreen() {
                       Haptics.NotificationFeedbackType.Success,
                     ).catch(() => { });
                     await resetTourSeen();
-                    router.dismissTo("/(tabs)");
+                    router.dismissTo("/(tabs)/(home)");
                     showSuccess(
                       "Reset",
                       "Onboarding state cleared locally and in your account. Home will reopen for fresh testing.",
@@ -284,7 +284,7 @@ export default function BudgetSettingsScreen() {
         }}
         onComplete={() => {
           setShowDeleteAllBudgetModal(false);
-          setTimeout(() => router.dismissTo('/(tabs)/budget'), 100);
+          setTimeout(() => router.dismissTo('/(tabs)/(budget)'), 100);
         }}
       />
     </View>

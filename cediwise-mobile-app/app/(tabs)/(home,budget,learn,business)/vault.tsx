@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
@@ -89,12 +90,12 @@ function VaultScreenInner() {
       await refreshFromRemote();
     } finally {
       await waitWhile(() => useVaultStore.getState().isLoading, {
-        timeoutMs: 15_000,
+        timeoutMs: 6_000,
         intervalMs: 48,
       });
       const elapsed = Date.now() - start;
-      if (elapsed < 500) {
-        await new Promise<void>((r) => setTimeout(r, 500 - elapsed));
+      if (elapsed < 300) {
+        await new Promise<void>((r) => setTimeout(r, 300 - elapsed));
       }
       setRefreshing(false);
     }
@@ -226,6 +227,7 @@ function VaultScreenInner() {
           </Pressable>,
         ]}
       />
+      <RefreshStatus refreshing={refreshing} />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={{ flex: 1 }}

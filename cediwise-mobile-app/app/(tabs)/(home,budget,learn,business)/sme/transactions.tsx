@@ -1,3 +1,5 @@
+import { PullRefreshControl } from "@/components/common/PullRefresh";
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 /**
  * SME Ledger - Transaction List
@@ -72,7 +74,6 @@ import {
   FlatList,
   Modal,
   Platform,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
@@ -219,12 +220,12 @@ export default function TransactionsScreen() {
       await hydrate();
     } finally {
       await waitWhile(() => useSMELedgerStore.getState().isLoading, {
-        timeoutMs: 15_000,
+        timeoutMs: 6_000,
         intervalMs: 48,
       });
       const elapsed = Date.now() - start;
-      if (elapsed < 500) {
-        await new Promise<void>((r) => setTimeout(r, 500 - elapsed));
+      if (elapsed < 300) {
+        await new Promise<void>((r) => setTimeout(r, 300 - elapsed));
       }
       setRefreshing(false);
     }
@@ -422,7 +423,7 @@ export default function TransactionsScreen() {
       <Pressable
         onPress={() =>
           router.push({
-            pathname: "/(sme)/transaction/[id]",
+            pathname: "/sme/transaction/[id]",
             params: { id: item.id },
           })
         }
@@ -888,7 +889,7 @@ export default function TransactionsScreen() {
                 title={taskPattern.description}
                 subtitle={`${taskPattern.count}× in ${taskPattern.windowDays} days · about ${formatGHS(taskPattern.medianAmount)} each`}
                 actionLabel={suggestionButtonLabel(taskPattern)}
-                onAct={() => router.push({ pathname: "/(sme)/batch-transaction", params: suggestionRouteParams(taskPattern) })}
+                onAct={() => router.push({ pathname: "/sme/batch-transaction", params: suggestionRouteParams(taskPattern) })}
                 onDismiss={taskDismiss}
               />
             </View>
@@ -912,13 +913,14 @@ export default function TransactionsScreen() {
           </Pressable>,
           <SmeAddMenu
             key="add"
-            onAddEntries={() => router.push("/(sme)/batch-transaction")}
-            onPasteMomo={() => router.push("/(sme)/import-momo-text")}
-            onScanReceipt={() => router.push("/(sme)/scan-receipt")}
+            onAddEntries={() => router.push("/sme/batch-transaction")}
+            onPasteMomo={() => router.push("/sme/import-momo-text")}
+            onScanReceipt={() => router.push("/sme/scan-receipt")}
           />,
         ]}
       />
 
+      <RefreshStatus refreshing={refreshing} />
       <FlatList
         data={filteredTransactions}
         keyExtractor={(item) => item.id}
@@ -931,12 +933,7 @@ export default function TransactionsScreen() {
         }}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor="#10B981"
-            colors={["#10B981"]}
-          />
+          <PullRefreshControl refreshing={refreshing} onRefresh={onRefresh} />
         }
         ListHeaderComponent={listHeader}
         ListEmptyComponent={

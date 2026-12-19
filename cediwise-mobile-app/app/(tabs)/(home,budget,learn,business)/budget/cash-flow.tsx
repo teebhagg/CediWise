@@ -95,10 +95,10 @@ export default function BudgetCashFlowScreen() {
 
   useEffect(() => {
     if (!SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED) {
-      router.replace("/(tabs)/budget");
+      router.replace("/(tabs)/(budget)");
       return;
     }
-    if (!canAccessBudget) router.replace("/(tabs)/budget");
+    if (!canAccessBudget) router.replace("/(tabs)/(budget)");
   }, [canAccessBudget, router]);
 
   useEffect(() => {

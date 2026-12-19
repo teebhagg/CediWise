@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefresh";
 import { useRouter, useFocusEffect, useIsFocused } from "expo-router";
@@ -5,10 +6,13 @@ import { useAnnouncementInboxStore } from "@/stores/notificationsStore";
 import { useBudgetStore } from "@/stores/budgetStore";
 import { useProfileVitalsStore } from "@/stores/profileVitalsStore";
 import { useVaultStore } from "@/stores/vaultStore";
-import { Bell, MessageSquareText, Plus, RefreshCw, Smartphone, WifiOff } from "lucide-react-native";
+import { Bell, MessageSquareText, Plus, RefreshCw, Smartphone, User, WifiOff } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
+import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
+import { NativeLargeTitleSubtitle } from "@/components/header/NativeTabStack";
+import type { HeaderButtonSpec } from "@/components/header/headerTypes";
 import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
 import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { Pressable } from "@/components/PlatformPressable";
@@ -186,7 +190,7 @@ export default function DashboardScreen() {
     isTourActive,
   } = useTourContext();
   const { setScrollRef } = useTourScrollRef();
-  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
+  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll({ nativeTabTitle: true });
   const inboxUnreadCount = useAnnouncementInboxStore((s) => s.unreadCount);
   const inboxUserId = useAnnouncementInboxStore((s) => s.loadedForUserId);
   const inboxError = useAnnouncementInboxStore((s) => s.lastError);
@@ -554,9 +558,88 @@ export default function DashboardScreen() {
     [router, user],
   );
 
+  const homeHeaderActions = [
+    isConnected === false && (
+      <View
+        key="offline"
+        className="mr-1 px-2 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 flex-row items-center gap-1">
+        <WifiOff size={12} color="#FCA5A5" />
+        <Text className="text-red-300 font-medium text-[10px]">Offline</Text>
+      </View>
+    ),
+    !authLoading && (
+      <Pressable
+        key="updates-inbox"
+        {...(inboxUnread > 0
+          ? { badge: inboxUnread > 99 ? "99+" : inboxUnread }
+          : null)}
+        onPress={() => router.push("/notifications/inbox")}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+        accessibilityLabel={
+          inboxUnread > 0
+            ? `Updates inbox, ${inboxUnread > 99 ? "more than 99" : inboxUnread} unread`
+            : "Updates inbox"
+        }
+        accessibilityRole="button">
+        <View style={styles.bellButtonWrap} collapsable={false}>
+          <View style={styles.bellIconButton}>
+            <Bell size={20} color="#E2E8F0" />
+          </View>
+          {inboxUnread > 0 ? (
+            <View pointerEvents="none" style={styles.bellBadge} accessibilityElementsHidden>
+              <Text className="text-white text-[10px] font-bold">
+                {inboxUnread > 99 ? "99+" : inboxUnread}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </Pressable>
+    ),
+    !authLoading && (
+      <Pressable
+        key="profile"
+        onPress={handleProfilePress}
+        style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
+        accessibilityRole="button"
+        accessibilityLabel="Open profile">
+        <View collapsable={false} style={{ position: "relative", width: 36, height: 36 }}>
+          <View style={styles.profileButton}>
+            <Avatar alt={user?.name ?? "User"} size="sm">
+              {user?.avatar && <Avatar.Image source={{ uri: user.avatar }} />}
+              <Avatar.Fallback>
+                {user?.avatar ? null : <User size={18} color="#E2E8F0" />}
+              </Avatar.Fallback>
+            </Avatar>
+          </View>
+        </View>
+      </Pressable>
+    ),
+  ].filter(Boolean);
+  const homeNativeActions: HeaderButtonSpec[] = [
+    ...(authLoading ? [] : [
+      {
+        id: "inbox",
+        accessibilityLabel: inboxUnread > 0 ? `Updates inbox, ${inboxUnread} unread` : "Updates inbox",
+        systemImage: "bell" as const,
+        badge: inboxUnread > 0 ? (inboxUnread > 99 ? "99+" : inboxUnread) : undefined,
+        onPress: () => router.push("/notifications/inbox"),
+      },
+    ]),
+    ...(authLoading ? [] : [
+      {
+        id: "profile",
+        accessibilityLabel: "Open profile",
+        systemImage: "person.crop.circle" as const,
+        onPress: handleProfilePress,
+      },
+    ]),
+  ];
+
+  const nativeHeader = Platform.OS === "ios" && isIOS26OrLater();
   return (
     <View style={styles.container} collapsable={false} className="flex-1 bg-background">
       <ExpandedHeader
+        nativeTabTitle
         scrollY={scrollY}
         title={headerTitle}
         collapsedTitle={headerCollapsedTitle}
@@ -564,63 +647,11 @@ export default function DashboardScreen() {
         expandedCentered={false}
         bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
         bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
-        actions={[
-          isConnected === false && (
-            <View
-              key="offline"
-              className="mr-1 px-2 py-1 rounded-full bg-rose-500/15 border border-rose-500/30 flex-row items-center gap-1">
-              <WifiOff size={12} color="#FCA5A5" />
-              <Text className="text-red-300 font-medium text-[10px]">Offline</Text>
-            </View>
-          ),
-          !authLoading && (
-            <Pressable
-              key="updates-inbox"
-              {...(inboxUnread > 0
-                ? { badge: inboxUnread > 99 ? "99+" : inboxUnread }
-                : null)}
-              onPress={() => router.push("/notifications/inbox")}
-              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-              accessibilityLabel={
-                inboxUnread > 0
-                  ? `Updates inbox, ${inboxUnread > 99 ? "more than 99" : inboxUnread} unread`
-                  : "Updates inbox"
-              }
-              accessibilityRole="button">
-              <View style={styles.bellButtonWrap} collapsable={false}>
-                <View style={styles.bellIconButton}>
-                  <Bell size={20} color="#E2E8F0" />
-                </View>
-                {inboxUnread > 0 ? (
-                  <View pointerEvents="none" style={styles.bellBadge} accessibilityElementsHidden>
-                    <Text className="text-white text-[10px] font-bold">
-                      {inboxUnread > 99 ? "99+" : inboxUnread}
-                    </Text>
-                  </View>
-                ) : null}
-              </View>
-            </Pressable>
-          ),
-          !authLoading && (
-            <Pressable
-              key="profile"
-              onPress={handleProfilePress}
-              style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}
-              accessibilityRole="button"
-              accessibilityLabel="Open profile">
-              <View collapsable={false} style={{ position: "relative", width: 36, height: 36 }}>
-                <View style={styles.profileButton}>
-                  <Avatar alt={user?.name ?? "User"} size="sm">
-                    {user?.avatar && <Avatar.Image source={{ uri: user.avatar }} />}
-                    <Avatar.Fallback>{user?.name?.charAt(0) ?? "U"}</Avatar.Fallback>
-                  </Avatar>
-                </View>
-              </View>
-            </Pressable>
-          ),
-        ].filter(Boolean)}
+        actions={homeHeaderActions}
+        nativeActions={usesIOS26NativeHeader() ? homeNativeActions : undefined}
       />
 
+      <RefreshStatus refreshing={refreshing} />
       <Animated.ScrollView
         ref={setScrollRef}
         onScroll={scrollHandler}
@@ -631,14 +662,14 @@ export default function DashboardScreen() {
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         className="flex-1"
         contentContainerStyle={{
-          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+          paddingTop: usesIOS26NativeHeader() ? 12 : getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
             expandedHeight,
             contentGap: 12,
           }),
           paddingBottom: Math.max(insets.bottom, 10) + 68 + 16,
           paddingHorizontal: 20,
         }}
-        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        contentInsetAdjustmentBehavior={usesIOS26NativeHeader() ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
         refreshControl={
           <PullRefreshControl
             pullY={pullY} scrollY={scrollY}
@@ -648,14 +679,21 @@ export default function DashboardScreen() {
         }
         showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
         <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+        <NativeLargeTitleSubtitle text={headerSubtitle} />
         <View className="bg-background gap-4">
-          <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
+          {nativeHeader && finance.suggestion ? (
+            <View style={{ paddingHorizontal: 0 }}>
+              <FinanceHeaderStrip finance={finance} inset={false} />
+            </View>
+          ) : (
+            <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
+          )}
           <AuthRecoveryReminder onVisibleChange={setRecoveryReminderVisible} />
           {cycleEnded ? (
             <Card tone="accent" padding="sm" className="gap-2">
               <Text className="text-emerald-100 font-semibold">Your budget cycle ended</Text>
               <Text className="text-slate-300 text-sm">Start a new cycle so new spending counts in the right month.</Text>
-              <PrimaryButton onPress={() => router.push("/(tabs)/budget" as never)}>Start new cycle</PrimaryButton>
+              <PrimaryButton onPress={() => router.push("/(tabs)/(budget)" as never)}>Start new cycle</PrimaryButton>
             </Card>
           ) : null}
           {whatsNew.display ? (

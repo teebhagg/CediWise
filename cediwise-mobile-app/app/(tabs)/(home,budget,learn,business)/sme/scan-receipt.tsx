@@ -130,7 +130,7 @@ export default function ScanReceiptScreen() {
         : "Manually entered from a receipt image. Verify details against the original receipt.",
     };
     useSMELedgerStore.getState().addToDraftBatch(draft);
-    router.replace("/(sme)/batch-transaction");
+    router.replace("/sme/batch-transaction");
   };
 
   return (

@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
@@ -240,6 +241,7 @@ export default function BudgetTemplatesScreen() {
         actions={[<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />]}
       />
 
+      <RefreshStatus refreshing={refreshing} />
       <FlashList
         data={filteredTemplates}
         keyExtractor={(t) => t.id}

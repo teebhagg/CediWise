@@ -370,6 +370,8 @@ export function useIOSHeaderRegistration(input: IOSHeaderConfigInput): void {
       navigation.setOptions({ headerShown: false });
       return;
     }
+    // Tab screens that own a native stack header set their own options (ExpandedHeader nativeTabTitle).
+    if (input.nativeTabTitle) return;
     // Tab routes share their parent stack screen's header, so inactive tabs must
     // never overwrite the selected tab's native header configuration. Routes in
     // a stack each own a header and can update their outgoing button geometry.
@@ -403,7 +405,7 @@ export function useIOSHeaderRegistration(input: IOSHeaderConfigInput): void {
       // Expanded titles are drawn by the Skia header overlay so their scale is
       // driven directly by the active scroll value.
       title: input.expandedTitle ? "" : input.title,
-      headerLargeTitleEnabled: false,
+      headerLargeTitleEnabled: input.nativeLargeTitle === true,
       headerTintColor: "#F8FAFC",
       headerTitleStyle: { color: "#F8FAFC" },
       headerLargeTitleStyle: { color: "#F8FAFC" },

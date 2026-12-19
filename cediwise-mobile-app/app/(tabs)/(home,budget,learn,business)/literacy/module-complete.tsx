@@ -236,7 +236,7 @@ export default function ModuleCompleteScreen() {
     if (nextModule) {
       router.replace(`/literacy/${nextModule.id}`);
     } else {
-      router.dismissTo("/(tabs)/literacy");
+      router.dismissTo("/(tabs)/(learn)");
     }
   };
 

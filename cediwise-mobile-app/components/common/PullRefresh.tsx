@@ -1,60 +1,39 @@
-import { BudgetPullRefreshIndicator } from "@/components/features/budget/BudgetPullRefreshIndicator";
 import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useConnectivity } from "@/hooks/useConnectivity";
-import { shouldStartBudgetRefreshOnRelease } from "@/utils/budgetPullRefreshModel";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { runPullRefresh } from "@/utils/pullRefreshGuard";
-import {
-  cloneElement,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactElement,
-  type ReactNode,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Platform,
   RefreshControl,
-  View,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
   type RefreshControlProps,
-  type ScrollViewProps,
 } from "react-native";
-import { Gesture, GestureDetector } from "react-native-gesture-handler";
-import {
-  runOnJS,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from "react-native-reanimated";
-
-/** Android drag distance is halved so the pull feels like the iOS rubber-band. */
-const ANDROID_PULL_RESISTANCE = 0.5;
+import { useSharedValue, type SharedValue } from "react-native-reanimated";
 
 type PullRefreshControlProps = RefreshControlProps & {
-  /** Pull distance read by `PullRefreshRow`. */
-  pullY: SharedValue<number>;
+  /** Kept for call-site compatibility; the native control does not report pull distance. */
+  pullY?: SharedValue<number>;
   /** Scroll offset, zero at the top. */
-  scrollY: SharedValue<number>;
+  scrollY?: SharedValue<number>;
 };
 
 /**
- * The app's one pull-to-refresh; `PullRefreshRow` draws the progress. iOS keeps
- * the native gesture. Android's native control cannot report pull distance, so a
- * pan gesture drives it there.
+ * The app's one pull-to-refresh. Uses the platform's native spinner on iOS and
+ * Android, with the offline guard applied to every pull.
  */
 export function PullRefreshControl({
-  pullY,
-  scrollY,
+  pullY: _pullY,
+  scrollY: _scrollY,
   onRefresh,
   refreshing,
   ...props
 }: PullRefreshControlProps) {
   const { isConnected } = useConnectivity();
   const { showInfo } = useAppToast();
+  const insets = useSafeAreaInsets();
   const connectedRef = useRef(isConnected);
   connectedRef.current = isConnected;
   // Briefly true after an offline pull so the native spinner is ended.
@@ -73,21 +52,13 @@ export function PullRefreshControl({
     });
   }, [onRefresh, showInfo]);
 
-  if (Platform.OS === "android") {
-    return (
-      <AndroidPullRefresh
-        {...props}
-        refreshing={refreshing}
-        onRefresh={guardedRefresh}
-        pullY={pullY}
-        scrollY={scrollY}
-      />
-    );
-  }
   return (
     <RefreshControl
-      tintColor={Platform.OS === "ios" ? "transparent" : PULL_REFRESH_EMERALD}
       {...props}
+      tintColor={"transparent"}
+      colors={Platform.OS === "android" ? ["transparent"] : [PULL_REFRESH_EMERALD]}
+      progressBackgroundColor="transparent"
+      progressViewOffset={Platform.OS === "android" ? (props.progressViewOffset ?? insets.top + 56) : undefined}
       refreshing={refreshing || stopping}
       onRefresh={guardedRefresh}
     />
@@ -95,80 +66,11 @@ export function PullRefreshControl({
 }
 
 /**
- * On Android `ScrollView` renders its refresh control around itself, passing the
- * outer style and the native scroll view as `children`.
+ * Retired: the pull pill is no longer drawn. Call sites keep rendering it so the
+ * native spinner remains the only pull-to-refresh indicator.
  */
-function AndroidPullRefresh({
-  pullY,
-  scrollY,
-  refreshing,
-  onRefresh,
-  enabled = true,
-  style,
-  children,
-}: PullRefreshControlProps & { children?: ReactNode }) {
-  // Finger travel already spent scrolling before the list reached the top.
-  const startY = useSharedValue(0);
-
-  const gesture = useMemo(() => {
-    const pan = Gesture.Pan()
-      .enabled(enabled && !refreshing)
-      .activeOffsetY(8)
-      .failOffsetY(-8)
-      .failOffsetX([-24, 24])
-      .onBegin(() => {
-        startY.set(0);
-      })
-      .onUpdate((event) => {
-        if (scrollY.get() > 0.5) {
-          startY.set(event.translationY);
-          pullY.set(0);
-          return;
-        }
-        pullY.set(
-          Math.max(0, (event.translationY - startY.get()) * ANDROID_PULL_RESISTANCE),
-        );
-      })
-      .onFinalize((_event, success) => {
-        if (
-          success &&
-          onRefresh &&
-          shouldStartBudgetRefreshOnRelease(pullY.get(), false)
-        ) {
-          runOnJS(onRefresh)();
-        }
-        pullY.set(withTiming(0, { duration: 220 }));
-      });
-    return Gesture.Simultaneous(pan, Gesture.Native());
-  }, [enabled, refreshing, onRefresh, pullY, scrollY, startY]);
-
-  return (
-    <View style={style}>
-      <GestureDetector gesture={gesture}>
-        {cloneElement(children as ReactElement<ScrollViewProps>, {
-          // The stretch effect would move content on top of the refresh row.
-          overScrollMode: "never",
-        })}
-      </GestureDetector>
-    </View>
-  );
-}
-
-/** Place as the first row of the scroll content. */
-export function PullRefreshRow({
-  pullY,
-  refreshing,
-}: {
-  pullY: SharedValue<number>;
-  refreshing: boolean;
-}) {
-  return (
-    <BudgetPullRefreshIndicator
-      pullY={pullY}
-      refreshing={refreshing}
-      refreshingLabel="Refreshing…"
-    />
-  );
+export function PullRefreshRow(_props: { pullY: SharedValue<number>; refreshing: boolean }) {
+  return null;
 }
 
 /** For lists without a Reanimated scroll handler. */
@@ -180,7 +82,6 @@ export function usePullRefreshScroll() {
       const { contentOffset, contentInset } = event.nativeEvent;
       const offset = contentOffset.y + (contentInset?.top ?? 0);
       scrollY.set(Math.max(0, offset));
-      // Android never overscrolls; its pull distance comes from the gesture.
       if (Platform.OS === "ios") pullY.set(Math.max(0, -offset));
     },
     [pullY, scrollY],

@@ -16,5 +16,5 @@ export default function BudgetIndex() {
     return null;
   }
 
-  return <Redirect href="/(tabs)/budget" />;
+  return <Redirect href="/(tabs)/(budget)" />;
 }

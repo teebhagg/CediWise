@@ -552,7 +552,7 @@ export default function VitalsWizard() {
         return;
       }
     }
-    router.dismissTo("/(tabs)");
+    router.dismissTo("/(tabs)/(home)");
   }, [user]);
 
   const goNext = useCallback(async () => {
@@ -1056,7 +1056,7 @@ export default function VitalsWizard() {
         if (editMode) {
           router.back();
         } else {
-          router.dismissTo("/(tabs)?fromVitals=1");
+          router.dismissTo("/(tabs)/(home)?fromVitals=1");
         }
 
         // Everything is saved. These must not block or fail the setup.

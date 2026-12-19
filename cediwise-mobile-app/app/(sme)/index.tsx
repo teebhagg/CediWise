@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -53,8 +54,10 @@ import {
 import { Card } from "@/components/Card";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import { VAT_EFFECTIVE_DATE_LABEL } from "@/utils/vatEngine";
+import type { HeaderButtonSpec } from "@/components/header/headerTypes";
+import { NativeLargeTitleSubtitle } from "@/components/header/NativeTabStack";
 
-export default function SMEDashboardScreen() {
+export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeTabTitle?: boolean } = {}) {
   const smeLedger = useFeatureIntro("sme-ledger", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   useAuth();
@@ -78,7 +81,7 @@ export default function SMEDashboardScreen() {
     }
   }, [sme, isConnected]);
 
-  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
+  const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll({ nativeTabTitle });
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -89,12 +92,12 @@ export default function SMEDashboardScreen() {
       await sme.hydrate({ force: true });
     } finally {
       await waitWhile(() => useSMELedgerStore.getState().isLoading, {
-        timeoutMs: 15_000,
+        timeoutMs: 6_000,
         intervalMs: 48,
       });
       const elapsed = Date.now() - start;
-      if (elapsed < 500) {
-        await new Promise<void>((r) => setTimeout(r, 500 - elapsed));
+      if (elapsed < 300) {
+        await new Promise<void>((r) => setTimeout(r, 300 - elapsed));
       }
       setRefreshing(false);
     }
@@ -122,7 +125,7 @@ export default function SMEDashboardScreen() {
   const listAction = (
     <Pressable
       key="tx-list"
-      onPress={() => router.push("/(sme)/transactions")}
+      onPress={() => router.push("/sme/transactions")}
       accessibilityRole="button"
       accessibilityLabel={`View ${sme.transactions.length} business transactions`}
       accessibilityHint="Opens the business transaction list."
@@ -139,12 +142,17 @@ export default function SMEDashboardScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={styles.container}>
-        <StandardHeader
-          title="Business Setup"
-          actions={[connectivityIndicator]}
-        />
+        {nativeTabTitle && usesIOS26NativeHeader() ? (
+          <ExpandedHeader scrollY={scrollY} title="Business Setup" nativeTabTitle />
+        ) : (
+          <StandardHeader
+            title="Business Setup"
+            actions={[connectivityIndicator]}
+          />
+        )}
+        <RefreshStatus refreshing={refreshing} />
         <Animated.ScrollView
-          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+          contentInsetAdjustmentBehavior={(nativeTabTitle && usesIOS26NativeHeader()) ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={{
@@ -170,7 +178,7 @@ export default function SMEDashboardScreen() {
             </Text>
 
             <PrimaryButton
-              onPress={() => router.push("/(sme)/setup")}
+              onPress={() => router.push("/sme/setup")}
               style={{ marginTop: 20 }}
             >
               Get Started
@@ -188,6 +196,7 @@ export default function SMEDashboardScreen() {
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={styles.container}>
         <ExpandedHeader
+          nativeTabTitle={nativeTabTitle}
           scrollY={scrollY}
           title="Business"
           collapsedTitle="Business"
@@ -201,13 +210,13 @@ export default function SMEDashboardScreen() {
           {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           contentContainerStyle={{
             flexGrow: 1,
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+            paddingTop: (nativeTabTitle && usesIOS26NativeHeader()) ? 12 : getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
               expandedHeight,
               contentGap: 12,
             }),
             paddingBottom: insets.bottom + 40,
           }}
-          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+          contentInsetAdjustmentBehavior={(nativeTabTitle && usesIOS26NativeHeader()) ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
           showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
           <View style={[styles.centered, { flex: 1 }]}>
             <Text style={styles.loadingText}>Loading business data...</Text>
@@ -225,21 +234,38 @@ export default function SMEDashboardScreen() {
         ? "#F59E0B"
         : "#10B981";
 
+  const smeNativeActions: HeaderButtonSpec[] = [
+    {
+      id: "intro",
+      accessibilityLabel: "Business ledger help",
+      systemImage: "questionmark.circle",
+      onPress: smeLedger.open,
+    },
+    {
+      id: "tx-list",
+      accessibilityLabel: `View ${sme.transactions.length} business transactions`,
+      systemImage: "doc.text",
+      onPress: () => router.push("/sme/transactions"),
+    },
+  ];
+
   return (
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.container}>
-      <FeatureIntroSheet intro={FEATURE_INTROS["sme-ledger"]} isOpen={smeLedger.isOpen} onOpenChange={smeLedger.onOpenChange} />
       <ExpandedHeader
+        nativeTabTitle={nativeTabTitle}
         scrollY={scrollY}
         title="Business"
         collapsedTitle="Business"
         subtitle={businessHeaderSubtitle}
         expandedCentered={false}
         iosSeparateActions
+        nativeActions={usesIOS26NativeHeader() ? smeNativeActions : undefined}
         actions={[<FeatureIntroButton key="intro" title="Business Ledger" onPress={smeLedger.open} />, connectivityIndicator, listAction]}
       />
 
+      <RefreshStatus refreshing={refreshing} />
       <Animated.ScrollView
         onScroll={scrollHandler}
         scrollEventThrottle={16}
@@ -248,7 +274,7 @@ export default function SMEDashboardScreen() {
         decelerationRate="fast"
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         contentContainerStyle={{
-          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+          paddingTop: (nativeTabTitle && usesIOS26NativeHeader()) ? 12 : getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
             expandedHeight,
             contentGap: 12,
           }),
@@ -257,7 +283,7 @@ export default function SMEDashboardScreen() {
           paddingBottom: Math.max(insets.bottom, 10) + 68 + 16,
           paddingHorizontal: 20,
         }}
-        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        contentInsetAdjustmentBehavior={(nativeTabTitle && usesIOS26NativeHeader()) ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
         refreshControl={
           <PullRefreshControl
             pullY={pullY} scrollY={scrollY}
@@ -268,11 +294,12 @@ export default function SMEDashboardScreen() {
         showsVerticalScrollIndicator={false} {...headerScrollIndicator}
       >
         <PullRefreshRow pullY={pullY} refreshing={refreshing} />
+        <NativeLargeTitleSubtitle text={businessHeaderSubtitle} />
         <View className="gap-4">
           <Pressable
       onPress={() => {
         if (sme.syncConflictTransactionId) {
-          router.push({ pathname: "/(sme)/transaction/[id]", params: { id: sme.syncConflictTransactionId } });
+          router.push({ pathname: "/sme/transaction/[id]", params: { id: sme.syncConflictTransactionId } });
         } else {
           void sme.syncNow();
         }
@@ -437,7 +464,7 @@ export default function SMEDashboardScreen() {
           </Card>
 
           {/* Threshold Monitoring */}
-          <Pressable onPress={() => router.push("/(sme)/threshold")}>
+          <Pressable onPress={() => router.push("/sme/threshold")}>
             <Card padding="sm">
               <View className="flex-row items-center gap-3 mb-3">
                 <View className="w-10 h-10 rounded-2xl items-center justify-center" style={{ backgroundColor: `${thresholdColor}15` }}>
@@ -510,11 +537,11 @@ export default function SMEDashboardScreen() {
           <View className="flex-row gap-3 mt-2">
             <SMEQuickAction
               type="income"
-              onPress={() => router.push({ pathname: "/(sme)/add-transaction", params: { type: "income" } })}
+              onPress={() => router.push({ pathname: "/sme/add-transaction", params: { type: "income" } })}
             />
             <SMEQuickAction
               type="expense"
-              onPress={() => router.push({ pathname: "/(sme)/batch-transaction", params: { type: "expense" } })}
+              onPress={() => router.push({ pathname: "/sme/batch-transaction", params: { type: "expense" } })}
             />
           </View>
 
@@ -522,6 +549,7 @@ export default function SMEDashboardScreen() {
         </View>
 
       </Animated.ScrollView>
+      <FeatureIntroSheet intro={FEATURE_INTROS["sme-ledger"]} isOpen={smeLedger.isOpen} onOpenChange={smeLedger.onOpenChange} />
     </View>
   );
 }

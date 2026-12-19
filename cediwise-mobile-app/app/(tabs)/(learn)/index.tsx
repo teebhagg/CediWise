@@ -43,6 +43,7 @@ import { useTourScrollRef } from "@/hooks/useTourScrollRef";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { NativeLargeTitleSubtitle } from "@/components/header/NativeTabStack";
 
 // ─── Main Tab Screen ──────────────────────────────────────────────────────────
 
@@ -55,7 +56,7 @@ export default function LiteracyScreen() {
   const progressAvailable = loadStatus === "loaded" || lastLoadedAt !== null;
   const progressLabel = loadStatus === "loading" ? "Loading progress…" : "Progress unavailable";
   const insets = useSafeAreaInsets();
-  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll({ nativeTabTitle: true });
 
   const renderModuleItem = useCallback(
     ({
@@ -100,6 +101,7 @@ export default function LiteracyScreen() {
   return (
     <View style={styles.root} collapsable={false}>
       <ExpandedHeader
+        nativeTabTitle
         scrollY={scrollY}
         title="Learn"
         subtitle="Financial literacy tailored for Ghana"
@@ -127,7 +129,7 @@ export default function LiteracyScreen() {
         contentContainerStyle={[
           styles.homeContent,
           {
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+            paddingTop: usesIOS26NativeHeader() ? 12 : getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
               expandedHeight,
               contentGap: 12,
             }),
@@ -135,8 +137,9 @@ export default function LiteracyScreen() {
             gap: 24,
           },
         ]}
-        contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
+        contentInsetAdjustmentBehavior={usesIOS26NativeHeader() ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
         showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
+        <NativeLargeTitleSubtitle text="Financial literacy tailored for Ghana" />
         <View style={{ gap: 24 }}>
           <ProgressLoadNotice
             loadStatus={loadStatus}

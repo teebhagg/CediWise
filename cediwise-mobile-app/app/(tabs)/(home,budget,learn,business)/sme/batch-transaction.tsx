@@ -249,7 +249,7 @@ export default function SMEBatchTransactionScreen() {
   }, []);
 
   const handleEditDraft = useCallback((tempId: string) => {
-    router.push({ pathname: "/(sme)/batch-transaction", params: { draftId: tempId } });
+    router.push({ pathname: "/sme/batch-transaction", params: { draftId: tempId } });
   }, [router]);
 
   const handleSaveAll = async () => {
@@ -757,7 +757,7 @@ export default function SMEBatchTransactionScreen() {
         <View className="mt-8 gap-4">
           {!isEditing && draftItems.length > 0 ? (
             <Pressable
-              onPress={() => router.push("/(sme)/scan-receipt")}
+              onPress={() => router.push("/sme/scan-receipt")}
               accessibilityRole="button"
               accessibilityLabel="Scan another receipt into this batch"
               className="flex-row items-center justify-center gap-2 py-4 rounded-2xl bg-slate-800/80 border border-slate-700/50"

@@ -6,10 +6,12 @@
 import SMEDashboardScreen from "@/app/(sme)/index";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useTierContext } from "@/contexts/TierContext";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import { Surface } from "heroui-native";
 import { Crown, Lock, ArrowRight } from "lucide-react-native";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+
+import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Card } from "@/components/Card";
 import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
@@ -26,10 +28,14 @@ export default function SMETabScreen() {
     : bundledPlanPrice("sme", "monthly");
 
   if (canAccessSME) {
-    return <SMEDashboardScreen />;
+    return <SMEDashboardScreen nativeTabTitle />;
   }
 
   return (
+    <>
+      {Platform.OS === "ios" && isIOS26OrLater() ? (
+        <Stack.Screen options={{ title: "Business", headerLargeTitle: true }} />
+      ) : null}
     <View style={[styles.container, { paddingTop: insets.top }]}>
       <ScrollView
         contentInsetAdjustmentBehavior="never"
@@ -79,6 +85,7 @@ export default function SMETabScreen() {
         </Text>
       </ScrollView>
     </View>
+    </>
   );
 }
 

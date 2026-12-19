@@ -74,7 +74,7 @@ export default function ImportMoMoTextScreen() {
   const addDraftsForReview = () => {
     const store = useSMELedgerStore.getState();
     drafts.forEach(({ value }) => store.addToDraftBatch(value));
-    router.replace("/(sme)/batch-transaction");
+    router.replace("/sme/batch-transaction");
   };
 
   return (

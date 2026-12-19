@@ -265,7 +265,7 @@ export default function TransactionDetailScreen() {
               /* ignore */
             }
             router.push({
-              pathname: "/(sme)/batch-transaction",
+              pathname: "/sme/batch-transaction",
               params: { editId: tx.id },
             });
           }}
@@ -283,7 +283,7 @@ export default function TransactionDetailScreen() {
           onPress={() => {
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
             router.push({
-              pathname: "/(sme)/batch-transaction",
+              pathname: "/sme/batch-transaction",
               params: logAgainRouteParams(tx),
             });
           }}

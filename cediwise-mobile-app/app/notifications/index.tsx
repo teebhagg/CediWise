@@ -15,7 +15,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, StatusBar, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-const defaultNextRoute = "/(tabs)";
+const defaultNextRoute = "/(tabs)/(home)";
 
 export default function NotificationsGateScreen() {
   const { user, isLoading } = useAuth();

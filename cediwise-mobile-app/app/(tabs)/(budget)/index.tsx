@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 import { AddDebtModal } from "@/components/AddDebtModal";
 import {
@@ -9,7 +10,6 @@ import { RolloverAllocationModal } from "@/components/RolloverAllocationModal";
 import { AIChatFAB } from "@/components/features/ai/AIChatFAB";
 import { BudgetExpensesCard } from "@/components/features/budget/BudgetExpensesCard";
 import { PullRefreshControl } from "@/components/common/PullRefresh";
-import { BudgetPullRefreshIndicator } from "@/components/features/budget/BudgetPullRefreshIndicator";
 import { BudgetPullSyncHint } from "@/components/features/budget/BudgetPullSyncHint";
 import { BudgetModals } from "@/components/features/budget/BudgetModals";
 import { BudgetOverviewCard } from "@/components/features/budget/BudgetOverviewCard";
@@ -76,6 +76,8 @@ import {
   filterEffectiveRecurringExpenses,
   toMonthlyEquivalentAmount,
 } from "@/utils/recurringHelpers";
+import type { HeaderButtonSpec } from "@/components/header/headerTypes";
+import { NativeLargeTitleSubtitle } from "@/components/header/NativeTabStack";
 
 function isOnboardingTourBlockingPullHint(params: {
   onboardingLoaded: boolean;
@@ -94,6 +96,21 @@ function isOnboardingTourBlockingPullHint(params: {
 
 const PULL_HINT_AFTER_TOUR_SCROLL_MS = 650;
 const PULL_HINT_AFTER_TOUR_DELAY_MS = 400;
+
+/**
+ * iOS 26 collapses the large title only when the ScrollView is the screen's first native
+ * view, as on Home, so no wrapper there; the ScrollView adjusts for the keyboard itself.
+ */
+function BudgetScrollContainer({ children }: { children: React.ReactNode }) {
+  if (usesIOS26NativeHeader()) return <>{children}</>;
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={{ flex: 1 }}>
+      {children}
+    </KeyboardAvoidingView>
+  );
+}
 
 export default function BudgetScreen() {
   const router = useRouter();
@@ -166,7 +183,7 @@ export default function BudgetScreen() {
   const insets = useSafeAreaInsets();
   const finance = useFinanceSuggestion("budget");
   const { scrollY, pullY, scrollHandler, expandedHeight, headerInsetTop } =
-    useExpandedHeaderScroll();
+    useExpandedHeaderScroll({ nativeTabTitle: true });
   const [pullHintActive, setPullHintActive] = useState(false);
   const pullHintPlayedRef = useRef(false);
   const { showSuccess, showError, showInfo } = useAppToast();
@@ -460,18 +477,44 @@ export default function BudgetScreen() {
     showPostVitalsSkeleton,
   ]);
 
+  const budgetNativeActions: HeaderButtonSpec[] = [
+    ...(hasUnreadableData ? [{
+      id: "unreadable",
+      accessibilityLabel: "Some changes couldn't be read. Open sync queue",
+      systemImage: "exclamationmark.triangle" as const,
+      onPress: () => router.push("/queue"),
+    }] : []),
+    ...(budget.pendingCount > 0 && !isSyncingVisible ? [{
+      id: "queue",
+      accessibilityLabel: `Sync queue, ${budget.pendingCount} pending`,
+      systemImage: "arrow.triangle.2.circlepath" as const,
+      badge: budget.pendingCount,
+      onPress: () => router.push("/queue"),
+    }] : []),
+    ...(user ? [{
+      id: "settings",
+      accessibilityLabel: "Budget settings",
+      systemImage: "gearshape" as const,
+      onPress: () => {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => { });
+        router.push("/budget/settings");
+      },
+    }] : []),
+  ];
+
   return (
     <View
+      collapsable={false}
       style={{ flex: 1, backgroundColor: "black" }}
       className="flex-1 bg-background">
       <ExpandedHeader
         scrollY={scrollY}
         title="Budget"
+        nativeTabTitle
         subtitle="Needs / Wants / Savings — payday-based."
         bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
         bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
-        refreshing={refreshing}
-        refreshTintColor={PULL_REFRESH_EMERALD}
+        nativeActions={usesIOS26NativeHeader() ? budgetNativeActions : undefined}
         actions={[
           isConnected === false && (
             <View
@@ -517,12 +560,11 @@ export default function BudgetScreen() {
         ].filter(Boolean)}
       />
 
-      <KeyboardAvoidingView
-        behavior={Platform.OS === "ios" ? "padding" : "height"}
-        style={{ flex: 1 }}
-        keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 0}>
+      <RefreshStatus refreshing={refreshing} />
+      <BudgetScrollContainer>
         <Animated.ScrollView
           ref={setScrollRef}
+          automaticallyAdjustKeyboardInsets={usesIOS26NativeHeader()}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           snapToOffsets={
@@ -535,16 +577,14 @@ export default function BudgetScreen() {
           {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           className="flex-1"
           contentContainerStyle={{
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
+            paddingTop: usesIOS26NativeHeader() ? 12 : getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
               expandedHeight,
               contentGap: 12,
             }),
             paddingBottom: insets.bottom + 100,
             paddingHorizontal: 20,
           }}
-          contentInsetAdjustmentBehavior={
-            getNativeHeaderScrollInsetAdjustmentBehavior()
-          }
+          contentInsetAdjustmentBehavior={usesIOS26NativeHeader() ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
           showsVerticalScrollIndicator={false}
           refreshControl={
             <PullRefreshControl
@@ -569,24 +609,9 @@ export default function BudgetScreen() {
                     showError("Error", "Failed to sync budget");
                   });
               }}
-              tintColor={
-                Platform.OS === "ios" ? "transparent" : PULL_REFRESH_EMERALD
-              }
-              colors={[PULL_REFRESH_EMERALD]}
               progressViewOffset={Platform.OS === "android" ? 60 : undefined}
             />
           }>
-          <BudgetPullRefreshIndicator
-            pullY={pullY}
-            loading={!!user && budgetLoading}
-            loadingLabel={
-              budgetLoading ? "Loading budget…" : derived.syncPillLabel
-            }
-            refreshing={
-              refreshing || syncRunningOnline || retryCountdownOnline
-            }
-            refreshingLabel={derived.syncPillLabel}
-          />
           <BudgetPullSyncHint
             active={
               pullHintActive &&
@@ -602,12 +627,14 @@ export default function BudgetScreen() {
               }
             }}
           />
+          <NativeLargeTitleSubtitle text="Needs / Wants / Savings — payday-based." />
           <View className="gap-4">
             {/* Onboarding: Personalize first (new users who haven't done vitals) */}
             {!!user &&
               !personalization.isLoading &&
               !personalization.setupCompleted &&
-              !personalization.hasProfile ? (
+              !personalization.hasProfile &&
+              !derived.activeCycle ? (
               <TourZone
                 stepKey="state1-budget-personalization"
                 name="Set up your budget foundation"
@@ -636,7 +663,13 @@ export default function BudgetScreen() {
             )}
 
             {/* Survive the Month: an estimate of spending room until payday. It needs an active budget cycle to mean anything, so it stays hidden without one. */}
-            <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
+            {usesIOS26NativeHeader() && finance.suggestion ? (
+              <View style={{ paddingHorizontal: 0 }}>
+                <FinanceHeaderStrip finance={finance} inset={false} />
+              </View>
+            ) : (
+              <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
+            )}
             {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED && !!user && !budget.isLoading && !!derived.activeCycleId && (
               <CashFlowWidget
                 visible
@@ -904,7 +937,7 @@ export default function BudgetScreen() {
             disabled={false}
           />
         ) : null}
-      </KeyboardAvoidingView>
+      </BudgetScrollContainer>
 
       <BudgetModals
         showAddCustomCategoryModal={modals.showAddCustomCategoryModal}

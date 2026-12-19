@@ -78,6 +78,7 @@ import { useProfileVitalsStore } from "@/stores/profileVitalsStore";
 import { useRecurringExpensesStore } from "@/stores/recurringExpensesStore";
 import { reportError } from "@/utils/telemetry";
 import { waitWhile } from "@/utils/waitWhile";
+import { withTimeout } from "@/utils/withTimeout";
 
 export function useBudgetScreenState() {
   const router = useRouter();
@@ -705,7 +706,7 @@ export function useBudgetScreenState() {
   const silentRefresh = async () => {
     try {
       await syncNow();
-      await hydrateFromRemote({ force: true });
+      await withTimeout(hydrateFromRemote({ force: true }), 8_000).catch(() => undefined);
       await profileVitals.refresh();
       await reload();
       await recalculateBudget();
@@ -718,8 +719,8 @@ export function useBudgetScreenState() {
     setRefreshing(true);
     const start = Date.now();
     try {
-      await syncNow(); // Sync the budget state with the remote
-      await hydrateFromRemote({ force: true }); // Hydrate the budget state from the remote
+      await withTimeout(syncNow(), 8_000).catch(() => undefined); // Sync the budget state with the remote
+      await withTimeout(hydrateFromRemote({ force: true }), 8_000).catch(() => undefined); // Hydrate the budget state from the remote
       await profileVitals.refresh(); // Refresh the profile vitals
       await reload(); // Reload the budget state
       await recalculateBudget(); // Recalculate the budget
@@ -736,12 +737,12 @@ export function useBudgetScreenState() {
               useProfileVitalsStore.getState().isLoading
             );
           },
-          { timeoutMs: 20_000, intervalMs: 48 },
+          { timeoutMs: 6_000, intervalMs: 48 },
         );
         // Ensure spinner is visible for at least 500ms so users see feedback
         const elapsed = Date.now() - start;
-        if (elapsed < 500) {
-          await new Promise((r) => setTimeout(r, 500 - elapsed));
+        if (elapsed < 300) {
+          await new Promise((r) => setTimeout(r, 300 - elapsed));
         }
       } catch (error) {
         reportError(error, {

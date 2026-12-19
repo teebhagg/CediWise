@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
@@ -145,7 +146,7 @@ export default function RecurringExpensesScreen() {
 
   useEffect(() => {
     if (!canAccessBudget) {
-      router.dismissTo("/(tabs)/budget");
+      router.dismissTo("/(tabs)/(budget)");
     }
   }, [canAccessBudget, router]);
 
@@ -629,6 +630,7 @@ export default function RecurringExpensesScreen() {
       <FeatureIntroSheet intro={FEATURE_INTROS["recurring"]} isOpen={recurring.isOpen} onOpenChange={recurring.onOpenChange} />
       <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />]} />
 
+      <RefreshStatus refreshing={refreshing} />
       <FlashList
         data={listData}
         renderItem={renderItem}

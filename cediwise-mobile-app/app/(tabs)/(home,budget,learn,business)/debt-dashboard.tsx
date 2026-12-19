@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { useAutoSyncOnFocus } from "@/hooks/useAutoSyncOnFocus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
@@ -90,7 +91,7 @@ export default function DebtDashboardScreen() {
         canAccessBudget,
       })
     ) {
-      router.dismissTo("/(tabs)/budget");
+      router.dismissTo("/(tabs)/(budget)");
     }
   }, [canAccessBudget, router, tierGateLoading, user?.id]);
 
@@ -117,12 +118,12 @@ export default function DebtDashboardScreen() {
       await refresh();
     } finally {
       await waitWhile(() => useDebtStore.getState().isLoading, {
-        timeoutMs: 15_000,
+        timeoutMs: 6_000,
         intervalMs: 48,
       });
       const elapsed = Date.now() - start;
-      if (elapsed < 500) {
-        await new Promise<void>((r) => setTimeout(r, 500 - elapsed));
+      if (elapsed < 300) {
+        await new Promise<void>((r) => setTimeout(r, 300 - elapsed));
       }
       setRefreshing(false);
     }
@@ -543,6 +544,7 @@ export default function DebtDashboardScreen() {
       />
       <FeatureIntroSheet intro={FEATURE_INTROS.debt} isOpen={debtIntro.isOpen} onOpenChange={debtIntro.onOpenChange} />
 
+      <RefreshStatus refreshing={refreshing} />
       <FlashList
         data={activeDebts}
         renderItem={renderItem}

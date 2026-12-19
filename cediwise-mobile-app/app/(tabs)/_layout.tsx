@@ -12,32 +12,33 @@ const TAB_COUNT = 4;
 const BUDGET_TAB_INDEX = 1;
 
 /**
- * iOS: system tab bar (UITabBarController) with SF Symbols. The onboarding tour step that
- * points at the Budget tab can't wrap a native tab item, so an invisible anchor is laid
- * over where that item sits in the bar.
+ * iOS: system tab bar (UITabBarController) with SF Symbols. Home is a nested native Stack
+ * group so its screen gets a native large title. The onboarding tour step that points at
+ * the Budget tab can't wrap a native tab item, so an invisible anchor is laid over it.
  */
 function IOSNativeTabs() {
   const { width } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const slot = width / TAB_COUNT;
 
+  // Pushed screens hide the bar natively (patches/react-native-screens).
+
   return (
     <>
-      {/* Each screen handles its own insets; prevent native tabs overriding its scroll view. */}
       <NativeTabs tintColor={TAB_TINT} blurEffect="systemChromeMaterialDark">
-        <NativeTabs.Trigger name="index" disableAutomaticContentInsets>
+        <NativeTabs.Trigger name="(home)" disableAutomaticContentInsets>
           <NativeTabs.Trigger.Icon sf="wallet.pass.fill" />
           <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="budget" disableAutomaticContentInsets>
+        <NativeTabs.Trigger name="(budget)" disableAutomaticContentInsets>
           <NativeTabs.Trigger.Icon sf="bolt.fill" />
           <NativeTabs.Trigger.Label>Budget</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="literacy" disableAutomaticContentInsets>
+        <NativeTabs.Trigger name="(learn)" disableAutomaticContentInsets>
           <NativeTabs.Trigger.Icon sf="book.fill" />
           <NativeTabs.Trigger.Label>Learn</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
-        <NativeTabs.Trigger name="sme" disableAutomaticContentInsets>
+        <NativeTabs.Trigger name="(business)" disableAutomaticContentInsets>
           <NativeTabs.Trigger.Icon sf="briefcase.fill" />
           <NativeTabs.Trigger.Label>Business</NativeTabs.Trigger.Label>
         </NativeTabs.Trigger>
@@ -64,55 +65,61 @@ function IOSNativeTabs() {
   );
 }
 
-function TabLayoutContent() {
-  if (Platform.OS === "ios") {
-    return <IOSNativeTabs />;
-  }
+function ClassicTabs() {
+  return (
+    <Tabs
+      tabBar={(props) => {
+        // Screens pushed inside a tab cover the bar, as they did on the root stack.
+        const nested = props.state.routes[props.state.index]?.state;
+        return (nested?.index ?? 0) > 0 ? null : <CustomTabBar {...props} />;
+      }}
+      screenOptions={{
+        headerShown: false,
+      }}>
+      <Tabs.Screen
+        name="(home)"
+        options={{
+          title: "Home",
+          tabBarIcon: ({ color, size }) => (
+            <Wallet color={color as string} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="(budget)"
+        options={{
+          title: "Budget",
+          tabBarIcon: ({ color, size }) => (
+            <Zap color={color as string} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="(learn)"
+        options={{
+          title: "Learn",
+          tabBarIcon: ({ color, size }) => (
+            <BookOpen color={color as string} size={size} />
+          ),
+        }}
+      />
+      <Tabs.Screen
+        name="(business)"
+        options={{
+          title: "Business",
+          tabBarIcon: ({ color, size }) => (
+            <BriefcaseBusiness color={color as string} size={size} />
+          ),
+        }}
+      />
+    </Tabs>
+  );
+}
 
+export default function TabLayout() {
   return (
     <>
-      <Tabs
-        tabBar={(props) => <CustomTabBar {...props} />}
-        screenOptions={{
-          headerShown: false,
-        }}>
-        <Tabs.Screen
-          name="index"
-          options={{
-            title: "Home",
-            tabBarIcon: ({ color, size }) => (
-              <Wallet color={color as string} size={size} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="budget"
-          options={{
-            title: "Budget",
-            tabBarIcon: ({ color, size }) => (
-              <Zap color={color as string} size={size} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="literacy"
-          options={{
-            title: "Learn",
-            tabBarIcon: ({ color, size }) => (
-              <BookOpen color={color as string} size={size} />
-            ),
-          }}
-        />
-        <Tabs.Screen
-          name="sme"
-          options={{
-            title: "Business",
-            tabBarIcon: ({ color, size }) => (
-              <BriefcaseBusiness color={color as string} size={size} />
-            ),
-          }}
-        />
-      </Tabs>
+      {Platform.OS === "ios" ? <IOSNativeTabs /> : <ClassicTabs />}
       {/* {showUpdateDialog && updateInfo && (
                 <UpdateDialog
                     visible={showUpdateDialog}
@@ -122,8 +129,4 @@ function TabLayoutContent() {
             )} */}
     </>
   );
-}
-
-export default function TabLayout() {
-  return <TabLayoutContent />;
 }

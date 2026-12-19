@@ -6,5 +6,5 @@ import { Redirect, useLocalSearchParams } from "expo-router";
  */
 export default function AddTransactionRedirect() {
   const params = useLocalSearchParams();
-  return <Redirect href={{ pathname: "/(sme)/batch-transaction", params }} />;
+  return <Redirect href={{ pathname: "/sme/batch-transaction", params }} />;
 }

@@ -95,7 +95,7 @@ export default function SMESetupScreen() {
       });
 
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      router.replace("/(sme)");
+      router.replace("/(tabs)/(business)");
     } catch {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
     } finally {

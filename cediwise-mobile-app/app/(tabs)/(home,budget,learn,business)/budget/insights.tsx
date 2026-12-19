@@ -210,7 +210,7 @@ export default function BudgetInsightsScreen() {
 
   useEffect(() => {
     if (!canAccessBudget) {
-      router.dismissTo("/(tabs)/budget");
+      router.dismissTo("/(tabs)/(budget)");
     }
   }, [canAccessBudget, router]);
 

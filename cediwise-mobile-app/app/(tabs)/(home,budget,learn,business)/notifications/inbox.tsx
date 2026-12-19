@@ -1,3 +1,4 @@
+import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
 import { Button } from '@/components/PlatformButton';
 import { BackButton } from "@/components/BackButton";
@@ -129,6 +130,7 @@ export default function AnnouncementInboxScreen() {
         centered
       />
 
+      <RefreshStatus refreshing={refreshing} />
       {loading && items.length === 0 ? (
         <View
           className="flex-1 items-center justify-center"

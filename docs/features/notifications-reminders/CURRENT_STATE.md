@@ -17,7 +17,7 @@ Post-auth notification gate lets a user enable or skip. Push registration stores
 
 ## 4. Screens, components, hooks, state, services, persistence
 
-- Screens: cediwise-mobile-app/app/notifications/index.tsx; inbox.tsx; profile controls in app/profile/index.tsx.
+- Screens: cediwise-mobile-app/app/notifications/index.tsx; inbox.tsx; profile controls in app/(tabs)/(home,budget,learn,business)/profile/index.tsx.
 - Client: services/notifications.ts; notificationMessages.ts; reminderScheduleLogic.ts; stores/notificationsStore.ts.
 - Backend/data: `profiles.notification_preferences` (new additive JSONB column), push_devices, announcement_campaigns, user_announcement_reads, scheduled_reminders; supabase/functions/generate-reminders and send-announcement.
 - Integrations: Expo Notifications/Push, device OS permissions, Supabase and notification deep links.
@@ -64,7 +64,7 @@ The implementation plan treats only an explicit `N-REMINDER=true` as consent and
 
 ## Source map
 
-cediwise-mobile-app/services/notifications.ts; services/reminderScheduleLogic.ts; stores/notificationsStore.ts; app/notifications/; app/profile/index.tsx; supabase/functions/generate-reminders/; supabase/functions/send-announcement/.
+cediwise-mobile-app/services/notifications.ts; services/reminderScheduleLogic.ts; stores/notificationsStore.ts; app/notifications/; app/(tabs)/(home,budget,learn,business)/profile/index.tsx; supabase/functions/generate-reminders/; supabase/functions/send-announcement/.
 
 ## Verification update — 2026-12-01
 

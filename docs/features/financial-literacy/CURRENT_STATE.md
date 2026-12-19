@@ -19,7 +19,7 @@ The Literacy tab lists modules, includes optional path cards for budgeting, pays
 
 ## 4. Screens, components, hooks, state, services, persistence
 
-- Routes: cediwise-mobile-app/app/(tabs)/literacy.tsx; app/literacy/[moduleId].tsx; lesson/[lessonId].tsx; path/[pathId].tsx; scoreboard.tsx; module-complete.tsx; glossary.tsx; calculator/[calcId].tsx; calculator/vat-v1.tsx; calculator/investment-v1.tsx.
+- Routes: cediwise-mobile-app/app/(tabs)/(learn)/index.tsx; app/(tabs)/(home,budget,learn,business)/literacy/[moduleId].tsx; lesson/[lessonId].tsx; path/[pathId].tsx; scoreboard.tsx; module-complete.tsx; glossary.tsx; calculator/[calcId].tsx; calculator/vat-v1.tsx; calculator/investment-v1.tsx.
 - State/hooks: stores/lessonsStore.ts, progressStore.ts; learning feature components under components/features/literacy/.
 - Data: lessons, user_lesson_progress, user_lesson_quiz_attempts, lesson_feedback, learning_streaks, literacy_events, live_tbill_rates. Content sources include root content/ and app-bundled cediwise-mobile-app/content/.
 - Admin: cediwise-dashboard/app/(dashboard)/learning-data/ and corresponding actions.
@@ -70,3 +70,11 @@ Confirm lesson version migration, quiz retakes/scoring, completion criteria, off
 
 See section 4 and docs/features/salary-and-tax/CURRENT_STATE.md; admin authorization concerns in docs/audits/SECURITY_AUDIT.md.
 
+
+## Real or Scam game (source added 2026-12-19)
+
+Observed in source; the migration and dashboard page are not deployed.
+
+- Route: `cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/literacy/real-or-scam.tsx`; scenarios in `constants/scamGame.ts` (five levels of ten, pass mark 7).
+- Results: queued on the phone (`utils/scamGameRuns.ts`), stored in `scam_game_runs` (`supabase/migrations/20261219090000_scam_game_runs.sql`), private to the owner under RLS.
+- Analytics: dashboard `/learning-data/scam-game`, through the service-role-only `get_scam_game_analytics`.

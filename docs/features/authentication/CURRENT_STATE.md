@@ -25,7 +25,7 @@
 
 ## 4. Screens, state, services, and persistence
 
-- Screens: `cediwise-mobile-app/app/auth/index.tsx`, `otp.tsx`, `name.tsx`, `callback.tsx`, `app/index.tsx`, `app/profile/index.tsx`.
+- Screens: `cediwise-mobile-app/app/auth/index.tsx`, `otp.tsx`, `name.tsx`, `callback.tsx`, `app/index.tsx`, `app/(tabs)/(home,budget,learn,business)/profile/index.tsx`.
 - Orchestration: `contexts/AuthContext.tsx`, `utils/authRouting.ts`, `hooks/useAuth.ts`, `hooks/useAuthRefresh.ts`.
 - Providers/services: `utils/auth.ts`, Supabase Auth, Firebase Phone Auth, Google Sign-In, Apple Authentication, `services/androidMoMoQueue.ts`, notification token cleanup, `utils/resetStoresOnLogout.ts`, `supabase/functions/delete-account/`.
 - Persistence: Native session tokens use Expo SecureStore; web session tokens use AsyncStorage. Other user financial caches are separate and are not cleared by token storage alone.
@@ -70,7 +70,7 @@ Confirm supported sign-in/recovery methods per platform, phone OTP rate limits a
 
 ## Source map
 
-`cediwise-mobile-app/utils/auth.ts`; `contexts/AuthContext.tsx`; `utils/authRouting.ts`; `app/auth/`; `app/profile/index.tsx`; `utils/resetStoresOnLogout.ts`; `supabase/functions/delete-account/`; `supabase/migrations/`.
+`cediwise-mobile-app/utils/auth.ts`; `contexts/AuthContext.tsx`; `utils/authRouting.ts`; `app/auth/`; `app/(tabs)/(home,budget,learn,business)/profile/index.tsx`; `utils/resetStoresOnLogout.ts`; `supabase/functions/delete-account/`; `supabase/migrations/`.
 
 ## Development-only local email OTP
 

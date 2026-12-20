@@ -27,6 +27,7 @@ import {
 } from "@/components/header/headerTypes";
 import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
 import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { NativeHeader } from "@/components/header/NativeHeader";
 import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
 import { useIOSHeaderRegistration } from "@/contexts/IOSHeaderCoordinatorContext";
@@ -198,6 +199,8 @@ function getNativeSystemImage(value: ReactNode): HeaderButtonSpec["systemImage"]
 function getHeaderLabel(element: React.ReactElement, key: string, side: "leading" | "action"): string {
   const props = element.props as { accessibilityLabel?: string; children?: ReactNode };
   if (props.accessibilityLabel?.trim()) return props.accessibilityLabel;
+  // The native toolbar replaces the element, so its own label has to be rebuilt here.
+  if (element.type === FeatureIntroButton) return `How ${(element.props as { title: string }).title} works`;
   const plainText = (value: ReactNode): string => {
     if (typeof value === "string" || typeof value === "number") return String(value);
     if (Array.isArray(value)) return value.map(plainText).filter(Boolean).join(" ");

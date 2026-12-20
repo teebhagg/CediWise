@@ -41,7 +41,7 @@ export default function AIPrivacyScreen() {
     }
     setLoading(true);
     const { data, error } = await supabase.from("ai_privacy_consents")
-      .select("policy_version,consented")
+      .select("policy_version,consented,ai_privacy_consent_events(event_type)")
       .eq("user_id", userId)
       .maybeSingle();
     setLoading(false);
@@ -51,7 +51,9 @@ export default function AIPrivacyScreen() {
     }
     setLoadError(null);
     // No stored row means AI assistance is on by default (matches checkAIConsent).
-    setConsented(data == null || (data.policy_version === POLICY_VERSION && data.consented === true));
+    // A 'default' row follows policy changes; only an explicit grant can go stale.
+    const event = data?.ai_privacy_consent_events as { event_type?: string } | null | undefined;
+    setConsented(data == null || (data.consented === true && (data.policy_version === POLICY_VERSION || event?.event_type === "default")));
   }, [userId]);
 
   useEffect(() => {

@@ -4,6 +4,7 @@ import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroBut
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
 import { useFeatureIntro } from "@/hooks/useFeatureIntro";
+import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
 import { IOSHeaderButton } from "@/components/header/IOSHeaderButton";
 import { BackButton } from '@/components/BackButton';
 import {
@@ -323,7 +324,8 @@ export default function BudgetInsightsScreen() {
         leading={<BackButton />}
         bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
         bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
-        nativeActions={insightsChartActions}
+        // Android has no room for three chart buttons beside a centred title; they sit above the chart.
+        nativeActions={Platform.OS === 'ios' ? insightsChartActions : undefined}
         actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]}
       />
 
@@ -373,6 +375,11 @@ export default function BudgetInsightsScreen() {
             ) : null}
 
             <View className="mt-6">
+              {Platform.OS === 'android' && presentation.status === 'exact' ? (
+                <View className="mb-3 flex-row justify-end gap-2">
+                  {chartButtons.map((button) => <AndroidNativeHeaderButton key={button.id} button={button} />)}
+                </View>
+              ) : null}
               {presentation.status === 'exact' ? (
                 <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                   <SpendingInsightsChart

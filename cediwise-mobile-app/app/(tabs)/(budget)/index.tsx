@@ -514,7 +514,9 @@ export default function BudgetScreen() {
             <Pressable
               key="queue"
               accessibilityRole="button"
-              accessibilityLabel={`Sync queue, ${budget.pendingCount} pending`}
+              accessibilityLabel={hasUnreadableData
+                ? "Some changes couldn't be read. Open sync queue"
+                : `Sync queue, ${budget.pendingCount} pending`}
               onPress={() => router.push("/queue")}
               className="w-9 h-9 rounded-full justify-center items-center bg-slate-500/10 border border-slate-400/20 active:bg-slate-500/20">
               <RefreshCw size={18} color={hasUnreadableData ? "#FCD34D" : budget.pendingCount > 0 ? "#FCA5A5" : "#94A3B8"} />

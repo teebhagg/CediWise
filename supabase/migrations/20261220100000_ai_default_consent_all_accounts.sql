@@ -2,22 +2,30 @@
 -- Give every existing and new account the default row. An explicit withdrawal is left as it is.
 -- The version must match AI_CONSENT_POLICY_VERSION; a policy change needs a new migration.
 
-WITH targets AS (
-  SELECT u.id FROM auth.users u
-  LEFT JOIN public.ai_privacy_consents c ON c.user_id = u.id
-  WHERE c.user_id IS NULL OR (c.consented AND c.policy_version <> '2026-12-17-v1')
-), events AS (
-  INSERT INTO public.ai_privacy_consent_events(user_id, policy_version, event_type)
-  SELECT id, '2026-12-17-v1', 'default' FROM targets
-  RETURNING id, user_id
-)
-INSERT INTO public.ai_privacy_consents(user_id, policy_version, consented, event_id)
-SELECT user_id, '2026-12-17-v1', true, id FROM events
-ON CONFLICT (user_id) DO UPDATE SET
-  policy_version = excluded.policy_version,
-  consented = excluded.consented,
-  event_id = excluded.event_id,
-  updated_at = now();
+DO $backfill$
+BEGIN
+  -- Holds back consent changes until the backfill commits, so a withdrawal made meanwhile
+  -- is applied after it rather than overwritten.
+  LOCK TABLE public.ai_privacy_consents IN SHARE ROW EXCLUSIVE MODE;
+
+  WITH targets AS (
+    SELECT u.id FROM auth.users u
+    LEFT JOIN public.ai_privacy_consents c ON c.user_id = u.id
+    WHERE c.user_id IS NULL OR (c.consented AND c.policy_version <> '2026-12-17-v1')
+  ), events AS (
+    INSERT INTO public.ai_privacy_consent_events(user_id, policy_version, event_type)
+    SELECT id, '2026-12-17-v1', 'default' FROM targets
+    RETURNING id, user_id
+  )
+  INSERT INTO public.ai_privacy_consents(user_id, policy_version, consented, event_id)
+  SELECT user_id, '2026-12-17-v1', true, id FROM events
+  ON CONFLICT (user_id) DO UPDATE SET
+    policy_version = excluded.policy_version,
+    consented = excluded.consented,
+    event_id = excluded.event_id,
+    updated_at = now();
+END;
+$backfill$;
 
 CREATE OR REPLACE FUNCTION public.add_default_ai_consent()
 RETURNS trigger

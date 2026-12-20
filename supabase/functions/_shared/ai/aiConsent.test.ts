@@ -1,3 +1,4 @@
+import { AI_CONSENT_POLICY_VERSION } from "./aiPolicy.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "./aiConsent.ts";
 
 function fakeSupabase(result: { data: unknown; error: unknown }) {
@@ -24,7 +25,9 @@ Deno.test("AI consent accepts only an explicit current-version grant", async () 
   if (oldGrant.consented || oldGrant.unavailable) throw new Error("Stale consent must not be accepted");
 
   const missing = await checkAIConsent(fakeSupabase({ data: null, error: null }), "user-1");
-  if (missing.consented || missing.unavailable) throw new Error("Missing consent must default to off");
+  if (!missing.consented || missing.unavailable || missing.eventId !== `default:${AI_CONSENT_POLICY_VERSION}`) {
+    throw new Error("Missing consent must default to on for the current policy");
+  }
 });
 
 Deno.test("AI consent lookup fails closed when the state store is unavailable", async () => {

@@ -23,6 +23,9 @@ export async function checkAIConsent(
     .maybeSingle();
 
   if (error) return { consented: false, unavailable: true, eventId: null };
+  // AI assistance is on by default: no stored row means the current policy applies.
+  // An explicit withdrawal writes a row with consented=false, which overrides this.
+  if (!data) return { consented: true, unavailable: false, eventId: `default:${AI_CONSENT_POLICY_VERSION}` };
   return {
     consented: data?.policy_version === AI_CONSENT_POLICY_VERSION && data?.consented === true,
     unavailable: false,

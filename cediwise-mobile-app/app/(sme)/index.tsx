@@ -13,7 +13,7 @@ import { PullRefreshControl, PullRefreshRow } from "@/components/common/PullRefr
 import { useSmeLedger } from "@/hooks/useSmeLedger";
 import { ButtonText } from "@/components/ButtonText";
 import { useAuth } from "@/hooks/useAuth";
-import { useRouter } from "expo-router";
+import { Stack, useRouter } from "expo-router";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -34,10 +34,8 @@ import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import {
-  DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
   ExpandedHeader,
-  StandardHeader,
 } from "@/components/CediWiseHeader";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
 import { waitWhile } from "@/utils/waitWhile";
@@ -49,7 +47,6 @@ import {
   getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
-  getStandardHeaderBodyOffsetTop,
   usesIOS26NativeHeader,
 } from "@/utils/screenHeaderInsets";
 import { Card } from "@/components/Card";
@@ -141,18 +138,14 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
   if (!sme.isLoading && !sme.profile) {
     return (
       <View style={styles.container}>
-        {/* Without a business there is nothing to expand, so the header stays collapsed. */}
-        <StandardHeader
-          title="Business Setup"
-          actions={[connectivityIndicator]}
-        />
+        <Stack.Screen options={{ headerShown: false }} />
         <RefreshStatus refreshing={refreshing} />
         <Animated.ScrollView
           contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           contentContainerStyle={{
-            paddingTop: getStandardHeaderBodyOffsetTop(insets.top) + 16,
+            paddingTop: insets.top + 16,
             paddingBottom: insets.bottom + 40,
             paddingHorizontal: 20,
           }}
@@ -167,6 +160,7 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
         >
           <PullRefreshRow pullY={pullY} refreshing={refreshing} />
           <View style={styles.setupContainer}>
+            {connectivityIndicator}
             <Briefcase color="#10B981" size={48} />
             <Text style={styles.setupTitle}>Set Up Your Business</Text>
             <Text style={styles.setupSubtitle}>
@@ -191,28 +185,12 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={styles.container}>
-        <ExpandedHeader
-          nativeTabTitle={nativeTabTitle}
-          scrollY={scrollY}
-          title="Business"
-          collapsedTitle="Business"
-          subtitle="Loading your data..."
-          expandedCentered={false}
-          actions={[connectivityIndicator]}
-        />
+        <Stack.Screen options={{ headerShown: false }} />
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
-          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
-          contentContainerStyle={{
-            flexGrow: 1,
-            paddingTop: (nativeTabTitle && usesIOS26NativeHeader()) ? 12 : getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-              expandedHeight,
-              contentGap: 12,
-            }),
-            paddingBottom: insets.bottom + 40,
-          }}
-          contentInsetAdjustmentBehavior={(nativeTabTitle && usesIOS26NativeHeader()) ? "automatic" : getNativeHeaderScrollInsetAdjustmentBehavior()}
+          contentContainerStyle={{ flexGrow: 1, paddingTop: insets.top, paddingBottom: insets.bottom + 40 }}
+          contentInsetAdjustmentBehavior="never"
           showsVerticalScrollIndicator={false} {...headerScrollIndicator}>
           <View style={[styles.centered, { flex: 1 }]}>
             <Text style={styles.loadingText}>Loading business data...</Text>
@@ -249,6 +227,7 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.container}>
+      {nativeTabTitle && <Stack.Screen options={{ headerShown: usesIOS26NativeHeader() }} />}
       <ExpandedHeader
         nativeTabTitle={nativeTabTitle}
         scrollY={scrollY}

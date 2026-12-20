@@ -1,0 +1,29 @@
+diff --git a/node_modules/react-native-screens/ios/RNSScreenStack.mm b/node_modules/react-native-screens/ios/RNSScreenStack.mm
+index 192f5d2..bceddf2 100644
+--- a/node_modules/react-native-screens/ios/RNSScreenStack.mm
++++ b/node_modules/react-native-screens/ios/RNSScreenStack.mm
+@@ -244,6 +244,24 @@ - (void)navigationController:(UINavigationController *)navigationController
+       willShowViewController:(UIViewController *)viewController
+                     animated:(BOOL)animated
+ {
++  // CediWise: screens pushed inside a tab hide the tab bar, sliding it with the transition.
++  // hidesBottomBarWhenPushed is ignored here because NativeTabs wraps each stack.
++  UITabBarController *tabs = navigationController.tabBarController;
++  NSUInteger depth = [navigationController.viewControllers indexOfObject:viewController];
++  if (@available(iOS 18.0, *)) {
++    if (tabs != nil && depth != NSNotFound) {
++      BOOL hide = depth > 0;
++      [tabs setTabBarHidden:hide animated:animated];
++      // A swipe back that is let go puts the bar back.
++      [navigationController.transitionCoordinator
++          notifyWhenInteractionChangesUsingBlock:^(id<UIViewControllerTransitionCoordinatorContext> context) {
++            if (context.isCancelled) {
++              [tabs setTabBarHidden:!hide animated:YES];
++            }
++          }];
++    }
++  }
++
+   if (![viewController.view isKindOfClass:[RNSScreenView class]]) {
+     // if the current view is a snapshot, config was already removed so we don't trigger the method
+     return;

@@ -6,14 +6,11 @@
 import SMEDashboardScreen from "@/app/(sme)/index";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useTierContext } from "@/contexts/TierContext";
-import { useRouter } from "expo-router";
-import { Surface } from "heroui-native";
+import { Stack, useRouter } from "expo-router";
 import { Crown, Lock, ArrowRight } from "lucide-react-native";
-import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
-import { DEFAULT_STANDARD_HEIGHT, ExpandedHeader } from "@/components/CediWiseHeader";
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Card } from "@/components/Card";
 import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
@@ -28,10 +25,7 @@ export default function SMETabScreen() {
     ? formatMobilePlanPrice(smePlan.monthly.amount_pesewas)
     : bundledPlanPrice("sme", "monthly");
 
-  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll({ nativeTabTitle: true });
-  const nativeHeader = usesIOS26NativeHeader();
-  // Enough scroll room for the header to collapse fully on a tall screen.
-  const { height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
 
   if (canAccessSME) {
     return <SMEDashboardScreen nativeTabTitle />;
@@ -39,13 +33,11 @@ export default function SMETabScreen() {
 
   return (
     <>
-      <ExpandedHeader nativeTabTitle scrollY={scrollY} title="Business" expandedCentered={false} />
+      <Stack.Screen options={{ headerShown: false }} />
     <View style={styles.container}>
       <Animated.ScrollView
-        onScroll={scrollHandler}
-        scrollEventThrottle={16}
-        contentInsetAdjustmentBehavior={nativeHeader ? "automatic" : "never"}
-        contentContainerStyle={[styles.scrollContent, !nativeHeader && { paddingTop: headerInsetTop + expandedHeight + 16, paddingBottom: 140, minHeight: windowHeight + expandedHeight - DEFAULT_STANDARD_HEIGHT }]}
+        contentInsetAdjustmentBehavior="never"
+        contentContainerStyle={[styles.scrollContent, { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 100 }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Hero */}

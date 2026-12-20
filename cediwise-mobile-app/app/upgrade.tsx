@@ -1,12 +1,11 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 /**
  * Upgrade Screen
  * Paystack in-app WebView (PaystackPop) for subscription payment.
  * Card and Mobile Money use this route's provider so the checkout modal stays route-scoped.
  */
 
+import { BackButton } from "@/components/BackButton";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { CancelPlanDialog } from "@/components/CancelPlanDialog";
 import { useTierContext } from "@/contexts/TierContext";
@@ -25,7 +24,7 @@ import {
 } from "@/utils/billingDowngradeErrors";
 import { runSubscriptionDowngrade } from "@/utils/subscriptionDowngradeFlow";
 import * as Haptics from "expo-haptics";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import {
   Check,
   Clock,
@@ -814,17 +813,17 @@ function UpgradeScreenContent({
 
   return (
     <View style={styles.container}>
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Upgrade Plan", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : <StandardHeader 
+      <StandardHeader 
         title="Upgrade Plan" 
         centered
         leading={<BackButton />}
-      />}
+      />
 
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent, 
           { 
-            paddingTop: usesIOS26NativeHeader() ? 16 : 140, // Android keeps the floating StandardHeader
+            paddingTop: 140, // Safe spacing under the floating StandardHeader
             paddingBottom: insets.bottom + 40 
           }
         ]}

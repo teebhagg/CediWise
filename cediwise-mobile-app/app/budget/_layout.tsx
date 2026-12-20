@@ -11,7 +11,7 @@ export default function BudgetLayout() {
       <Stack
         screenOptions={{
           headerShown: false,
-          contentStyle: { backgroundColor: 'black' },
+          contentStyle: { backgroundColor: '#000000' },
         }}
       >
         <Stack.Screen name="index" />
@@ -25,7 +25,7 @@ export default function BudgetLayout() {
           options={{
             animation: "default",
             gestureEnabled: true,
-            contentStyle: { backgroundColor: "#020617" },
+            contentStyle: { backgroundColor: "#000000" },
           }}
         />
       </Stack>

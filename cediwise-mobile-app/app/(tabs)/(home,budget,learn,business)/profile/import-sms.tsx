@@ -7,10 +7,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppTextField } from "@/components/AppTextField";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
+import { BackButton } from "@/components/BackButton";
 import { IosAutomationSetupCard } from "@/components/features/momo/IosAutomationSetupCard";
 import { IosShortcutImportCard } from "@/components/features/momo/IosShortcutImportCard";
 import { Card } from "@/components/Card";
-import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { getScanButtonState, PASTE_TOO_SHORT_MESSAGE } from "@/constants/smsImport";
@@ -670,13 +671,14 @@ export default function ImportSmsScreen() {
   };
 
   return <>
-    <Stack.Screen
-      options={{
-        title: "Import MoMo",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-        headerRight: () => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
+    <Stack.Screen options={{ headerShown: false }} />
+    <View className="flex-1 bg-black">
+      <StandardHeader
+        title="Import MoMo"
+        leading={<BackButton />}
+        centered
+        centeredSideWidth={HEADER_ACTIONS_WIDTH}
+        actions={[
           <Pressable
             key="how-to-import"
             accessibilityRole="button"
@@ -701,11 +703,9 @@ export default function ImportSmsScreen() {
                 <Cog color="#34D399" size={11} />
               </View>
             </View>
-          </Pressable>]}</View>
-        ),
-      }}
-    />
-    <View className="flex-1 bg-black">
+          </Pressable>,
+        ]}
+      />
       <KeyboardAwareScrollView className="px-5" contentContainerStyle={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top, DEFAULT_STANDARD_HEIGHT), paddingBottom: reviewItems.length > 0 ? 12 : insets.bottom + 36 }} keyboardShouldPersistTaps="handled" {...headerScrollIndicator}>
         <Card className="mb-5">
           <View className="flex-row items-center gap-3"><View className="h-12 w-12 items-center justify-center rounded-2xl bg-emerald-500/10"><ShieldCheck color={status.color} size={23} /></View><View className="flex-1"><Text className="text-base font-semibold text-white">{status.label}</Text><Text className="mt-1 text-sm leading-5 text-slate-400">{status.detail}</Text></View></View>

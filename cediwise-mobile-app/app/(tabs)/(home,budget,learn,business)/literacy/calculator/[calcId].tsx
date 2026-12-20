@@ -1,3 +1,4 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import {
   calculateBudget,
   calculateCashFlow,
@@ -15,7 +16,7 @@ import {
 import { BackButton } from "@/components/BackButton";
 import {
   DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
+  StandardHeader,
 } from "@/components/CediWiseHeader";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { useIsFocused, useLocalSearchParams } from "expo-router";
@@ -25,7 +26,6 @@ import { Pressable } from "@/components/PlatformPressable";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -252,11 +252,8 @@ export default function CalculatorScreen() {
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={{ flex: 1, backgroundColor: "black" }}>
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title={title}
-        subtitle="For educational purposes only"
-        centered={false}
         leading={<BackButton />}
       />
 
@@ -268,7 +265,6 @@ export default function CalculatorScreen() {
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
-          snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
           snapToEnd={false}
           decelerationRate="fast"
           {...getNativeExpandedHeaderSnapProps(expandedHeight)}
@@ -276,13 +272,11 @@ export default function CalculatorScreen() {
           contentContainerStyle={{
             paddingHorizontal: 20,
             paddingBottom: 40,
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-              expandedHeight,
-              contentGap: 12,
-            }),
+            paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
           }}
           contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
           keyboardShouldPersistTaps="handled" {...headerScrollIndicator}>
+          <Text className="text-slate-400 text-sm mt-1">For educational purposes only</Text>
           {calcId === "budget-builder-v1" && (
             <>
               <Text className="text-slate-300 mt-6 mb-2">

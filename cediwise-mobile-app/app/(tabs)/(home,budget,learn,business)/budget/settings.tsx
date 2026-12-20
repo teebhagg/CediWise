@@ -93,7 +93,7 @@ export default function BudgetSettingsScreen() {
 
   if (!user?.id) {
     return (
-      <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
+      <View style={{ flex: 1, backgroundColor: '#000000' }}>
         <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
         <View className="px-5 py-4" style={{ paddingTop: headerPadding }}>
           <Text className="text-slate-400 mt-8 text-center">Sign in to manage budget settings.</Text>
@@ -103,7 +103,7 @@ export default function BudgetSettingsScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: '#0A0A0A' }}>
+    <View style={{ flex: 1, backgroundColor: '#000000' }}>
       <StandardHeader title="Budget Settings" leading={<BackButton morphId="budget-settings" />} centered />
       <ScrollView
         className="px-5"

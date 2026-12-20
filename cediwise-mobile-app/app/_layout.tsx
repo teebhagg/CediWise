@@ -308,7 +308,7 @@ function AppShell() {
           <View style={{ flex: 1 }}>
         <ThemeProvider value={Platform.OS === "ios" ? DarkTheme : DefaultTheme}>
         <UpdateCheckProvider>
-        <Stack screenOptions={Platform.OS === "ios" ? { headerShown: false } : undefined}>
+        <Stack screenOptions={Platform.OS === "ios" ? { headerShown: false, contentStyle: { backgroundColor: "#000000" } } : { contentStyle: { backgroundColor: "#000000" } }}>
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen
             name="(tabs)"

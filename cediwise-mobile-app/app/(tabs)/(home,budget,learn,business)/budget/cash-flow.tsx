@@ -1,6 +1,7 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
-import { DEFAULT_EXPANDED_HEIGHT, ExpandedHeader } from "@/components/CediWiseHeader";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { useBudgetScreenState } from "@/components/features/budget/useBudgetScreenState";
 import { CashFlowSetupModal } from "@/components/features/budget/CashFlowSetupModal";
 import { SalaryResetModal } from "@/components/features/budget/SalaryResetModal";
@@ -108,15 +109,12 @@ export default function BudgetCashFlowScreen() {
   }, [forecast, posthog]);
 
   if (!SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED || !canAccessBudget) return null;
-  const headerPad = DEFAULT_EXPANDED_HEIGHT + insets.top + 16;
+  const headerPad = getStandardHeaderBodyOffsetTop(insets.top);
 
   return (
     <View style={{ flex: 1, backgroundColor: "black" }}>
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title="Survive the Month"
-        collapsedTitle="Cash flow"
-        expandedHeight={150}
         leading={<BackButton />}
         bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
         bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}

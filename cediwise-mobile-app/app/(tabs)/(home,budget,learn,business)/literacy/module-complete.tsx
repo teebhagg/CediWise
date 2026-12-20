@@ -1,6 +1,3 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 /**
  * Module Completion Celebration Screen
  * Route: /literacy/module-complete?moduleId=MOD-01
@@ -10,13 +7,15 @@ import { BackButton } from "@/components/BackButton";
  * and a next-module CTA.
  */
 
+import { BackButton } from "@/components/BackButton";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { LEVEL_COLORS, LEVEL_LABELS, MODULES } from "@/constants/literacy";
 import { FlashList } from "@shopify/flash-list";
 import { useProgress } from "@/hooks/useProgress";
 import * as Haptics from "expo-haptics";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import {
   Award,
   BookOpen,
@@ -221,7 +220,7 @@ export default function ModuleCompleteScreen() {
   if (!module) {
     return (
       <View style={styles.root}>
-        {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Module Complete", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Module Complete" leading={<BackButton />} centered />}
+        <StandardHeader title="Module Complete" leading={<BackButton />} centered />
         <View style={{ paddingTop: headerPadding, paddingHorizontal: 24 }}>
           <Text style={styles.errorText}>Module not found</Text>
         </View>
@@ -250,11 +249,7 @@ export default function ModuleCompleteScreen() {
 
   return (
     <View style={styles.root}>
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{
-        title: "Module Complete",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-      }} /> : <StandardHeader title="Module Complete" leading={<BackButton />} centered />}
+      <StandardHeader title="Module Complete" leading={<BackButton />} centered />
       <Confetti />
 
       <ScrollView

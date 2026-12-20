@@ -1,9 +1,8 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { BackButton } from "@/components/BackButton";
 import {
   DEFAULT_STANDARD_HEIGHT,
   StandardHeader,
 } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { AppTextField } from "@/components/AppTextField";
 import { Card } from "@/components/Card";
 import { KeyboardAwareScrollView } from "@/components/KeyboardAwareScrollView";
@@ -18,7 +17,7 @@ import {
   updateUserProfileName,
   type AuthProviderInfo,
 } from "@/utils/auth";
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 import { Mail, Phone } from "lucide-react-native";
 import type { ReactNode } from "react";
@@ -219,17 +218,11 @@ export default function EditProfileScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      {usesIOS26NativeHeader() ? <Stack.Screen
-        options={{
-          title: "Edit Profile",
-          headerLargeTitle: false,
-          headerBackButtonDisplayMode: "minimal",
-        }}
-      /> : <StandardHeader
+      <StandardHeader
         title="Edit Profile"
         centered
         leading={<BackButton onPress={handleBackPress} />}
-      />}
+      />
       <KeyboardAwareScrollView
         className="flex-1"
         contentContainerStyle={{

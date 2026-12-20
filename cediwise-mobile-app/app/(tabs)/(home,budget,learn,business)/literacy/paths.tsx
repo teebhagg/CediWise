@@ -7,19 +7,22 @@ import { router } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 
 export default function LearningPathsScreen() {
   const insets = useSafeAreaInsets();
   return (
+    <View className="flex-1 bg-black">
+    <StandardHeader title="Learning paths" leading={<BackButton />} centered />
     <ScrollView
-      className="flex-1 bg-slate-950"
+      className="flex-1 bg-black"
       contentContainerStyle={{
-        paddingTop: insets.top + 8,
+        paddingTop: getStandardHeaderBodyOffsetTop(insets.top),
         paddingBottom: insets.bottom + 24,
         paddingHorizontal: 20,
       }}
     >
-      <BackButton />
       <Text className="mt-5 text-2xl font-bold text-white">Choose a learning path</Text>
       <Text className="mt-2 text-slate-300">
         Optional guides. Skip any step or keep exploring lessons on your own.
@@ -45,5 +48,6 @@ export default function LearningPathsScreen() {
         ))}
       </View>
     </ScrollView>
+    </View>
   );
 }

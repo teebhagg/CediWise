@@ -6,12 +6,14 @@
 import SMEDashboardScreen from "@/app/(sme)/index";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useTierContext } from "@/contexts/TierContext";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Surface } from "heroui-native";
 import { Crown, Lock, ArrowRight } from "lucide-react-native";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSharedValue } from "react-native-reanimated";
+import { DEFAULT_EXPANDED_HEIGHT, ExpandedHeader } from "@/components/CediWiseHeader";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 
-import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Card } from "@/components/Card";
 import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
@@ -27,18 +29,19 @@ export default function SMETabScreen() {
     ? formatMobilePlanPrice(smePlan.monthly.amount_pesewas)
     : bundledPlanPrice("sme", "monthly");
 
+  const scrollY = useSharedValue(0);
+  const nativeHeader = usesIOS26NativeHeader();
+
   if (canAccessSME) {
     return <SMEDashboardScreen nativeTabTitle />;
   }
 
   return (
     <>
-      {Platform.OS === "ios" && isIOS26OrLater() ? (
-        <Stack.Screen options={{ title: "Business", headerLargeTitle: Platform.OS !== "ios", headerBackButtonDisplayMode: "minimal" }} />
-      ) : null}
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+      <ExpandedHeader nativeTabTitle scrollY={scrollY} title="Business" expandedCentered={false} />
+    <View style={[styles.container, { paddingTop: nativeHeader ? 0 : insets.top + DEFAULT_EXPANDED_HEIGHT }]}>
       <ScrollView
-        contentInsetAdjustmentBehavior="never"
+        contentInsetAdjustmentBehavior={nativeHeader ? "automatic" : "never"}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >

@@ -47,7 +47,7 @@ export function ErrorScreen({ title, message, actions, detail }: {
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: "#020617", justifyContent: "center", alignItems: "center", padding: 24 },
+  container: { flex: 1, backgroundColor: "#000000", justifyContent: "center", alignItems: "center", padding: 24 },
   icon: {
     width: 64, height: 64, borderRadius: 32, backgroundColor: "rgba(251,191,36,0.12)",
     alignItems: "center", justifyContent: "center", marginBottom: 20,

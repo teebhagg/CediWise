@@ -13,7 +13,6 @@ import { PullRefreshControl } from "@/components/common/PullRefresh";
 import { BudgetPullSyncHint } from "@/components/features/budget/BudgetPullSyncHint";
 import { BudgetModals } from "@/components/features/budget/BudgetModals";
 import { BudgetOverviewCard } from "@/components/features/budget/BudgetOverviewCard";
-import { BudgetPendingSyncCard } from "@/components/features/budget/BudgetPendingSyncCard";
 import { BudgetPersonalizationCard } from "@/components/features/budget/BudgetPersonalizationCard";
 import { BudgetQuickActions } from "@/components/features/budget/BudgetQuickActions";
 import { BudgetReallocationBanner } from "@/components/features/budget/BudgetReallocationBanner";
@@ -48,7 +47,7 @@ import type { OnboardingStatus } from "@/utils/onboardingState";
 import { isPostVitalsAwaitingHomeTour } from "@/utils/tourSessionGuard";
 import * as Haptics from "expo-haptics";
 import { useLocalSearchParams, useRouter, useFocusEffect } from "expo-router";
-import { Plus, Settings, WifiOff } from "lucide-react-native";
+import { RefreshCw, Plus, Settings, WifiOff } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardAvoidingView, Platform, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -212,7 +211,6 @@ export default function BudgetScreen() {
   }, [isConnected, budget.pendingCount, budget.syncNow]);
   const fromVitals = params.fromVitals === "1";
   const [initialSyncAttempted, setInitialSyncAttempted] = useState(false);
-  const [showPendingSyncCard, setShowPendingSyncCard] = useState(false);
   const initialSyncRanRef = useRef(false);
   const firstViewLoggedCycleIdRef = useRef<string | null>(null);
   const budgetTourTriggeredRef = useRef(false);
@@ -364,16 +362,6 @@ export default function BudgetScreen() {
     [],
   );
 
-  useEffect(() => {
-    const shouldShow = budget.pendingCount > 0 || budget.isSyncing;
-    if (!shouldShow) {
-      setShowPendingSyncCard(false);
-      return;
-    }
-    const id = setTimeout(() => setShowPendingSyncCard(true), 2500);
-    return () => clearTimeout(id);
-  }, [budget.isSyncing, budget.pendingCount]);
-
   const hasCategories = derived.cycleCategories.length > 0;
 
   /** Tour zones (budget-overview, budget-actions) exist only when content is shown. */
@@ -478,17 +466,15 @@ export default function BudgetScreen() {
   ]);
 
   const budgetNativeActions: HeaderButtonSpec[] = [
-    ...(hasUnreadableData ? [{
-      id: "unreadable",
-      accessibilityLabel: "Some changes couldn't be read. Open sync queue",
-      systemImage: "exclamationmark.triangle" as const,
-      onPress: () => router.push("/queue"),
-    }] : []),
-    ...(budget.pendingCount > 0 && !isSyncingVisible ? [{
+    ...(user ? [{
       id: "queue",
-      accessibilityLabel: `Sync queue, ${budget.pendingCount} pending`,
-      systemImage: "arrow.triangle.2.circlepath" as const,
-      badge: budget.pendingCount,
+      accessibilityLabel: hasUnreadableData
+        ? "Some changes couldn't be read. Open sync queue"
+        : `Sync queue, ${budget.pendingCount} pending`,
+      systemImage: hasUnreadableData
+        ? "exclamationmark.triangle" as const
+        : "arrow.triangle.2.circlepath" as const,
+      badge: budget.pendingCount > 0 ? budget.pendingCount : undefined,
       onPress: () => router.push("/queue"),
     }] : []),
     ...(user ? [{
@@ -524,24 +510,14 @@ export default function BudgetScreen() {
               <Text className="text-red-300 font-medium text-[10px]">Offline</Text>
             </View>
           ),
-          hasUnreadableData && (
-            <Pressable
-              key="unreadable"
-              accessibilityRole="button"
-              accessibilityLabel="Some changes couldn't be read. Open sync queue"
-              onPress={() => router.push("/queue")}
-              className="px-3 py-1.5 rounded-full bg-amber-500/15 border border-amber-500/30">
-              <Text className="text-amber-200 font-medium text-[10px]">Check sync</Text>
-            </Pressable>
-          ),
-          budget.pendingCount > 0 && !isSyncingVisible && (
+          !!user && (
             <Pressable
               key="queue"
+              accessibilityRole="button"
+              accessibilityLabel={`Sync queue, ${budget.pendingCount} pending`}
               onPress={() => router.push("/queue")}
-              className="px-3 py-1.5 rounded-full bg-rose-500/15 border border-rose-500/30">
-              <Text className="text-red-300 font-medium text-[10px]">
-                {`Sync: ${budget.pendingCount}`}
-              </Text>
+              className="w-9 h-9 rounded-full justify-center items-center bg-slate-500/10 border border-slate-400/20 active:bg-slate-500/20">
+              <RefreshCw size={18} color={hasUnreadableData ? "#FCD34D" : budget.pendingCount > 0 ? "#FCA5A5" : "#94A3B8"} />
             </Pressable>
           ),
           !!user && (
@@ -717,11 +693,6 @@ export default function BudgetScreen() {
               recurringCount={nextCycleRecurringSummary.items.length}
             />
 
-            <BudgetPendingSyncCard
-              visible={showPendingSyncCard}
-              isSyncing={syncRunningOnline}
-              onRetry={async () => budget.syncNow()}
-            />
 
             {!user ? (
               <Card>

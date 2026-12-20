@@ -1,6 +1,3 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -12,7 +9,7 @@ import { HeaderFilterChip } from "@/components/header/HeaderFilterChip";
 import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import { Dialog } from "heroui-native";
 import { CheckCircle2, ChevronRight, Info, LayoutTemplate } from "lucide-react-native";
 import React, { useCallback, useEffect, useState } from "react";
@@ -21,7 +18,9 @@ import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
 import { useBudget } from "@/hooks/useBudget";
@@ -32,7 +31,7 @@ import { log } from "@/utils/logger";
 import { reportError } from "@/utils/telemetry";
 import { formatAllocation } from "@/utils/reallocationEngine";
 import { supabase } from "@/utils/supabase";
-import { getStandardHeaderBodyOffsetTop, getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 
 const LIFE_STAGE_FILTERS: { value: LifeStage | "all"; label: string }[] = [
@@ -234,14 +233,13 @@ export default function BudgetTemplatesScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-[#0A0A0A]">
       <FeatureIntroSheet intro={FEATURE_INTROS["budget-templates"]} isOpen={budgetTemplates.isOpen} onOpenChange={budgetTemplates.onOpenChange} />
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Budget Templates", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true, headerRight: () => (<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />) }} /> : <StandardHeader
+      <StandardHeader
         title="Budget Templates"
         leading={<BackButton />}
         centered
         bottom={lifeStageBottom}
         actions={[<FeatureIntroButton key="intro" title="Budget Templates" onPress={budgetTemplates.open} />]}
-      />}
-      {usesIOS26NativeHeader() ? <View style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>{lifeStageBottom}</View> : null}
+      />
 
       <RefreshStatus refreshing={refreshing} />
       <FlashList
@@ -250,7 +248,7 @@ export default function BudgetTemplatesScreen() {
         renderItem={renderTemplateRow}
         contentContainerStyle={{
           paddingHorizontal: 20,
-          paddingTop: usesIOS26NativeHeader() ? 8 : getStandardHeaderWithBottomBodyOffsetTop(insets.top) + 8,
+          paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top) + 8,
           paddingBottom: 32,
           gap: 16,
         }}

@@ -539,7 +539,7 @@ export default function DebtDashboardScreen() {
         leading={<BackButton />}
         centered
         actions={[<FeatureIntroButton key="intro" title="Debt Dashboard" onPress={debtIntro.open} />]}
-        bottom={finance.suggestion ? <FinanceHeaderStrip finance={finance} /> : undefined}
+        bottom={finance.suggestion ? <View style={{ paddingTop: 8 }}><FinanceHeaderStrip finance={finance} /></View> : undefined}
         bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
       />
       <FeatureIntroSheet intro={FEATURE_INTROS.debt} isOpen={debtIntro.isOpen} onOpenChange={debtIntro.onOpenChange} />

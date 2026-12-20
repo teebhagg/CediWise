@@ -9,7 +9,6 @@ export { BudgetExpensesCard } from "./BudgetExpensesCard";
 export { BudgetHealthScoreCard } from "./BudgetHealthScoreCard";
 export { BudgetModals } from "./BudgetModals";
 export { BudgetOverviewCard } from "./BudgetOverviewCard";
-export { BudgetPendingSyncCard } from "./BudgetPendingSyncCard";
 export { BudgetPersonalizationCard } from "./BudgetPersonalizationCard";
 export { BudgetQuickActions } from "./BudgetQuickActions";
 export { BudgetReallocationBanner } from "./BudgetReallocationBanner";

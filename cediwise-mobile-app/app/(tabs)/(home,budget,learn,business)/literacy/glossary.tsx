@@ -1,3 +1,4 @@
+import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { DEFAULT_BOTTOM_HEIGHT } from "@/components/CediWiseHeader";
 /**
  * Financial Glossary Screen
@@ -13,7 +14,7 @@ import { BackButton } from "@/components/BackButton";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
+  StandardHeader,
 } from "@/components/CediWiseHeader";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import {
@@ -32,7 +33,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -213,7 +213,7 @@ export default function GlossaryScreen() {
   };
 
   const searchBar = (
-    <View style={{ width: "100%", paddingHorizontal: 20 }}>
+    <View style={{ width: "100%", paddingHorizontal: 20, paddingTop: 8 }}>
       <AppTextField
         containerClassName="w-full"
         prefixIcon={<Search size={16} color="#64748b" />}
@@ -245,11 +245,8 @@ export default function GlossaryScreen() {
       style={styles.root}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title="Financial Glossary"
-        subtitle={`${glossary.length} terms tailored for Ghana`}
-        centered={false}
         leading={<BackButton />}
         bottom={searchBar}
       />
@@ -282,7 +279,6 @@ export default function GlossaryScreen() {
         <AnimatedSectionList
           onScroll={scrollHandler}
           scrollEventThrottle={16}
-          snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
           snapToEnd={false}
           decelerationRate="fast"
           {...getNativeExpandedHeaderSnapProps(expandedHeight)}
@@ -299,10 +295,7 @@ export default function GlossaryScreen() {
           contentContainerStyle={[
             styles.listContent,
             {
-              paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-                expandedHeight,
-                contentGap: 60,
-              }),
+              paddingTop: getStandardHeaderWithBottomBodyOffsetTop(headerInsetTop),
             },
           ]}
           contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}

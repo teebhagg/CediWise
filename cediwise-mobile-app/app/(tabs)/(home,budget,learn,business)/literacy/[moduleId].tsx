@@ -1,9 +1,10 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { BackButton } from "@/components/BackButton";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
 } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { LEVEL_COLORS, LEVEL_LABELS, MODULES } from "@/constants/literacy";
@@ -12,7 +13,7 @@ import { useProgress } from "@/hooks/useProgress";
 import type { Lesson } from "@/types/literacy";
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { Stack, router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import {
   BookOpen,
   CheckCircle2,
@@ -30,7 +31,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -209,7 +209,7 @@ export default function ModuleOverviewScreen() {
   if (!module) {
     return (
       <View style={styles.errorContainer}>
-        {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Module not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
+        {Platform.OS === "ios" ? <StandardHeader title="Module not found" leading={<BackButton />} /> : null}
         <Text style={styles.errorText}>Module not found</Text>
         {Platform.OS !== "ios" ? <BackButton /> : null}
       </View>
@@ -376,10 +376,8 @@ export default function ModuleOverviewScreen() {
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.root}>
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title={module.title}
-        centered={false}
         leading={<BackButton />}
       />
 
@@ -387,7 +385,6 @@ export default function ModuleOverviewScreen() {
         key={listVersion}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
@@ -400,10 +397,7 @@ export default function ModuleOverviewScreen() {
         contentContainerStyle={[
           styles.list,
           {
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-              expandedHeight,
-              contentGap: 12,
-            }),
+            paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
           },
         ]}
         contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}

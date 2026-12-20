@@ -1,16 +1,21 @@
+import { BackButton } from "@/components/BackButton";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Card } from "@/components/Card";
 import { Pressable } from "@/components/PlatformPressable";
 import { WHATS_NEW_ENTRIES, type WhatsNewEntry } from "@/constants/featureGuides";
 import { useAuth } from "@/hooks/useAuth";
 import { getLocalFeatureGuideStates, setFeatureGuideState, type FeatureGuideStates } from "@/utils/featureGuideState";
 import { pendingWhatsNewEntries } from "@/utils/featureGuideStateCore";
-import { router, Stack, useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { ChevronRight, Sparkles } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 
 /** Every feature announced since the account's last update, newest first. */
 export default function WhatsNewListScreen() {
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const [states, setStates] = useState<FeatureGuideStates | null>(null);
@@ -50,20 +55,8 @@ export default function WhatsNewListScreen() {
 
   return (
     <>
-      <Stack.Screen
-        options={{
-          title: "What's new",
-          headerShown: true,
-          headerTransparent: false,
-          headerBackVisible: true,
-          headerStyle: { backgroundColor: "black" },
-          headerTintColor: "#F8FAFC",
-          headerTitleStyle: { color: "#F8FAFC" },
-          headerShadowVisible: false,
-          contentStyle: { backgroundColor: "black" },
-        }}
-      />
-      <ScrollView style={{ backgroundColor: "black" }} contentContainerStyle={{ padding: 16, gap: 12 }}>
+      <StandardHeader title="What's new" leading={<BackButton />} centered />
+      <ScrollView style={{ backgroundColor: "black" }} contentContainerStyle={{ padding: 16, gap: 12, paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>
         {WHATS_NEW_ENTRIES.map((entry) => renderRow(entry, pending.includes(entry)))}
       </ScrollView>
     </>

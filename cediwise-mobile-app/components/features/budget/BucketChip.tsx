@@ -1,6 +1,8 @@
 import { memo } from 'react';
 import { Pressable } from "@/components/PlatformPressable";
 import { ButtonText } from '@/components/ButtonText';
+import { NativeFilterChip } from '@/components/common/NativeFilterChip';
+import { Platform } from 'react-native';
 
 interface BucketChipProps {
   label: string;
@@ -9,6 +11,9 @@ interface BucketChipProps {
 }
 
 function BucketChipInner({ label, active, onPress }: BucketChipProps) {
+  if (Platform.OS === 'ios') {
+    return <NativeFilterChip label={label} selected={active} onPress={onPress} />;
+  }
   return (
     <Pressable
       onPress={onPress}

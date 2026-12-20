@@ -308,7 +308,7 @@ function AppShell() {
           <View style={{ flex: 1 }}>
         <ThemeProvider value={Platform.OS === "ios" ? DarkTheme : DefaultTheme}>
         <UpdateCheckProvider>
-        <Stack screenOptions={Platform.OS === "ios" ? { headerShown: false } : undefined}>
+        <Stack screenOptions={Platform.OS === "ios" ? { headerShown: false, contentStyle: { backgroundColor: "#000000" } } : { contentStyle: { backgroundColor: "#000000" } }}>
           <Stack.Screen name="index" options={{ headerShown: false }} />
           <Stack.Screen
             name="(tabs)"
@@ -357,6 +357,7 @@ function AppShell() {
           <Stack.Screen name="ai-chat" options={{ headerShown: false }} />
           <Stack.Screen name="terms" options={{ headerShown: false }} />
           <Stack.Screen name="privacy" options={{ headerShown: false }} />
+          <Stack.Screen name="whats-new" options={{ headerShown: false }} />
           <Stack.Screen name="(sme)" options={{ headerShown: false }} />
           <Stack.Screen name="upgrade" options={{ headerShown: false }} />
           <Stack.Screen name="subscription" options={{ headerShown: false }} />

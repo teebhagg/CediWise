@@ -1,13 +1,12 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { Check, ListPlus, Plus } from "lucide-react-native";
 import { useCallback, useEffect } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { BATCH_EXPENSE_FEATURE_GUIDE } from "@/constants/featureGuides";
 import { useAuth } from "@/hooks/useAuth";
@@ -59,14 +58,11 @@ export default function BatchExpensesFeatureGuideScreen() {
 
   return (
     <View className="flex-1 bg-background">
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{
-        title: "What’s new",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-      }} /> : <StandardHeader
+      <Stack.Screen options={{ headerShown: false }} />
+      <StandardHeader
         title="What’s new"
         leading={<BackButton morphId="batch-expense-guide" />}
-      />}
+      />
       <ScrollView
         contentContainerStyle={{
           paddingTop: getStandardHeaderBodyOffsetTop(insets.top) + 16,

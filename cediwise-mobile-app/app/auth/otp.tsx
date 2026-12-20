@@ -1,4 +1,5 @@
 import { BackButton } from '@/components/BackButton';
+import { StandardHeader } from '@/components/CediWiseHeader';
 import { Card } from '@/components/Card';
 import { PrimaryButton } from '@/components/PrimaryButton';
 import { useAuth } from '@/hooks/useAuth';
@@ -6,7 +7,7 @@ import { requestOtp, verifyOtp } from '@/utils/auth';
 import { routeAfterAuth } from '@/utils/authRouting';
 import { useAuthSunsetPhase } from '@/hooks/useAuthSunsetPhase';
 import { maskOtpPhone, otpResendError, otpVerifyError } from '@/utils/otpPresentation';
-import { Stack, router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { InputOTP, REGEXP_ONLY_DIGITS } from 'heroui-native';
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Linking as NativeLinking, Platform, ScrollView, Text, View } from 'react-native';
@@ -98,7 +99,7 @@ export default function OtpScreen() {
 
   return (
     <SafeAreaView style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-background">
-      {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Verify phone number", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
+      {Platform.OS === 'ios' ? <StandardHeader title="Verify phone number" leading={<BackButton />} /> : null}
       <KeyboardAvoidingView
         behavior="padding"
         style={{ flex: 1 }}

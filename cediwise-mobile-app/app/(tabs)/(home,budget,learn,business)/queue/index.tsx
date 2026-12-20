@@ -181,6 +181,9 @@ export default function BudgetQueueScreen() {
   const listHeader = useMemo(
     () => (
       <View style={queueStyles.listHeaderStack}>
+        <Text className="text-muted-foreground text-sm" style={queueStyles.textMuted}>
+          Leave pending items here and we’ll retry when you’re back online, or retry them now.
+        </Text>
         {unreadable.hasUnreadableData ? (
           <Card>
             <View style={queueStyles.queueItemColumn}>
@@ -358,13 +361,7 @@ export default function BudgetQueueScreen() {
     <View style={{ flex: 1, backgroundColor: 'black' }} className="flex-1 bg-background">
       <FeatureIntroSheet intro={FEATURE_INTROS["sync-queue"]} isOpen={syncQueue.isOpen} onOpenChange={syncQueue.onOpenChange} />
       <StandardHeader title="Sync Queue" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Sync Queue" onPress={syncQueue.open} />]} />
-      <View className="px-5 py-3" style={{ paddingTop: headerPadding }}>
-        <Text className="text-muted-foreground text-sm" style={queueStyles.textMuted}>
-          Leave pending items here and we’ll retry when you’re back online, or retry them now.
-        </Text>
-      </View>
-
-      <View className="px-5 flex-1">
+      <View className="flex-1">
         <FlashList
           data={queue?.items ?? []}
           ListHeaderComponent={listHeader}
@@ -373,7 +370,7 @@ export default function BudgetQueueScreen() {
           keyExtractor={keyExtractor}
           extraData={`${retryingMutationId}-${pendingCount}`}
           ItemSeparatorComponent={QueueItemSeparator}
-          contentContainerStyle={queueStyles.listContent} {...headerScrollIndicator}
+          contentContainerStyle={{ ...queueStyles.listContent, paddingHorizontal: 20, paddingTop: headerPadding + 12 }} {...headerScrollIndicator}
         />
       </View>
 

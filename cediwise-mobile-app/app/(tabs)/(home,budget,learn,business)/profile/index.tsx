@@ -1,3 +1,4 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Haptics from "expo-haptics";
@@ -31,7 +32,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { MoMoTrackingSetup } from "@/components/features/profile/MoMoTrackingSetup";
-import { DEFAULT_STANDARD_HEIGHT, ExpandedHeader } from "@/components/CediWiseHeader";
+import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { AppDialog } from "@/components/AppDialog";
 import { LogoutModal } from "@/components/LogoutModal";
@@ -60,7 +61,6 @@ import { clearProgressQueueForDeletedAccount } from "@/stores/progressStore";
 import { androidPlayStoreReviewDeepLink, androidPlayStoreReviewUrl, iosAppStoreReviewUrl } from "@/constants/update";
 import { deleteAccountRemote, getDisplayContact } from "@/utils/auth";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -392,27 +392,20 @@ export default function ProfileScreen() {
     <View
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       className="flex-1 bg-black">
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title="Profile & Settings"
-        subtitle="Account, notifications, and preferences"
-        centered={false}
         leading={<BackButton onPress={handleBackPress} />}
       />
 
       <Animated.ScrollView
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         className="px-5 py-3"
         contentContainerStyle={{
-          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-            expandedHeight,
-            contentGap: 12,
-          }),
+          paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
           paddingBottom: insets.bottom + 40,
         }}
         contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
@@ -826,13 +819,13 @@ export default function ProfileScreen() {
           </View>
 
           {/* Account */}
-          <View>
+          <View style={{ gap: 12 }}>
             <Text className={SECTION_LABEL_CLASS}>Account</Text>
             <PressableFeedback animation={false} onPress={onItemPress(() => router.push("/profile/security" as never))}>
               <PressableFeedback.Scale />
               <PressableFeedback.Ripple />
               <ListGroup variant="tertiary" className={`${LIST_GROUP_CONTAINER_CLASS} border border-emerald-500/20`}>
-                <ListGroup.Item>
+                <ListGroup.Item disabled>
                   <ListGroup.ItemPrefix>
                     <IconPrefix icon={ShieldCheck} color="#34D399" />
                   </ListGroup.ItemPrefix>
@@ -848,7 +841,7 @@ export default function ProfileScreen() {
               <PressableFeedback.Scale />
               <PressableFeedback.Ripple />
               <ListGroup variant="tertiary" className={`${LIST_GROUP_CONTAINER_CLASS} border border-emerald-500/20`}>
-                <ListGroup.Item>
+                <ListGroup.Item disabled>
                   <ListGroup.ItemPrefix>
                     <IconPrefix icon={ShieldCheck} color="#34D399" />
                   </ListGroup.ItemPrefix>

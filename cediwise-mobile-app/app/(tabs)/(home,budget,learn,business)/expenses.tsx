@@ -1,6 +1,3 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { AppTextField } from "@/components/AppTextField";
 import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
 import { ButtonText } from "@/components/ButtonText";
@@ -24,9 +21,11 @@ import { confirmExpenseDelete } from "@/utils/expenseDeleteFlow";
 import { AddExpenseMenu } from "@/components/features/expenses/AddExpenseMenu";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { BackButton } from "@/components/BackButton";
 import { BatchTransactionModal } from "@/components/BatchTransactionModal";
 import { BudgetTransactionModal } from "@/components/BudgetTransactionModal";
 import { Card } from "@/components/Card";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { ConfirmModal } from "@/components/ConfirmModal";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useConnectivity } from "@/hooks/useConnectivity";
@@ -647,10 +646,11 @@ export default function ExpensesScreen() {
   if (!activeCycleId) {
     return (
       <>
+        <Stack.Screen options={{ headerShown: false }} />
         <View
           style={{ flex: 1, backgroundColor: "black" }}
-          className="flex-1 bg-[#0A0A0A]">
-          {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Expenses", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal" }} /> : <StandardHeader title="Expenses" leading={<BackButton />} centered />}
+          className="flex-1 bg-black">
+          <StandardHeader title="Expenses" leading={<BackButton />} centered />
           <View
             className="px-5 py-4"
             style={{ paddingTop: getStandardHeaderWithBottomBodyOffsetTop(insets.top) }}
@@ -720,53 +720,11 @@ export default function ExpensesScreen() {
 
   return (
     <>
+      <Stack.Screen options={{ headerShown: false }} />
       <View
         style={{ flex: 1, backgroundColor: "black" }}
-        className="flex-1 bg-[#0A0A0A]">
-        {usesIOS26NativeHeader() ? <Stack.Screen options={{
-        title: "Expenses",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-        headerRight: () => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
-isConnected === false && (
-              <View
-                key="offline"
-                accessible
-                accessibilityRole="image"
-                accessibilityLabel="Offline"
-                className="mr-1 w-7 h-7 rounded-full bg-rose-500/15 border border-rose-500/30 items-center justify-center">
-                <WifiOff size={14} color="#FCA5A5" />
-              </View>
-            ),
-            <Pressable
-              key="month-select"
-              style={expensesHeaderStyles.actionTrigger}
-              className={
-                selectedMonthAndYear ? "bg-emerald-500/10 rounded-full" : ""
-              }
-              onPress={openMonthPicker}
-              accessibilityLabel="Select month"
-              accessibilityRole="button">
-              <Calendar
-                size={20}
-                color={
-                  monthKeysChrono.length === 0
-                    ? "#475569"
-                    : selectedMonthAndYear
-                      ? "#10b981"
-                      : "#94a3b8"
-                }
-              />
-            </Pressable>,
-            <AddExpenseMenu
-              key="add-menu"
-              onBatchAdd={() => setShowBatchModal(true)}
-              onSingleExpense={() => setShowAddModal(true)}
-            />
-          ]}</View>
-        ),
-      }} /> : <StandardHeader
+        className="flex-1 bg-black">
+        <StandardHeader
           title="Expenses"
           centered={true}
           centeredSideWidth={EXPENSES_HEADER_SIDE_WIDTH}
@@ -808,7 +766,7 @@ isConnected === false && (
               onSingleExpense={() => setShowAddModal(true)}
             />,
           ]}
-        />}
+        />
 
         <KeyboardAvoidingView enabled={Platform.OS === "ios" && keyboardVisible} behavior="padding" style={{ flex: 1 }}>
         <View className="flex-1 px-5" style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top), paddingBottom: Platform.OS === "ios" && keyboardVisible ? 0 : exportFooterHeight }}>

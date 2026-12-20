@@ -1,3 +1,4 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -22,7 +23,7 @@ import {
 } from "@/utils/vatEngine";
 import {
   DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
+  StandardHeader,
 } from "@/components/CediWiseHeader";
 import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { useSMELedgerStore } from "@/stores/smeLedgerStore";
@@ -38,7 +39,6 @@ import { AccessibilityInfo, Platform, StyleSheet, Text, View } from "react-nativ
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -145,10 +145,8 @@ export default function ThresholdScreen() {
       collapsable={usesIOS26NativeHeader() ? false : undefined}
       style={styles.container}>
       <FeatureIntroSheet intro={FEATURE_INTROS["sme-threshold"]} isOpen={smeThreshold.isOpen} onOpenChange={smeThreshold.onOpenChange} />
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title="VAT Threshold"
-        subtitle="Ghana Revenue Authority Monitor"
         leading={<BackButton />}
         actions={[<FeatureIntroButton key="intro" title="Turnover Threshold" onPress={smeThreshold.open} />]}
       />
@@ -157,15 +155,11 @@ export default function ThresholdScreen() {
       <Animated.ScrollView
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         contentContainerStyle={{
-          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-            expandedHeight,
-            contentGap: 12,
-          }),
+          paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
           paddingBottom: insets.bottom + 40,
           paddingHorizontal: 20,
         }}

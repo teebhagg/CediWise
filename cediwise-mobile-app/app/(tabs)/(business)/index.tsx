@@ -6,13 +6,15 @@
 import SMEDashboardScreen from "@/app/(sme)/index";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useTierContext } from "@/contexts/TierContext";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Surface } from "heroui-native";
 import { Crown, Lock, ArrowRight } from "lucide-react-native";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import Animated from "react-native-reanimated";
+import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
+import { DEFAULT_STANDARD_HEIGHT, ExpandedHeader } from "@/components/CediWiseHeader";
+import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
 
-import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Card } from "@/components/Card";
 import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
 import { bundledPlanPrice, formatMobilePlanPrice } from "@/utils/planCatalog";
@@ -20,12 +22,16 @@ import { bundledPlanPrice, formatMobilePlanPrice } from "@/utils/planCatalog";
 export default function SMETabScreen() {
   const { canAccessSME } = useTierContext();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const planCatalog = useMobilePlanCatalog();
   const smePlan = planCatalog?.plans.find((plan) => plan.tier === "sme");
   const monthlyPrice = smePlan
     ? formatMobilePlanPrice(smePlan.monthly.amount_pesewas)
     : bundledPlanPrice("sme", "monthly");
+
+  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll({ nativeTabTitle: true });
+  const nativeHeader = usesIOS26NativeHeader();
+  // Enough scroll room for the header to collapse fully on a tall screen.
+  const { height: windowHeight } = useWindowDimensions();
 
   if (canAccessSME) {
     return <SMEDashboardScreen nativeTabTitle />;
@@ -33,13 +39,13 @@ export default function SMETabScreen() {
 
   return (
     <>
-      {Platform.OS === "ios" && isIOS26OrLater() ? (
-        <Stack.Screen options={{ title: "Business", headerLargeTitle: Platform.OS !== "ios", headerBackButtonDisplayMode: "minimal" }} />
-      ) : null}
-    <View style={[styles.container, { paddingTop: insets.top }]}>
-      <ScrollView
-        contentInsetAdjustmentBehavior="never"
-        contentContainerStyle={styles.scrollContent}
+      <ExpandedHeader nativeTabTitle scrollY={scrollY} title="Business" expandedCentered={false} />
+    <View style={styles.container}>
+      <Animated.ScrollView
+        onScroll={scrollHandler}
+        scrollEventThrottle={16}
+        contentInsetAdjustmentBehavior={nativeHeader ? "automatic" : "never"}
+        contentContainerStyle={[styles.scrollContent, !nativeHeader && { paddingTop: headerInsetTop + expandedHeight + 16, paddingBottom: 140, minHeight: windowHeight + expandedHeight - DEFAULT_STANDARD_HEIGHT }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Hero */}
@@ -83,7 +89,7 @@ export default function SMETabScreen() {
         <Text style={styles.ctaSubtext}>
           {monthlyPrice}/month • Cancel anytime
         </Text>
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
     </>
   );

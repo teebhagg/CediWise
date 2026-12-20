@@ -2,7 +2,7 @@ import { BackButton, createBackButtonSpec, IOS_HEADER_BUTTON_STYLE } from "@/com
 import { GlassView } from "@/components/GlassView";
 import { PULL_REFRESH_EMERALD } from "@/constants/pullToRefresh";
 import { DESIGN_TOKENS } from "@/constants/designTokens";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { ReactNode, useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
@@ -27,6 +27,8 @@ import {
 } from "@/components/header/headerTypes";
 import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
 import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
+import { NativeHeader } from "@/components/header/NativeHeader";
 import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
 import { useIOSHeaderRegistration } from "@/contexts/IOSHeaderCoordinatorContext";
 import { getExpandedHeaderCollapseRange } from "@/utils/headerMotion";
@@ -197,6 +199,8 @@ function getNativeSystemImage(value: ReactNode): HeaderButtonSpec["systemImage"]
 function getHeaderLabel(element: React.ReactElement, key: string, side: "leading" | "action"): string {
   const props = element.props as { accessibilityLabel?: string; children?: ReactNode };
   if (props.accessibilityLabel?.trim()) return props.accessibilityLabel;
+  // The native toolbar replaces the element, so its own label has to be rebuilt here.
+  if (element.type === FeatureIntroButton) return `How ${(element.props as { title: string }).title} works`;
   const plainText = (value: ReactNode): string => {
     if (typeof value === "string" || typeof value === "number") return String(value);
     if (Array.isArray(value)) return value.map(plainText).filter(Boolean).join(" ");
@@ -448,7 +452,7 @@ const NavBarContent: React.FC<NavBarContentProps> = ({
         {actions?.map((action, i) => (
           <View key={i} style={styles.actionItem}>
             {Platform.OS === "ios"
-              ? <View style={IOS_HEADER_BUTTON_STYLE}>{action}</View>
+              ? (isIOS26OrLater() ? action : <View style={IOS_HEADER_BUTTON_STYLE}>{action}</View>)
               : renderAndroidButton(action, i, "action")}
           </View>
         ))}
@@ -469,7 +473,7 @@ export const StandardHeader: React.FC<HeaderProps> = ({
   leading,
   actions,
   nativeActions,
-  iosSeparateActions = false,
+  iosSeparateActions = true,
   centered = false,
   centeredSideWidth,
   bottom,
@@ -518,7 +522,18 @@ export const StandardHeader: React.FC<HeaderProps> = ({
   });
 
   if (Platform.OS === "ios") {
-    if (!bottom || isIOS26OrLater()) return null;
+    // iOS 26 draws `bottom` in the IOSUnifiedHeader overlay; the bar itself is native.
+    if (isIOS26OrLater()) {
+      return (
+        <NativeHeader
+          title={title}
+          leading={leadingControl}
+          actions={headerControls}
+          separate={iosSeparateActions}
+        />
+      );
+    }
+    if (!bottom) return null;
     return (
       <View
         pointerEvents="box-none"
@@ -598,7 +613,7 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
   expandedCentered,
   expandedTitleTopSpacing = 0,
   expandedTitlePinned = false,
-  iosSeparateActions = false,
+  iosSeparateActions = true,
   expandedHeight: expandedHeightOverride,
   standardHeight: standardHeightProp = DEFAULT_STANDARD_HEIGHT,
   refreshing = false,
@@ -765,44 +780,34 @@ export const ExpandedHeader: React.FC<ExpandedHeaderProps> = ({
     };
   }, [collapseRange, insets.top, reduceMotion, scrollY, standardHeight]);
 
-  if (nativeTabHeader) {
-    const items: HeaderButtonSpec[] = [
-      ...(refreshing
-        ? [{
-            id: "__refreshing__",
-            accessibilityLabel: "Refreshing",
-            systemImage: "arrow.triangle.2.circlepath",
-            disabled: true,
-            onPress: () => {},
-          } as HeaderButtonSpec]
-        : []),
-      ...(nativeActions ?? []),
-    ];
-    return (
-      <>
-        <Stack.Screen options={{ title, headerLargeTitle: true }} />
-        {items.length ? (
-          <Stack.Toolbar placement="right">
-            {items.map((action) => (
-              <Stack.Toolbar.Button
-                key={action.id}
-                icon={action.systemImage ?? "ellipsis"}
-                disabled={action.disabled}
-                onPress={action.onPress}>
-                {action.accessibilityLabel}
-                {action.badge != null ? (
-                  <Stack.Toolbar.Badge>{String(action.badge)}</Stack.Toolbar.Badge>
-                ) : null}
-              </Stack.Toolbar.Button>
-            ))}
-          </Stack.Toolbar>
-        ) : null}
-      </>
-    );
-  }
-
   if (Platform.OS === "ios") {
-    if (isIOS26OrLater()) return null;
+    if (isIOS26OrLater()) {
+      // Tab roots list their bar buttons in `nativeActions`; their `actions` are for the custom header.
+      const controls: HeaderControlSpec[] = nativeTabHeader
+        ? [
+            ...(refreshing
+              ? [{
+                  id: "__refreshing__",
+                  accessibilityLabel: "Refreshing",
+                  systemImage: "arrow.triangle.2.circlepath" as const,
+                  disabled: true,
+                  onPress: () => {},
+                }]
+              : []),
+            ...(nativeActions ?? []),
+          ]
+        : [...toHeaderControls(navActions, fallbackBack), ...(nativeActions ?? [])];
+      return (
+        <NativeHeader
+          title={title}
+          leading={nativeTabHeader ? undefined : toHeaderControl(leading, 0, "leading", fallbackBack)}
+          actions={controls}
+          separate={iosSeparateActions}
+          largeTitle
+          tabRoot={nativeTabHeader}
+        />
+      );
+    }
     return (
       <View
         pointerEvents="box-none"

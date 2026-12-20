@@ -1,6 +1,3 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -11,7 +8,7 @@ import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { Button } from '@/components/PlatformButton';
 import { FlashList } from "@shopify/flash-list";
 import * as Haptics from "expo-haptics";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import { Edit2, Pause, Play, Plus, Trash2 } from "lucide-react-native";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, StyleSheet, Text, View } from "react-native";
@@ -21,7 +18,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddRecurringExpenseModal } from "@/components/AddRecurringExpenseModal";
 import { AppDialog } from "@/components/AppDialog";
+import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { useTierContext } from "@/contexts/TierContext";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
@@ -629,16 +628,7 @@ export default function RecurringExpensesScreen() {
   return (
     <View style={styles.container}>
       <FeatureIntroSheet intro={FEATURE_INTROS["recurring"]} isOpen={recurring.isOpen} onOpenChange={recurring.onOpenChange} />
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{
-        title: "Recurring Expenses",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-        headerRight: () => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
-<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />
-          ]}</View>
-        ),
-      }} /> : <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />]} />}
+      <StandardHeader title="Recurring Expenses" leading={<BackButton />} centered actions={[<FeatureIntroButton key="intro" title="Recurring Expenses" onPress={recurring.open} />]} />
 
       <RefreshStatus refreshing={refreshing} />
       <FlashList

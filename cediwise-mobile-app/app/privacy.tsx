@@ -1,8 +1,6 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
-import { Stack } from "expo-router";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { BackButton } from "@/components/BackButton";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import Markdown from "@ronradtke/react-native-markdown-display";
 import React from "react";
 import { ScrollView, StyleSheet, View } from "react-native";
@@ -24,7 +22,7 @@ Contact: **privacy@cediwise.app**
 **3. What we collect**
 * **Account & identity data:** email address, phone number (used for OTP sign-in${showOtpSunset ? " through 31 January 2027" : ""}), name, and Google or Apple account identifiers when you use or connect those providers.${showOtpSunset ? " Phone OTP sign-in is scheduled to end on 1 February 2027." : ""}
 * **Financial & usage data:** salary inputs, budgets, SME ledger entries, transactions users input into the app (this data is stored to provide the service).
-* **Optional AI assistance:** only after you enable it in Profile → AI privacy, the financial context needed for an AI request and your submitted chat text may be sent to Groq for a response. This includes background AI budget nudges and weekly reminders when those notifications are enabled. CediWise AI chat history and generated memory are retained for up to 90 days. Groq may access or retain inference data for reliability and abuse monitoring for up to 30 days.
+* **AI assistance (on by default):** you can turn it off at any time in Profile → AI privacy. While it is on, the financial context needed for an AI request and your submitted chat text may be sent to Groq for a response. This includes background AI budget nudges and weekly reminders when those notifications are enabled. CediWise AI chat history and generated memory are retained for up to 90 days. Groq may access or retain inference data for reliability and abuse monitoring for up to 30 days.
 * **Device & technical data:** device model, OS version, app version, IP address, crash reports. (Collected for troubleshooting and analytics.)
 * **Analytics & telemetry:** we collect analytics data (via Firebase Analytics) to understand usage patterns and improve the app.
 * **Communications:** emails you send to us, newsletter sign-ups (email), and responses to support requests.
@@ -44,7 +42,7 @@ This feature is **off by default** and requires your explicit consent in the app
 * Legitimate interests — security, product improvement, analytics.
 * Consent — marketing emails and newsletters.
 * Consent — optional MoMo SMS import and related device permissions (withdraw by disabling the feature).
-* Consent — optional AI processing of financial context by Groq (withdraw in Profile → AI privacy).
+* Consent — AI processing of financial context by Groq is on by default (withdraw at any time in Profile → AI privacy).
 
 **6. How we use your data**
 * Provide, operate, and maintain the Services.
@@ -55,14 +53,14 @@ This feature is **off by default** and requires your explicit consent in the app
 * Parse optional MoMo SMS you provide (automatically or by paste) to suggest or create budget transactions.
 
 **7. Third parties & processors**
-We use trusted third-party providers to operate the Services. Primary providers include: **Supabase** (database/auth), **Firebase** (analytics), **Google** (Google Sign-In), **Arkesel** (SMS OTP), **Groq** (optional AI inference), **Vercel/GitHub** (hosting/releases).
+We use trusted third-party providers to operate the Services. Primary providers include: **Supabase** (database/auth), **Firebase** (analytics), **Google** (Google Sign-In), **Arkesel** (SMS OTP), **Groq** (AI assistance, on by default, inference), **Vercel/GitHub** (hosting/releases).
 
 **8. Data retention**
 We retain personal data only as long as necessary to provide the Services, comply with legal obligations, resolve disputes, and enforce agreements. Financial entries and user content are retained until you delete them or close your account, except where backups or legal holds apply.
 
 **MoMo SMS import logs:** raw SMS text and import metadata used for troubleshooting and deduplication are kept for up to **180 days**, then deleted. Budget transactions created from imports are kept like other transactions until you delete them or close your account.
 
-**AI assistance data:** when you enable AI assistance, CediWise retains AI chat history, generated memory, context, scheduled AI reminders, and AI usage records for up to **90 days**. If you withdraw consent, stored AI chat history, memory, scheduled reminders, cached analysis, and daily AI usage records are deleted; identifying links are removed from retained AI cost records. The month-to-date AI provider-cost total may remain linked to your account through the end of the current calendar month to enforce the monthly usage ceiling, then is deleted. A minimal record of the consent choice and policy version is kept until account deletion. Groq may access or retain inference inputs and outputs for reliability and abuse monitoring for up to **30 days**.
+**AI assistance data:** while AI assistance is on, CediWise retains AI chat history, generated memory, context, scheduled AI reminders, and AI usage records for up to **90 days**. If you withdraw consent, stored AI chat history, memory, scheduled reminders, cached analysis, and daily AI usage records are deleted; identifying links are removed from retained AI cost records. The month-to-date AI provider-cost total may remain linked to your account through the end of the current calendar month to enforce the monthly usage ceiling, then is deleted. A minimal record of the consent choice and policy version is kept until account deletion. Groq may access or retain inference inputs and outputs for reliability and abuse monitoring for up to **30 days**.
 
 **9. Your rights**
 You have rights to request: access to your personal data, correction, deletion (right to be forgotten), portability, restriction of processing, and to object to processing where applicable. To exercise these rights, contact **privacy@cediwise.app**.
@@ -107,15 +105,15 @@ export default function PrivacyScreen() {
   const showOtpSunset = useAuthSunsetPhase() !== "before-announcement";
   return (
     <View style={styles.root}>
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: "Privacy Policy", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : <StandardHeader
+      <StandardHeader
         title="Privacy Policy"
         leading={<BackButton />}
         centered
-      />}
+      />
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingTop: usesIOS26NativeHeader() ? 16 : getStandardHeaderBodyOffsetTop(insets.top) },
+          { paddingTop: getStandardHeaderBodyOffsetTop(insets.top) },
         ]} {...headerScrollIndicator}>
         <Markdown style={markdownStyles}>{privacyContent(showOtpSunset)}</Markdown>
       </ScrollView>

@@ -1,7 +1,11 @@
+import { BackButton } from "@/components/BackButton";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useCallback, useEffect, useState } from "react";
 import { Linking as NativeLinking, Platform, ScrollView, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { ArrowLeft, CheckCircle2, ShieldCheck } from "lucide-react-native";
+import { CheckCircle2, ShieldCheck } from "lucide-react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { Card } from "@/components/Card";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -17,6 +21,7 @@ import {
 import { toUserFacingMessage } from '@/utils/plainErrorMessage';
 
 export default function AccountSecurityScreen() {
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, refreshAuth } = useAuth();
   const { showError, showSuccess } = useAppToast();
@@ -70,19 +75,9 @@ export default function AccountSecurityScreen() {
 
   return (
     <View className="flex-1 bg-black">
-      <View className="h-14 px-4 flex-row items-center border-b border-slate-800">
-        <Pressable
-          onPress={() => router.back()}
-          accessibilityRole="button"
-          accessibilityLabel="Back to profile"
-          className="mr-3 min-h-11 min-w-11 items-center justify-center"
-        >
-          <ArrowLeft size={22} color="#F8FAFC" />
-        </Pressable>
-        <Text accessibilityRole="header" className="text-white text-lg font-semibold">Account security</Text>
-      </View>
+      <StandardHeader title="Account security" leading={<BackButton />} centered />
       <ScrollView
-        contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 36 }}
+        contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 36, paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}
         showsVerticalScrollIndicator={false}
       >
         <Card tone="accent" padding="md" className="gap-3">

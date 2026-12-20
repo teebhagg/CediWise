@@ -1,6 +1,5 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
 import { BackButton } from "@/components/BackButton";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { ScamCall } from "@/components/features/literacy/scam/ScamCall";
@@ -92,13 +91,12 @@ export default function RealOrScamScreen() {
       {/* A swipe mid-level would throw the answers away. */}
       <Stack.Screen options={{ gestureEnabled: view.name === "levels" }} />
       <FeatureIntroSheet intro={FEATURE_INTROS["real-or-scam"]} isOpen={intro.isOpen} onOpenChange={intro.onOpenChange} />
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{ title: (title), headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true, headerLeft: () => (<BackButton onPress={() => (view.name === "levels" ? router.back() : show({ name: "levels" }))} />),
-        headerRight: () => (<FeatureIntroButton key="intro" title="Real or Scam" onPress={intro.open} />) }} /> : <StandardHeader
+      <StandardHeader
         title={title}
         centered
         leading={<BackButton onPress={() => (view.name === "levels" ? router.back() : show({ name: "levels" }))} />}
         actions={[<FeatureIntroButton key="intro" title="Real or Scam" onPress={intro.open} />]}
-      />}
+      />
       {view.name === "call" ? (
         <ScamCall
           topInset={getStandardHeaderBodyOffsetTop(insets.top)}

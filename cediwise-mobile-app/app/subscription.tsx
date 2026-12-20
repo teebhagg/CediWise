@@ -4,8 +4,7 @@
  */
 
 import { BackButton } from "@/components/BackButton";
-import { DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
+import { StandardHeader, DEFAULT_STANDARD_HEIGHT } from "@/components/CediWiseHeader";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { CancelPlanDialog } from "@/components/CancelPlanDialog";
 import { ANALYTICS_EVENTS } from "@/constants/analyticsEvents";
@@ -16,7 +15,7 @@ import { supabase } from "@/utils/supabase";
 import { reportError } from "@/utils/telemetry";
 import type { UserTier } from "@/utils/tierGate";
 import * as Haptics from "expo-haptics";
-import { Stack, useRouter } from "expo-router";
+import { useRouter } from "expo-router";
 import {
   ArrowRight,
   Calendar,
@@ -409,8 +408,8 @@ export default function SubscriptionScreen() {
   );
 
   return (
-    <View style={[styles.container, { paddingTop: usesIOS26NativeHeader() ? 0 : insets.top + (Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : 0) }]}>
-      {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Subscription", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : (
+    <View style={[styles.container, { paddingTop: insets.top + (Platform.OS === "ios" ? DEFAULT_STANDARD_HEIGHT : 0) }]}>
+      {Platform.OS === "ios" ? <StandardHeader title="Subscription" leading={<BackButton />} centered /> : (
         <View style={styles.headerRow}>
           <BackButton />
           <Text style={styles.headerTitle}>Subscription</Text>

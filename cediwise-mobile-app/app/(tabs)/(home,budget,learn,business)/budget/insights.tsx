@@ -1,12 +1,15 @@
+import type { HeaderButtonSpec } from "@/components/header/headerTypes";
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
 import { FEATURE_INTROS } from "@/constants/featureIntros";
 import { useFeatureIntro } from "@/hooks/useFeatureIntro";
+import { AndroidNativeHeaderButton } from "@/components/header/AndroidNativeHeaderButton";
 import { IOSHeaderButton } from "@/components/header/IOSHeaderButton";
 import { BackButton } from '@/components/BackButton';
 import {
   DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
+  StandardHeader,
 } from '@/components/CediWiseHeader';
 import { BudgetModals } from '@/components/features/budget/BudgetModals';
 import { useBudgetScreenState } from '@/components/features/budget/useBudgetScreenState';
@@ -46,7 +49,6 @@ import { AIInsightsCollapsible } from "@/components/features/ai/AIInsightsCollap
 import { useAIBudgetAnalysis } from "@/hooks/useAIBudgetAnalysis";
 import { useAIChatFabTransitionStore } from "@/stores/aiChatFabTransitionStore";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -231,17 +233,14 @@ export default function BudgetInsightsScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={{ flex: 1, backgroundColor: 'black' }}>
-        <ExpandedHeader scrollY={scrollY} title="Spending Insights" leading={<BackButton />} actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]} />
+        <StandardHeader centered title="Spending Insights" leading={<BackButton />} actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]} />
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           contentContainerStyle={{
             flexGrow: 1,
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-              expandedHeight,
-              contentGap: 12,
-            }),
+            paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
             paddingBottom: insets.bottom + 40,
           }}
           contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
@@ -259,17 +258,14 @@ export default function BudgetInsightsScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={{ flex: 1, backgroundColor: 'black' }}>
-        <ExpandedHeader scrollY={scrollY} title="Spending Insights" leading={<BackButton />} actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]} />
+        <StandardHeader centered title="Spending Insights" leading={<BackButton />} actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]} />
         <Animated.ScrollView
           onScroll={scrollHandler}
           scrollEventThrottle={16}
           {...getNativeExpandedHeaderSnapProps(expandedHeight)}
           contentContainerStyle={{
             flexGrow: 1,
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-              expandedHeight,
-              contentGap: 12,
-            }),
+            paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
             paddingBottom: insets.bottom + 40,
           }}
           contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
@@ -284,18 +280,8 @@ export default function BudgetInsightsScreen() {
     );
   }
 
-  return (
-    <View
-      collapsable={usesIOS26NativeHeader() ? false : undefined}
-      style={{ flex: 1, backgroundColor: 'black' }}>
-      <FeatureIntroSheet intro={FEATURE_INTROS["budget-insights"]} isOpen={budgetInsights.isOpen} onOpenChange={budgetInsights.onOpenChange} />
-      <ExpandedHeader
-        scrollY={scrollY}
-        title="Spending Insights"
-        leading={<BackButton />}
-        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
-        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
-        nativeActions={[
+  // iOS keeps one chart menu so the header title stays centred like every other screen.
+  const chartButtons: HeaderButtonSpec[] = [
           {
             id: 'insights-chart-line',
             systemImage: 'chart.xyaxis.line',
@@ -317,7 +303,29 @@ export default function BudgetInsightsScreen() {
             variant: chartType === 'donut' ? 'primary' : 'secondary',
             onPress: () => setChartType('donut'),
           },
-        ]}
+        ];
+  const insightsChartActions: HeaderButtonSpec[] = Platform.OS === 'ios'
+    ? [{
+        id: 'insights-chart',
+        systemImage: chartButtons.find((b) => b.variant === 'primary')?.systemImage,
+        accessibilityLabel: 'Chart type',
+        onPress: () => {},
+        menuItems: chartButtons.map((b) => ({ label: b.accessibilityLabel.slice(5).replace(/^./, (c) => c.toUpperCase()), systemImage: b.systemImage, onPress: b.onPress })),
+      }]
+    : chartButtons;
+
+  return (
+    <View
+      collapsable={usesIOS26NativeHeader() ? false : undefined}
+      style={{ flex: 1, backgroundColor: 'black' }}>
+      <FeatureIntroSheet intro={FEATURE_INTROS["budget-insights"]} isOpen={budgetInsights.isOpen} onOpenChange={budgetInsights.onOpenChange} />
+      <StandardHeader centered
+        title="Spending Insights"
+        leading={<BackButton />}
+        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
+        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
+        // Android has no room for three chart buttons beside a centred title; they sit above the chart.
+        nativeActions={Platform.OS === 'ios' ? insightsChartActions : undefined}
         actions={[<FeatureIntroButton key="intro" title="Budget Insights" onPress={budgetInsights.open} />]}
       />
 
@@ -328,18 +336,12 @@ export default function BudgetInsightsScreen() {
         showsVerticalScrollIndicator={false}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={usesIOS26NativeHeader()
-          ? undefined
-          : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
         contentContainerStyle={{
           paddingBottom: 120,
-          paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-            expandedHeight,
-            contentGap: 12,
-          }),
+          paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
         }}
         contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
         ListHeaderComponent={
@@ -373,6 +375,11 @@ export default function BudgetInsightsScreen() {
             ) : null}
 
             <View className="mt-6">
+              {Platform.OS === 'android' && presentation.status === 'exact' ? (
+                <View className="mb-3 flex-row justify-end gap-2">
+                  {chartButtons.map((button) => <AndroidNativeHeaderButton key={button.id} button={button} />)}
+                </View>
+              ) : null}
               {presentation.status === 'exact' ? (
                 <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
                   <SpendingInsightsChart

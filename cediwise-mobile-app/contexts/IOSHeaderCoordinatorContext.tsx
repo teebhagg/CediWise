@@ -14,8 +14,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useIsFocused, useNavigation, useRoute } from "expo-router";
 
 import { isIOS26OrLater } from "@/components/header/IOSHeaderButton";
-import { toNativeHeaderItems } from "@/components/header/nativeHeaderItems";
-import { isHeaderButton, type ScreenHeaderConfig } from "@/components/header/headerTypes";
+import type { ScreenHeaderConfig } from "@/components/header/headerTypes";
 
 interface HeaderRegistration {
   config: ScreenHeaderConfig;
@@ -77,23 +76,6 @@ const CoordinatorSnapshotContext = createContext<IOSHeaderCoordinatorSnapshot>({
 });
 const HeaderExpandedHeightContext = createContext<IOSHeaderExpandedHeightSnapshot>({});
 const HeaderRootInsetContext = createContext<number | null>(null);
-
-type HeaderNavigationTarget = {
-  getState?: () => { type?: string; index?: number };
-  getParent?: () => HeaderNavigationTarget | undefined;
-  setOptions?: (options: Record<string, unknown>) => void;
-};
-
-function getHeaderStackNavigation(
-  navigation: HeaderNavigationTarget,
-): HeaderNavigationTarget {
-  let current: HeaderNavigationTarget | undefined = navigation;
-  while (current) {
-    if (current.getState?.().type === "stack") return current;
-    current = current.getParent?.();
-  }
-  return navigation;
-}
 
 function chooseFocusedHeader(
   registrations: Map<string, HeaderRegistration>,
@@ -323,9 +305,6 @@ export function useIOSHeaderExpandedHeightSnapshot(): IOSHeaderExpandedHeightSna
 export function useIOSHeaderRegistration(input: IOSHeaderConfigInput): void {
   const api = useIOSHeaderCoordinator();
   const navigation = useNavigation();
-  const headerNavigation = getHeaderStackNavigation(
-    navigation as unknown as HeaderNavigationTarget,
-  );
   const route = useRoute();
   const focused = useIsFocused();
   const generatedId = useId();
@@ -366,66 +345,9 @@ export function useIOSHeaderRegistration(input: IOSHeaderConfigInput): void {
 
   useLayoutEffect(() => {
     if (Platform.OS !== "ios") return;
-    if (!isIOS26OrLater()) {
-      navigation.setOptions({ headerShown: false });
-      return;
-    }
-    // Tab screens that own a native stack header set their own options (ExpandedHeader nativeTabTitle).
-    if (input.nativeTabTitle) return;
-    // Tab routes share their parent stack screen's header, so inactive tabs must
-    // never overwrite the selected tab's native header configuration. Routes in
-    // a stack each own a header and can update their outgoing button geometry.
-    if (!focused && navigation.getState()?.type !== "stack") return;
-    const leading = input.leading;
-    const actions = input.actions;
-    // UIKit draws its native back button only when this stack has a previous
-    // route. A nested route can also be the stack's initial screen (for example
-    // /budget/categories opened from a tab), so keep the same plain SwiftUI back
-    // control visible in that case and let it call router.back().
-    const stackIndex = headerNavigation.getState?.().index ?? 0;
-    const useSystemBackButton =
-      !!leading &&
-      isHeaderButton(leading) &&
-      leading.nativeBackButton === true &&
-      stackIndex > 0;
-    const leadingItems = leading && !useSystemBackButton
-      ? toNativeHeaderItems([leading])
-      : [];
-    const trailingItems = toNativeHeaderItems(actions, {
-      separate: input.iosSeparateActions,
-    });
-    headerNavigation.setOptions?.({
-      headerShown: input.visible,
-      // A transparent bar with no custom background or blur effect lets iOS 26
-      // draw its own progressive blur where content scrolls under the bar.
-      headerTransparent: true,
-      headerStyle: { backgroundColor: "transparent" },
-      headerBackground: undefined,
-      headerBlurEffect: undefined,
-      // Expanded titles are drawn by the Skia header overlay so their scale is
-      // driven directly by the active scroll value.
-      title: input.expandedTitle ? "" : input.title,
-      headerLargeTitleEnabled: input.nativeLargeTitle === true,
-      headerTintColor: "#F8FAFC",
-      headerTitleStyle: { color: "#F8FAFC" },
-      headerLargeTitleStyle: { color: "#F8FAFC" },
-      headerLeft: undefined,
-      headerRight: undefined,
-      unstable_headerLeftItems: leadingItems.length ? () => leadingItems : undefined,
-      unstable_headerRightItems: trailingItems.length ? () => trailingItems : undefined,
-      // Prefer UIKit's native back item when the owning stack has a prior route.
-      headerBackVisible: useSystemBackButton,
-      headerBackButtonDisplayMode: "minimal",
-      headerShadowVisible: false,
-      headerLargeTitleShadowVisible: false,
-      scrollEdgeEffects: {
-        top: "soft",
-        bottom: "automatic",
-        left: "automatic",
-        right: "automatic",
-      },
-    });
-  }, [focused, headerNavigation, input, navigation]);
+    // On iOS 26+ each screen's header is drawn by <NativeHeader />.
+    if (!isIOS26OrLater()) navigation.setOptions({ headerShown: false });
+  }, [navigation]);
 
   useEffect(() => {
     if (Platform.OS !== "ios") return undefined;

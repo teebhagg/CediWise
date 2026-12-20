@@ -1,6 +1,3 @@
-import { usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import { StandardHeader } from "@/components/CediWiseHeader";
-import { BackButton } from "@/components/BackButton";
 import { RefreshStatus } from "@/components/common/RefreshStatus";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { PullRefreshControl, PullRefreshRow, usePullRefreshScroll } from "@/components/common/PullRefresh";
@@ -18,8 +15,10 @@ import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AppDialog } from "@/components/AppDialog";
+import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { FeatureErrorBoundary } from "@/components/FeatureErrorBoundary";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   filterAndSortVaultDeposits,
   VaultDepositListItem,
@@ -209,26 +208,9 @@ function VaultScreenInner() {
 
   return (
     <View className="flex-1 bg-black">
+      <Stack.Screen options={{ headerShown: false }} />
       <FeatureIntroSheet intro={FEATURE_INTROS["savings-vault"]} isOpen={vaultIntro.isOpen} onOpenChange={vaultIntro.onOpenChange} />
-      {usesIOS26NativeHeader() ? <Stack.Screen options={{
-        title: "Savings Vault",
-        headerLargeTitle: false,
-        headerBackButtonDisplayMode: "minimal",
-        headerRight: () => (
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>{[
-<FeatureIntroButton key="intro" title="Savings Vault" onPress={vaultIntro.open} />,
-          <Pressable
-            key="vault-starting-balance"
-            onPress={openStartingBalanceDialog}
-            style={headerActionStyles.actionTrigger}
-            className="rounded-full bg-emerald-500"
-            accessibilityLabel="Set or edit starting balance"
-            accessibilityRole="button">
-            <Plus size={22} color="#000000" />
-          </Pressable>
-          ]}</View>
-        ),
-      }} /> : <StandardHeader
+      <StandardHeader
         title="Savings Vault"
         leading={<BackButton />}
         centered
@@ -244,7 +226,7 @@ function VaultScreenInner() {
             <Plus size={22} color="#000000" />
           </Pressable>,
         ]}
-      />}
+      />
       <RefreshStatus refreshing={refreshing} />
       <KeyboardAvoidingView
         behavior={Platform.OS === "ios" ? "padding" : "height"}

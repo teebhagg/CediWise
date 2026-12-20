@@ -1,10 +1,11 @@
+import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
+import { StandardHeader } from "@/components/CediWiseHeader";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
-  ExpandedHeader,
 } from "@/components/CediWiseHeader";
 import { LessonContentRenderer } from "@/components/features/literacy/LessonContentRenderer";
 import { LessonFeedbackModal } from "@/components/features/literacy/LessonFeedbackModal";
@@ -23,7 +24,7 @@ import { useProgressStore } from "@/stores/progressStore";
 import { QuizAttemptInsights } from "@/components/features/literacy/QuizAttemptInsights";
 import type { LessonContent } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
-import { Stack, router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { CheckCircle2, MessageCircle } from "lucide-react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
@@ -33,7 +34,6 @@ import Animated, {
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
-  getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
   getNativeHeaderScrollInsetAdjustmentBehavior,
   usesIOS26NativeHeader,
@@ -253,7 +253,7 @@ function LessonScreen() {
       <View
         collapsable={usesIOS26NativeHeader() ? false : undefined}
         style={styles.root}>
-        {Platform.OS === "ios" ? <Stack.Screen options={{ title: "Lesson not found", headerLargeTitle: false, headerBackButtonDisplayMode: "minimal", headerShown: true }} /> : null}
+        {Platform.OS === "ios" ? <StandardHeader title="Lesson not found" leading={<BackButton />} /> : null}
         <View style={styles.notFound}>
           <Text style={styles.notFoundText}>Lesson not found</Text>
           {Platform.OS !== "ios" ? <BackButton /> : null}
@@ -268,11 +268,8 @@ function LessonScreen() {
 
   const screenContent = (
     <>
-      <ExpandedHeader
-        scrollY={scrollY}
+      <StandardHeader centered
         title={lesson.title}
-        subtitle={`${lesson.duration_minutes} min • ${lesson.difficulty}`}
-        centered={false}
         leading={<BackButton />}
         actions={[
           <Pressable
@@ -291,7 +288,6 @@ function LessonScreen() {
         ref={scrollRef}
         onScroll={scrollHandler}
         scrollEventThrottle={16}
-        snapToOffsets={usesIOS26NativeHeader() ? undefined : [0, expandedHeight - DEFAULT_STANDARD_HEIGHT]}
         snapToEnd={false}
         decelerationRate="fast"
         {...getNativeExpandedHeaderSnapProps(expandedHeight)}
@@ -299,10 +295,7 @@ function LessonScreen() {
         contentContainerStyle={[
           styles.scrollContent,
           {
-            paddingTop: getExpandedHeaderNativeScrollPaddingTop(headerInsetTop, {
-              expandedHeight,
-              contentGap: 12,
-            }),
+            paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop),
           },
         ]}
         contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}

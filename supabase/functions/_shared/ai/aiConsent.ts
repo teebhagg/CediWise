@@ -16,11 +16,19 @@ export async function checkAIConsent(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<AIConsentCheck> {
-  const { data, error } = await supabase
+  let { data, error } = await supabase
     .from("ai_privacy_consents")
     .select("policy_version,consented,event_id")
     .eq("user_id", userId)
     .maybeSingle();
+
+  // AI assistance is on by default. The database safeguards need a stored row, so write the default.
+  // The function never overwrites a choice the user made.
+  if (!error && (!data || (data.consented === true && data.policy_version !== AI_CONSENT_POLICY_VERSION))) {
+    ({ data, error } = await supabase
+      .rpc("ensure_default_ai_consent", { p_user_id: userId, p_policy_version: AI_CONSENT_POLICY_VERSION })
+      .maybeSingle());
+  }
 
   if (error) return { consented: false, unavailable: true, eventId: null };
   return {
@@ -36,17 +44,14 @@ export async function getAIConsentUserIds(
   pageSize = 500,
 ): Promise<{ userIds: string[]; nextCursor: string | null; unavailable: boolean }> {
   const boundedPageSize = Math.max(1, Math.min(pageSize, 500));
-  const { data, error } = await supabase
-    .from("ai_privacy_consents")
-    .select("user_id")
-    .eq("policy_version", AI_CONSENT_POLICY_VERSION)
-    .eq("consented", true)
-    .gt("user_id", afterUserId ?? "00000000-0000-0000-0000-000000000000")
-    .order("user_id", { ascending: true })
-    .limit(boundedPageSize);
+  const { data, error } = await supabase.rpc("list_ai_consent_user_ids", {
+    p_policy_version: AI_CONSENT_POLICY_VERSION,
+    p_after_user_id: afterUserId,
+    p_limit: boundedPageSize,
+  });
 
   if (error) return { userIds: [], nextCursor: null, unavailable: true };
-  const userIds = (data ?? []).map((row) => row.user_id);
+  const userIds = (data ?? []).map((row: { user_id: string }) => row.user_id);
 
   return {
     userIds,

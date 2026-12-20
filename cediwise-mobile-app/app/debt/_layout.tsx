@@ -5,7 +5,7 @@ export default function DebtLayout() {
     <Stack
       screenOptions={{
         headerShown: false,
-        contentStyle: { backgroundColor: 'black' },
+        contentStyle: { backgroundColor: '#000000' },
       }}
     >
       <Stack.Screen
@@ -13,7 +13,7 @@ export default function DebtLayout() {
         options={{
           animation: 'default',
           gestureEnabled: true,
-          contentStyle: { backgroundColor: '#020617' },
+          contentStyle: { backgroundColor: '#000000' },
         }}
       />
     </Stack>

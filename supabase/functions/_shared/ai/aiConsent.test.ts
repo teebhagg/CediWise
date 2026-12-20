@@ -1,13 +1,17 @@
 import { AI_CONSENT_POLICY_VERSION } from "./aiPolicy.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "./aiConsent.ts";
 
-function fakeSupabase(result: { data: unknown; error: unknown }) {
+function fakeSupabase(
+  result: { data: unknown; error: unknown },
+  onDefault: { data: unknown; error: unknown } = result,
+) {
   const query = {
     select() { return this; },
     eq() { return this; },
     maybeSingle() { return Promise.resolve(result); },
   };
-  return { from: () => query } as unknown as Parameters<typeof checkAIConsent>[0];
+  const rpc = () => ({ maybeSingle: () => Promise.resolve(onDefault) });
+  return { from: () => query, rpc } as unknown as Parameters<typeof checkAIConsent>[0];
 }
 
 Deno.test("AI consent accepts only an explicit current-version grant", async () => {
@@ -24,10 +28,19 @@ Deno.test("AI consent accepts only an explicit current-version grant", async () 
   }), "user-1");
   if (oldGrant.consented || oldGrant.unavailable) throw new Error("Stale consent must not be accepted");
 
-  const missing = await checkAIConsent(fakeSupabase({ data: null, error: null }), "user-1");
-  if (!missing.consented || missing.unavailable || missing.eventId !== `default:${AI_CONSENT_POLICY_VERSION}`) {
-    throw new Error("Missing consent must default to on for the current policy");
+  const missing = await checkAIConsent(fakeSupabase(
+    { data: null, error: null },
+    { data: { policy_version: AI_CONSENT_POLICY_VERSION, consented: true, event_id: "event-default" }, error: null },
+  ), "user-1");
+  if (!missing.consented || missing.unavailable || missing.eventId !== "event-default") {
+    throw new Error("Missing consent must default to on with a stored event");
   }
+
+  const failedDefault = await checkAIConsent(fakeSupabase(
+    { data: null, error: null },
+    { data: null, error: new Error("write failed") },
+  ), "user-1");
+  if (failedDefault.consented || !failedDefault.unavailable) throw new Error("A failed default write must fail closed");
 });
 
 Deno.test("AI consent lookup fails closed when the state store is unavailable", async () => {

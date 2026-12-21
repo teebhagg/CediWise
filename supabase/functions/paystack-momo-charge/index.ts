@@ -12,8 +12,9 @@ import {
   resolveCustomerDisplayName,
   splitDisplayName,
 } from "../_shared/customerDisplayName.ts";
-import { PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
+import { PLAN_KEY_TO_TIER, PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
 import { blockedByLiveCard } from "../_shared/paystackLookups.ts";
+import { hasRetainedPlanIdentity, resolveContractedPrice } from "../_shared/contractedPrice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -235,10 +236,61 @@ Deno.serve(async (req) => {
 
     const { data: existing } = await admin
       .from("momo_charge_attempts")
-      .select("status, paystack_reference, paystack_response, error_message, request_fingerprint")
+      .select("status, paystack_reference, paystack_response, error_message, request_fingerprint, amount_pesewas")
       .eq("idempotency_key", idempotencyKey)
       .eq("user_id", userId)
       .maybeSingle();
+
+    const { data: currentSubscription, error: currentSubscriptionError } = await admin.from("subscriptions")
+      .select("plan,status,billing_cycle,pending_billing_cycle,current_period_start,current_period_end,next_billing_date,updated_at")
+      .eq("user_id", userId).maybeSingle();
+    if (currentSubscriptionError) return new Response(JSON.stringify({ error: "Could not verify subscription state" }), {
+      status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const cadence = planKey.endsWith("_yearly") ? "yearly" : planKey.endsWith("_quarterly") ? "quarterly" : "monthly";
+    let isSameContractRenewal = currentSubscription?.plan === PLAN_KEY_TO_TIER[planKey] &&
+      (currentSubscription?.pending_billing_cycle
+        ? currentSubscription.pending_billing_cycle === cadence
+        : currentSubscription?.billing_cycle === cadence) &&
+      ["active", "grace_period", "expired"].includes(String(currentSubscription.status));
+    if (!isSameContractRenewal && currentSubscription?.status === "expired" && currentSubscription.plan === "free") {
+      isSameContractRenewal = await hasRetainedPlanIdentity(admin, userId, planKey, currentSubscription.pending_billing_cycle ?? currentSubscription.billing_cycle);
+    }
+    const isPaidSubscription = currentSubscription &&
+      ["budget", "sme"].includes(String(currentSubscription.plan)) &&
+      ["active", "grace_period", "expired", "pending_payment", "trial"].includes(String(currentSubscription.status));
+    if (isPaidSubscription && !isSameContractRenewal && !existing) {
+      return new Response(JSON.stringify({ error: "use_billing_quote" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    let selectedAmount = PLAN_MOMO_CHARGE[planKey].amount_pesewas;
+    if (isSameContractRenewal && !existing && currentSubscription) {
+      const status = String(currentSubscription?.status);
+      const nextBilling = currentSubscription?.next_billing_date
+        ? Date.parse(currentSubscription.next_billing_date)
+        : Number.NaN;
+      const periodEnd = currentSubscription?.current_period_end
+        ? Date.parse(currentSubscription.current_period_end)
+        : Number.NaN;
+      const dueWindowEnd = Date.now() + 3 * 24 * 60 * 60 * 1000;
+      const periodEnded = Number.isFinite(periodEnd) && periodEnd <= Date.now();
+      const renewalDue = status !== "active" || periodEnded ||
+        (Number.isFinite(nextBilling) && nextBilling <= dueWindowEnd);
+      if (!renewalDue) return new Response(JSON.stringify({ error: "renewal_not_due" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      const contract = await resolveContractedPrice(admin, {
+        userId, planKey,
+        ...(currentSubscription.plan === PLAN_KEY_TO_TIER[planKey]
+          ? { periodStart: currentSubscription.current_period_start, periodEnd: currentSubscription.current_period_end }
+          : {}),
+      });
+      if (!contract) return new Response(JSON.stringify({ error: "renewal_price_requires_reconciliation" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      selectedAmount = contract.amount_pesewas;
+    }
 
     if (!existing) {
       const { data: subscription, error: subscriptionError } = await admin.from("subscriptions")
@@ -350,7 +402,7 @@ Deno.serve(async (req) => {
     }
 
     const planConfig = PLAN_MOMO_CHARGE[planKey];
-    const billingCycle = planKey.includes("quarterly") ? "quarterly" : "monthly";
+    const billingCycle = cadence;
 
     const { data: profile } = await admin
       .from("profiles")
@@ -395,12 +447,25 @@ Deno.serve(async (req) => {
       if (reservation !== "reserved") return new Response(JSON.stringify({ error: reservation }), {
         status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+      const { data: lockedSubscription, error: lockedSubscriptionError } = await admin.from("subscriptions")
+        .select("plan,status,billing_cycle,pending_billing_cycle,updated_at")
+        .eq("user_id", userId).maybeSingle();
+      if (lockedSubscriptionError || lockedSubscription?.updated_at !== currentSubscription?.updated_at ||
+        lockedSubscription?.plan !== currentSubscription?.plan || lockedSubscription?.status !== currentSubscription?.status ||
+        lockedSubscription?.billing_cycle !== currentSubscription?.billing_cycle ||
+        lockedSubscription?.pending_billing_cycle !== currentSubscription?.pending_billing_cycle) {
+        await admin.rpc("release_subscription_checkout", { p_user_id: userId, p_reference: idempotencyKey });
+        return new Response(JSON.stringify({ error: "subscription_changed_refresh_quote" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       console.log(`${LOG} idempotency insert new row`);
       const { error: insErr } = await admin.from("momo_charge_attempts").insert({
         idempotency_key: idempotencyKey,
         user_id: userId,
         plan_key: planKey,
         request_fingerprint: requestFingerprint,
+        amount_pesewas: selectedAmount,
         status: "pending",
       });
       if (insErr) {
@@ -415,6 +480,10 @@ Deno.serve(async (req) => {
       console.log(`${LOG} idempotency retry pending row (no reference yet)`);
     }
 
+    const chargeAmount = existing ? Number(existing.amount_pesewas) : selectedAmount;
+    if (!Number.isSafeInteger(chargeAmount) || chargeAmount <= 0) {
+      return new Response(JSON.stringify({ error: "charge_requires_reconciliation" }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
     const reference = existing?.paystack_reference ?? `cedi_momo_${crypto.randomUUID()}`;
     if (!existing?.paystack_reference) {
       const { data: boundAttempt, error: bindError } = await admin
@@ -439,7 +508,7 @@ Deno.serve(async (req) => {
     const paystackPayload: Record<string, unknown> = {
       email,
       reference,
-      amount: planConfig.amount_pesewas,
+      amount: chargeAmount,
       currency: "GHS",
       metadata: {
         userId,

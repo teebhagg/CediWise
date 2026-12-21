@@ -38,7 +38,7 @@ import { log } from "@/utils/logger";
 import { reportError } from "@/utils/telemetry";
 import { waitForSubscriptionAfterPayment } from "@/utils/subscriptionSync";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Alert, AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PaystackProvider, usePaystack } from "react-native-paystack-webview";
@@ -46,13 +46,15 @@ import { FlashList } from "@shopify/flash-list";
 import { Card } from "@/components/Card";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
 import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
+import { useConnectivity } from "@/hooks/useConnectivity";
 import { bundledPlanPrice, formatMobilePlanPrice, isChargeQuoteCompatible } from "@/utils/planCatalog";
+import { canStartPaidCheckout } from "@/utils/planCatalogFreshness";
 
-type PlanKey = "free_tier" | "budget_monthly" | "budget_quarterly" | "sme_monthly" | "sme_quarterly";
-type BillingCycle = "monthly" | "quarterly";
+type PlanKey = "free_tier" | "budget_monthly" | "budget_quarterly" | "budget_yearly" | "sme_monthly" | "sme_quarterly" | "sme_yearly";
+type BillingCycle = "monthly" | "quarterly" | "yearly";
 type PayMethod = "momo" | "card";
 const PLAN_KEY_SET = new Set<PlanKey>([
-  "free_tier", "budget_monthly", "budget_quarterly", "sme_monthly", "sme_quarterly",
+  "free_tier", "budget_monthly", "budget_quarterly", "budget_yearly", "sme_monthly", "sme_quarterly", "sme_yearly",
 ]);
 
 /** Search tag for device logs when debugging Paystack + cadence issues */
@@ -167,14 +169,14 @@ function UpgradeScreenContent({
 
   /** Actual invoice cadence from the server (toggle must match for “Current plan”). */
   const serverCadence: BillingCycle =
-    serverBillingCycle === "quarterly" || serverBillingCycle === "monthly"
+    serverBillingCycle === "yearly" || serverBillingCycle === "quarterly" || serverBillingCycle === "monthly"
       ? serverBillingCycle
       : "monthly";
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>(() =>
     requestedPlanKey && PLAN_KEY_SET.has(requestedPlanKey as PlanKey)
-      ? (requestedPlanKey.endsWith("_quarterly") ? "quarterly" : "monthly")
-      : serverBillingCycle === "quarterly" || serverBillingCycle === "monthly"
+      ? (requestedPlanKey.endsWith("_yearly") ? "yearly" : requestedPlanKey.endsWith("_quarterly") ? "quarterly" : "monthly")
+      : serverBillingCycle === "yearly" || serverBillingCycle === "quarterly" || serverBillingCycle === "monthly"
         ? serverBillingCycle
         : "monthly"
   );
@@ -186,13 +188,29 @@ function UpgradeScreenContent({
     currentPeriodEnd: string | null;
     gracePeriodEnd: string | null;
   }>({ paymentPreference: null, currentPeriodEnd: null, gracePeriodEnd: null });
-  const planCatalog = useMobilePlanCatalog();
+  const {
+    catalog: planCatalog,
+    isFresh: isPlanCatalogFresh,
+    isRefreshing: isPlanCatalogRefreshing,
+    lastRefreshFailed: didPlanCatalogRefreshFail,
+    refresh: refreshPlanCatalog,
+    markStale: markPlanCatalogStale,
+  } = useMobilePlanCatalog();
+  const { isConnected } = useConnectivity();
   const paystack = usePaystack();
   const lastCheckoutPlanKeyRef = useRef<PlanKey | null>(null);
   const checkoutAttemptRef = useRef(0);
   const lastCheckoutDebugRef = useRef<LastCheckoutDebug | null>(null);
   /** After user taps Monthly/Quarterly, stop mirroring server (avoids refreshTier resetting the pill). */
   const billingCycleTouchedRef = useRef(!!requestedPlanKey && PLAN_KEY_SET.has(requestedPlanKey as PlanKey));
+
+  useEffect(() => {
+    if (isConnected === false) {
+      markPlanCatalogStale();
+    } else if (isConnected === true) {
+      void refreshPlanCatalog();
+    }
+  }, [isConnected, markPlanCatalogStale, refreshPlanCatalog]);
 
   useEffect(() => {
     const client = supabase;
@@ -229,17 +247,21 @@ function UpgradeScreenContent({
 
   useEffect(() => {
     const appStateSubscription = AppState.addEventListener("change", (state) => {
-      if (state === "active") void refreshTier();
+      if (state === "active") {
+        void refreshTier();
+        markPlanCatalogStale();
+        if (isConnected === true) void refreshPlanCatalog();
+      }
     });
     return () => appStateSubscription.remove();
-  }, [refreshTier]);
+  }, [isConnected, markPlanCatalogStale, refreshPlanCatalog, refreshTier]);
 
   const displayPlans = useMemo(() => PLANS.map((plan) => {
     if (plan.key === "free_tier" || !planCatalog) return plan;
     const tier = plan.key.startsWith("sme_") ? "sme" : "budget";
     const remote = planCatalog.plans.find((entry) => entry.tier === tier);
     if (!remote) return plan;
-    const billing = billingCycle === "quarterly" ? remote.quarterly : remote.monthly;
+    const billing = remote[billingCycle];
     return {
       ...plan,
       name: remote.name,
@@ -251,7 +273,7 @@ function UpgradeScreenContent({
 
   useEffect(() => {
     if (billingCycleTouchedRef.current) return;
-    if (serverBillingCycle === "monthly" || serverBillingCycle === "quarterly") {
+    if (serverBillingCycle === "monthly" || serverBillingCycle === "quarterly" || serverBillingCycle === "yearly") {
       const updateFrame = requestAnimationFrame(() => setBillingCycle(serverBillingCycle));
       return () => cancelAnimationFrame(updateFrame);
     }
@@ -276,15 +298,15 @@ function UpgradeScreenContent({
     const tier = plan.key.startsWith("sme_") ? "sme" : "budget";
     const remote = planCatalog?.plans.find((entry) => entry.tier === tier);
     if (remote) {
-      const billing = billingCycle === "quarterly" ? remote.quarterly : remote.monthly;
+      const billing = remote[billingCycle];
       return formatMobilePlanPrice(billing.amount_pesewas);
     }
-    return bundledPlanPrice(tier, billingCycle);
+    return "Price unavailable";
   };
 
   const getPeriod = (plan: PlanOption) => {
     if (plan.key === "free_tier") return "/forever";
-    return billingCycle === "monthly" ? "/month" : "/quarter";
+    return billingCycle === "yearly" ? "/year" : billingCycle === "monthly" ? "/month" : "/quarter";
   };
 
   const [trialDaysLeft, setTrialDaysLeft] = useState(0);
@@ -461,9 +483,7 @@ function UpgradeScreenContent({
   const resolvePaidPlanKey = useCallback(
     (plan: PlanOption): PlanKey | null => {
       if (plan.key === "free_tier") return null;
-      return billingCycle === "quarterly"
-        ? (plan.key.replace("monthly", "quarterly") as PlanKey)
-        : plan.key;
+      return plan.key.replace("monthly", billingCycle) as PlanKey;
     },
     [billingCycle]
   );
@@ -472,6 +492,14 @@ function UpgradeScreenContent({
     async (plan: PlanOption) => {
       if (plan.key === "free_tier") {
         router.back();
+        return;
+      }
+      if (!canStartPaidCheckout({
+        hasCatalog: !!planCatalog,
+        isFresh: isPlanCatalogFresh,
+        isConnected,
+      })) {
+        showError("Connection required", "Connect to the internet and wait for current pricing before continuing.");
         return;
       }
       if (!userId || !supabase) return;
@@ -542,6 +570,10 @@ function UpgradeScreenContent({
           message?: string;
           pending_billing_cycle_after?: string;
           paystack_plan_code?: string;
+          confirmation_reference?: string;
+          next_amount_ghs?: number;
+          next_amount_pesewas?: number;
+          pending_billing_cycle?: string;
         };
 
         log.info(`${CHECKOUT_DEBUG} quote response`, {
@@ -567,6 +599,8 @@ function UpgradeScreenContent({
             showError("Update required", "Update CediWise before starting a payment.");
           } else if (q.error === "checkout_already_pending" || q.error === "trial_payment_already_scheduled") {
             showInfo("Payment already in progress", "Wait for your current payment or trial plan to be confirmed before starting another checkout.");
+          } else if (q.error === "no_charge_upgrade_requires_momo") {
+            showInfo("Choose Mobile Money", "This upgrade has no amount due today and can be confirmed through your current Mobile Money plan.");
           } else if (q.error === "card_subscription_active") {
             showError(
               "Card subscription still active",
@@ -588,37 +622,118 @@ function UpgradeScreenContent({
         }
 
         if (q.kind === "deferred_cadence") {
-          log.info(`${CHECKOUT_DEBUG} deferred_cadence — no Paystack; calling schedule function`, {
-            attemptId,
-            planKey,
-          });
-          const { error: schErr } = await supabase.functions.invoke(
-            "billing-schedule-cadence",
-            {
-              body: { target_plan_key: planKey },
-              headers: { Authorization: `Bearer ${token}` },
-            }
-          );
-          if (schErr) {
-            log.warn(`${CHECKOUT_DEBUG} billing-schedule-cadence failed`, {
-              attemptId,
-              planKey,
-              message: schErr.message,
-            });
-            reportError(schErr, {
-              feature: "billing",
-              operation: "billing_schedule_cadence",
-              extra: { planKey },
-            });
-            showError("Could not schedule", schErr.message || "Try again.");
+          const nextAmount = q.next_amount_pesewas;
+          const nextAmountGhs = q.next_amount_ghs;
+          const targetCadence = q.pending_billing_cycle;
+          if (typeof nextAmount !== "number" || !Number.isSafeInteger(nextAmount) || nextAmount <= 0 ||
+            typeof nextAmountGhs !== "number" || !Number.isFinite(nextAmountGhs) || nextAmountGhs <= 0 ||
+            (targetCadence !== "monthly" && targetCadence !== "quarterly" && targetCadence !== "yearly")) {
+            showError("Quote expired", "Refresh the quote and try again.");
             return;
           }
-          await refreshTier();
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-          showSuccess(
-            "Billing update scheduled",
-            q.message ||
-              "Your billing cadence will change after the current period ends. No charge today."
+          const cadenceClient = supabase;
+          if (!cadenceClient) return;
+          Alert.alert(
+            "Confirm billing change",
+            `Your current period stays on its existing price. Starting after it ends, your ${targetCadence} renewal will be GHS ${nextAmountGhs.toFixed(2)}.`,
+            [
+              { text: "Keep current plan", style: "cancel" },
+              {
+                text: "Confirm change",
+                onPress: () => {
+                  void (async () => {
+                    const { data, error: scheduleError } = await cadenceClient.functions.invoke(
+                      "billing-schedule-cadence",
+                      {
+                        body: { target_plan_key: planKey, target_amount_pesewas: nextAmount },
+                        headers: { Authorization: `Bearer ${token}` },
+                      }
+                    );
+                    if (scheduleError || !data?.ok) {
+                      log.warn(`${CHECKOUT_DEBUG} billing-schedule-cadence failed`, {
+                        attemptId, planKey, message: scheduleError?.message,
+                      });
+                      if (scheduleError) reportError(scheduleError, {
+                        feature: "billing", operation: "billing_schedule_cadence", extra: { planKey },
+                      });
+                      showError("Could not schedule", data?.error || scheduleError?.message || "Refresh the quote and try again.");
+                      return;
+                    }
+                    await refreshTier();
+                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                    showSuccess("Billing update scheduled", q.message ||
+                      "Your billing cadence will change after the current period ends. No charge today.");
+                  })().catch((error) => {
+                    reportError(error, { feature: "billing", operation: "billing_schedule_cadence", extra: { planKey } });
+                    showError("Could not schedule", "Refresh the quote and try again.");
+                  });
+                },
+              },
+            ],
+          );
+          return;
+        }
+
+        if (q.kind === "immediate_credit_upgrade") {
+          if (typeof q.confirmation_reference !== "string" ||
+            q.plan_key !== planKey || q.amount_pesewas !== 0 || q.amount_ghs !== 0 ||
+            typeof q.next_amount_ghs !== "number" || !Number.isFinite(q.next_amount_ghs) || q.next_amount_ghs <= 0 ||
+            (q.pending_billing_cycle_after !== undefined && q.pending_billing_cycle_after !== null &&
+              !["monthly", "quarterly", "yearly"].includes(q.pending_billing_cycle_after))) {
+            showError("Upgrade expired", "Refresh the quote and try again.");
+            return;
+          }
+          const creditClient = supabase;
+          if (!creditClient) return;
+          const nextPrice = q.next_amount_ghs;
+          const renewalCadence = q.pending_billing_cycle_after || serverCadence;
+          Alert.alert(
+            "Confirm SME upgrade",
+            `There is no additional charge for this billing period. Your next ${renewalCadence} renewal will be GHS ${nextPrice.toFixed(2)}.`,
+            [
+              {
+                text: "Cancel",
+                style: "cancel",
+                onPress: () => {
+                  void (async () => {
+                    try {
+                      await creditClient.functions.invoke("billing-apply-credit-upgrade", {
+                        body: { confirmation_reference: q.confirmation_reference, cancel: true },
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                    } catch (error) {
+                      log.warn(`${CHECKOUT_DEBUG} credit upgrade cancel release failed`, error);
+                    }
+                  })();
+                },
+              },
+              {
+                text: "Confirm upgrade",
+                onPress: () => {
+                  void (async () => {
+                    try {
+                      const { data: applied, error: applyError } = await creditClient.functions.invoke(
+                        "billing-apply-credit-upgrade",
+                        {
+                          body: { confirmation_reference: q.confirmation_reference },
+                          headers: { Authorization: `Bearer ${token}` },
+                        },
+                      );
+                      if (applyError || applied?.ok !== true) {
+                        showError("Could not apply upgrade", applyError?.message || "Refresh the quote and try again.");
+                        return;
+                      }
+                      await refreshTier();
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      showSuccess("SME enabled", "Your verified payment covers the rest of this billing period.");
+                    } catch (error) {
+                      reportError(error, { feature: "billing", operation: "billing_apply_credit_upgrade" });
+                      showError("Could not apply upgrade", "Check your connection and refresh your subscription status.");
+                    }
+                  })();
+                },
+              },
+            ],
           );
           return;
         }
@@ -673,7 +788,7 @@ function UpgradeScreenContent({
         const expectedPendingBillingCycleAfter =
           q.kind === "immediate_proration" &&
           (q.pending_billing_cycle_after === "monthly" ||
-            q.pending_billing_cycle_after === "quarterly")
+            q.pending_billing_cycle_after === "quarterly" || q.pending_billing_cycle_after === "yearly")
             ? q.pending_billing_cycle_after
             : undefined;
 
@@ -738,6 +853,9 @@ function UpgradeScreenContent({
       billingCycle,
       serverCadence,
       payMethod,
+      isConnected,
+      isPlanCatalogFresh,
+      planCatalog,
     ]
   );
 
@@ -894,9 +1012,9 @@ function UpgradeScreenContent({
                 >
                 Quarterly
                 </Text>
-                <View style={styles.saveBadge}>
-                <Text style={styles.saveBadgeText}>-13%</Text>
-                </View>
+            </Pressable>
+            <Pressable style={[styles.billingPill, billingCycle === "yearly" && styles.billingPillActive]} onPress={() => toggleBilling("yearly")}>
+              <Text style={[styles.billingText, billingCycle === "yearly" && styles.billingTextActive]}>Yearly</Text>
             </Pressable>
             </View>
         </View>
@@ -951,7 +1069,7 @@ function UpgradeScreenContent({
           {pendingBillingCycle && (
             <Text style={styles.payMethodHint}>
               After this period ends, billing switches to{" "}
-              {pendingBillingCycle === "quarterly" ? "quarterly" : "monthly"}.
+              {pendingBillingCycle}.
             </Text>
           )}
         </View>
@@ -1027,6 +1145,31 @@ function UpgradeScreenContent({
                   <Text style={styles.pricePeriod}>{getPeriod(plan)}</Text>
                 </View>
 
+                {!isFree && (!isPlanCatalogFresh || isConnected !== true) ? (
+                  <View style={styles.priceStaleNotice}>
+                    <Text style={styles.priceStaleText} accessibilityRole="alert">
+                      {isConnected === false
+                        ? planCatalog
+                          ? "This price may be outdated. To see the latest pricing and continue, connect to the internet."
+                          : "Connect to the internet to load current pricing and continue."
+                        : isPlanCatalogRefreshing
+                          ? "Verifying current pricing…"
+                          : didPlanCatalogRefreshFail
+                            ? "Current pricing could not be verified. Retry while connected to continue."
+                            : "Loading current pricing. Checkout will be available once the price is verified."}
+                    </Text>
+                    {isConnected === true && didPlanCatalogRefreshFail ? (
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Retry loading current plan pricing"
+                        onPress={() => void refreshPlanCatalog()}
+                      >
+                        <Text style={styles.priceStaleRetry}>Retry</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+
                 <View style={styles.featuresList}>
                   {plan.features.map((feature) => (
                     <View key={feature} style={styles.featureRow}>
@@ -1042,7 +1185,11 @@ function UpgradeScreenContent({
                   <PrimaryButton
                     onPress={() => void handleCheckoutPlan(plan)}
                     loading={isProcessing && !isFree}
-                    disabled={isCurrentPlan && !isRequestedRenewal}
+                    disabled={(!isFree && !canStartPaidCheckout({
+                      hasCatalog: !!planCatalog,
+                      isFresh: isPlanCatalogFresh,
+                      isConnected,
+                    })) || (isCurrentPlan && !isRequestedRenewal)}
                     style={{ marginTop: 8 }}
                   >
                     {isFree
@@ -1280,17 +1427,6 @@ const styles = StyleSheet.create({
   billingTextActive: {
     color: "white",
   },
-  saveBadge: {
-    backgroundColor: "rgba(16,185,129,0.2)",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 10,
-  },
-  saveBadgeText: {
-    color: "#10B981",
-    fontSize: 10,
-    fontWeight: "800",
-  },
   plansList: {
     gap: 8,
   },
@@ -1353,6 +1489,23 @@ const styles = StyleSheet.create({
     color: "#6B7280",
     fontSize: 16,
     fontWeight: "500",
+  },
+  priceStaleNotice: {
+    alignItems: "flex-start",
+    gap: 6,
+    marginTop: 8,
+    marginBottom: 16,
+  },
+  priceStaleText: {
+    color: "#FBBF24",
+    fontSize: 12,
+    lineHeight: 17,
+  },
+  priceStaleRetry: {
+    color: "#FDE68A",
+    fontSize: 12,
+    fontWeight: "700",
+    textDecorationLine: "underline",
   },
   featuresList: {
     gap: 12,

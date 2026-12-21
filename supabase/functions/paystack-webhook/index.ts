@@ -27,7 +27,7 @@ import {
 } from "../_shared/subscriptionTransitions.ts";
 import { planKeyToCadence } from "../_shared/proration.ts";
 import { verifyLegacyPaystackSignature, verifyPaystackSigningSecret } from "../_shared/paystackWebhookSignature.ts";
-import { chargePlanCode, findChargeSubscriptions } from "../_shared/paystackLookups.ts";
+import { chargePlanCode, findChargeSubscriptions, fetchBoundSubscriptionAmount } from "../_shared/paystackLookups.ts";
 
 const WEBHOOK_LOG = "[webhook]";
 type AdminClient = SupabaseClient<any, "public", "public", any, any>;
@@ -342,9 +342,13 @@ Deno.serve(async (req) => {
         let userId: string | undefined;
         let planKey: string | undefined;
         let checkoutReservationReference: string | undefined;
+        let momoExpectedAmount: number | null = null;
+        let recurringExpectedAmount: number | null = null;
+        let verifiedRecurringCode: string | null = null;
+        let verifiedRecurringPlanCode: string | null = null;
         const { data: intentRow, error: intentFetchError } = await admin
           .from("paystack_checkout_intents")
-          .select("reference, user_id, plan_key, intent_kind, amount_pesewas, currency, quoted_period_start, quoted_period_end, billing_cycle, pending_billing_cycle_after, subscription_snapshot, created_at, expires_at, consumed_at")
+          .select("reference, user_id, plan_key, intent_kind, amount_pesewas, currency, quoted_period_start, quoted_period_end, billing_cycle, pending_billing_cycle_after, contract_price_pesewas, pending_contract_plan_key, pending_contract_price_pesewas, subscription_snapshot, created_at, expires_at, consumed_at")
           .eq("reference", reference)
           .maybeSingle();
         if (intentFetchError) throw new Error(`Checkout intent lookup failed: ${intentFetchError.message}`);
@@ -380,11 +384,12 @@ Deno.serve(async (req) => {
         } else {
           const { data: momoAttempt, error: momoError } = await admin
             .from("momo_charge_attempts")
-            .select("user_id, plan_key, idempotency_key")
+            .select("user_id, plan_key, idempotency_key, amount_pesewas")
             .eq("paystack_reference", reference)
             .maybeSingle();
           if (momoError) throw new Error(`MoMo attempt lookup failed: ${momoError.message}`);
           if (momoAttempt) {
+            momoExpectedAmount = momoAttempt.amount_pesewas;
             source = "momo_attempt";
             userId = String(momoAttempt.user_id);
             planKey = String(momoAttempt.plan_key);
@@ -404,30 +409,40 @@ Deno.serve(async (req) => {
             if (typeof subscriptionCode === "string" && subscriptionCode) {
               const { data: binding, error: recurringError } = await admin
                 .from("paystack_recurring_bindings")
-                .select("user_id")
+                .select("user_id,initial_reference")
                 .eq("subscription_code", subscriptionCode)
                 .maybeSingle();
               if (recurringError) throw new Error(`Recurring subscription lookup failed: ${recurringError.message}`);
               if (binding) {
                 const recurringUserId = String(binding.user_id);
                 const { data: recurringSub, error: subscriptionError } = await admin.from("subscriptions")
-                  .select("plan,billing_cycle")
+                  .select("paystack_plan_code")
                   .eq("user_id", recurringUserId)
                   .eq("paystack_subscription_code", subscriptionCode)
                   .maybeSingle();
                 if (subscriptionError) throw new Error(`Recurring subscription lookup failed: ${subscriptionError.message}`);
                 if (recurringSub) {
-                  source = "recurring";
-                  userId = recurringUserId;
-                const providerPlanCode = chargePlanCode(data);
-                const mappedProviderPlan = typeof providerPlanCode === "string"
-                  ? Object.entries(PLAN_CARD_INIT).find(([_, config]) =>
-                    Deno.env.get(config.plan_code_env) === providerPlanCode
-                  )?.[0]
-                  : undefined;
-                planKey = typeof providerPlanCode === "string"
-                  ? mappedProviderPlan
-                  : `${recurringSub.plan}_${recurringSub.billing_cycle ?? "monthly"}`;
+                  const { data: paidPeriod, error: periodError } = await admin
+                    .from("subscription_paid_periods")
+                    .select("plan_key,billing_cycle")
+                    .eq("reference", binding.initial_reference)
+                    .eq("user_id", recurringUserId)
+                    .maybeSingle();
+                  if (periodError) throw new Error(`Recurring payment evidence lookup failed: ${periodError.message}`);
+                  const storedCode = recurringSub.paystack_plan_code;
+                  const eventCode = chargePlanCode(data);
+                  const cadence = paidPeriod?.billing_cycle;
+                  if (typeof storedCode === "string" && (!eventCode || eventCode === storedCode) &&
+                    paidPeriod && PLAN_KEY_TO_TIER[paidPeriod.plan_key] &&
+                    (cadence === "monthly" || cadence === "quarterly" || cadence === "yearly") &&
+                    paidPeriod.plan_key.endsWith(`_${cadence}`)) {
+                    recurringExpectedAmount = await fetchBoundSubscriptionAmount(paystackSecretKey, subscriptionCode, storedCode, cadence);
+                    verifiedRecurringCode = subscriptionCode;
+                    verifiedRecurringPlanCode = storedCode;
+                    source = "recurring";
+                    userId = recurringUserId;
+                    planKey = paidPeriod.plan_key;
+                  }
                 }
               }
             }
@@ -484,6 +499,18 @@ Deno.serve(async (req) => {
           if (subFetchErr.code !== "PGRST116") {
             throw new Error(`Subscription lookup failed: ${subFetchErr.message}`);
           }
+        }
+        if (source === "recurring" && (!sub ||
+          sub.paystack_subscription_code !== verifiedRecurringCode ||
+          sub.paystack_plan_code !== verifiedRecurringPlanCode)) {
+          await recordPaidIntentReconciliation(admin, {
+            reference, userId, planKey, intentKind: "immediate_full",
+            amountPesewas: recurringExpectedAmount ?? 1,
+            observedAmountPesewas: paystackChargeAmountPesewas(data as Record<string, unknown>),
+            observedCurrency: String(data?.currency ?? ""),
+            reason: "recurring_subscription_changed_manual_review",
+          });
+          return permanentError("charge.success: recurring subscription changed; reconciliation required");
         }
         console.log(`${WEBHOOK_LOG} charge.success current row`, {
           user: shortId(userId),
@@ -553,8 +580,33 @@ Deno.serve(async (req) => {
             });
             return permanentError("charge.success proration: quoted period mismatch");
           }
-          const currentCadence = (checkoutIntent.billing_cycle ?? "monthly") as "monthly" | "quarterly";
+          const currentCadence = (checkoutIntent.billing_cycle ?? "monthly") as "monthly" | "quarterly" | "yearly";
           const targetCadence = planKeyToCadence(planKey);
+          const targetContractPlanKey = `${PLAN_KEY_TO_TIER[planKey]}_${currentCadence}`;
+          const targetContractPricePesewas = Number(checkoutIntent.contract_price_pesewas);
+          const pendingContractPlanKey = checkoutIntent.pending_contract_plan_key as string | null;
+          const pendingContractPricePesewas = Number(checkoutIntent.pending_contract_price_pesewas);
+          const pendingCycle = checkoutIntent.pending_billing_cycle_after as "monthly" | "quarterly" | "yearly" | null;
+          if (!PLAN_KEY_TO_TIER[targetContractPlanKey] || !Number.isSafeInteger(targetContractPricePesewas) || targetContractPricePesewas <= 0) {
+            await recordPaidIntentReconciliation(admin, {
+              reference, userId, planKey,
+              intentKind: "immediate_proration",
+              amountPesewas: Number(checkoutIntent.amount_pesewas),
+              reason: "proration_contract_price_missing_manual_review",
+            });
+            return permanentError("charge.success proration: contract price requires reconciliation");
+          }
+          if ((pendingCycle && (pendingContractPlanKey !== `${PLAN_KEY_TO_TIER[planKey]}_${pendingCycle}` ||
+            !Number.isSafeInteger(pendingContractPricePesewas) || pendingContractPricePesewas <= 0)) ||
+            (!pendingCycle && pendingContractPlanKey !== null)) {
+            await recordPaidIntentReconciliation(admin, {
+              reference, userId, planKey,
+              intentKind: "immediate_proration",
+              amountPesewas: Number(checkoutIntent.amount_pesewas),
+              reason: "proration_pending_contract_price_missing_manual_review",
+            });
+            return permanentError("charge.success proration: pending contract price requires reconciliation");
+          }
           const prChannel = (data?.channel as string) || "";
           const prMomoPhone = (metadata.momo_phone as string) || null;
           const prMomoProvider = (metadata.momo_provider as string) || null;
@@ -594,6 +646,18 @@ Deno.serve(async (req) => {
                 paystack_subscription_code: prPaystackSub,
                 paystack_plan_code: prPaystackPlan,
                 payment_preference: prPaymentPreference,
+                contract_price_evidence: {
+                  plan_key: targetContractPlanKey,
+                  amount_pesewas: targetContractPricePesewas,
+                  reference_amount_pesewas: Number(checkoutIntent.amount_pesewas),
+                  currency: "GHS",
+                  reference,
+                  pending_plan_key: pendingContractPlanKey,
+                  pending_amount_pesewas: pendingCycle ? pendingContractPricePesewas : null,
+                  pending_reference: pendingCycle ? reference : null,
+                  pending_reference_amount_pesewas: pendingCycle ? Number(checkoutIntent.amount_pesewas) : null,
+                  pending_effective_at: pendingCycle ? sub.current_period_end : null,
+                },
                 momo_phone: prMomoPhone,
                 momo_provider: prMomoProvider &&
                     ["mtn", "vod", "tgo"].includes(prMomoProvider)
@@ -634,17 +698,15 @@ Deno.serve(async (req) => {
           break;
         }
 
-        const expectedChargeAmount = PLAN_AMOUNT_PESEWAS[planKey];
+        const expectedChargeAmount = source === "recurring" ? recurringExpectedAmount :
+          source === "momo_attempt" ? momoExpectedAmount : Number(checkoutIntent?.amount_pesewas);
         const paidChargeAmount = paystackChargeAmountPesewas(
           data as Record<string, unknown>,
         );
         if (
-          expectedChargeAmount === undefined ||
-          ((source === "recurring" || source === "momo_attempt") && !isPaystackPlanChargeValid(
-            planKey,
-            String(data?.currency ?? ""),
-            paidChargeAmount,
-          )) ||
+          !expectedChargeAmount ||
+          (source === "momo_attempt" && (String(data?.currency ?? "").toUpperCase() !== "GHS" || !Number.isSafeInteger(momoExpectedAmount) || !momoExpectedAmount || paidChargeAmount !== momoExpectedAmount)) ||
+          (source === "recurring" && (String(data?.currency ?? "").toUpperCase() !== "GHS" || !recurringExpectedAmount || paidChargeAmount !== recurringExpectedAmount)) ||
           (source === "intent" && String(data?.currency ?? "").toUpperCase() !== "GHS")
         ) {
           console.warn(`${WEBHOOK_LOG} standard charge amount/currency mismatch`, {
@@ -696,9 +758,7 @@ Deno.serve(async (req) => {
         const periodCalculationTime = trialEndAnchor && trialEndAnchor > paymentTime
           ? trialEndAnchor
           : paymentTime;
-        const keyCadence = planKey.indexOf("quarterly") !== -1
-          ? "quarterly"
-          : "monthly";
+        const keyCadence = planKey.endsWith("_yearly") ? "yearly" : planKey.endsWith("_quarterly") ? "quarterly" : "monthly";
         const period = standardChargePeriod(periodCalculationTime, keyCadence, {
           currentPeriodEnd: sub?.current_period_end,
           status: sub?.status,
@@ -804,6 +864,8 @@ Deno.serve(async (req) => {
                 billing_cycle: keyCadence,
                 period_start: period.startIso,
                 period_end: periodEnd,
+                amount_pesewas: paidChargeAmount,
+                currency: "GHS",
                 source: source === "intent" ? "checkout_intent" : source === "momo_attempt" ? "momo_attempt" : "recurring_charge",
               },
               recurring_binding: source === "intent" && paymentPreference === "card" && subCode &&

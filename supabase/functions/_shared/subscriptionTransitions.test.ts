@@ -26,6 +26,14 @@ Deno.test("standard charge period anchors monthly and quarterly with month-end c
   });
 });
 
+Deno.test("yearly charge grants twelve months with leap-day clamping", () => {
+  const start = new Date(2028, 1, 29, 9, 15);
+  assertEquals(standardChargePeriod(start, "yearly"), {
+    startIso: start.toISOString(),
+    endIso: new Date(2029, 1, 28, 9, 15).toISOString(),
+  });
+});
+
 Deno.test("paid tier stacked during trial starts after the trial boundary", () => {
   const trialEnd = new Date("2026-12-15T12:00:00.000Z");
   const providerPaymentTime = new Date("2026-12-01T12:00:00.000Z");
@@ -158,10 +166,10 @@ Deno.test("checkout intent binds reference, amount, currency, expiry and consump
 });
 
 Deno.test("standard Paystack charge requires canonical amount and GHS currency", () => {
-  assertEquals(isPaystackPlanChargeValid("budget_monthly", "GHS", 1500), true);
-  assertEquals(isPaystackPlanChargeValid("sme_quarterly", "ghs", 6500), true);
-  assertEquals(isPaystackPlanChargeValid("budget_monthly", "USD", 1500), false);
-  assertEquals(isPaystackPlanChargeValid("budget_monthly", "GHS", 1501), false);
+  assertEquals(isPaystackPlanChargeValid("budget_monthly", "GHS", 1900), true);
+  assertEquals(isPaystackPlanChargeValid("sme_quarterly", "ghs", 7500), true);
+  assertEquals(isPaystackPlanChargeValid("budget_monthly", "USD", 1900), false);
+  assertEquals(isPaystackPlanChargeValid("budget_monthly", "GHS", 1901), false);
   assertEquals(isPaystackPlanChargeValid("unknown", "GHS", 1500), false);
 });
 

@@ -127,7 +127,7 @@ export default function SubscriptionScreen() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  const planCatalog = useMobilePlanCatalog();
+  const { catalog: planCatalog } = useMobilePlanCatalog();
   const {
     effectiveTier,
     isOnTrial,
@@ -297,13 +297,15 @@ export default function SubscriptionScreen() {
   const paymentHistory = currentPaymentHistoryState?.items ?? [];
   const paymentHistoryLoading = !!userId && !currentPaymentHistoryState;
   const paymentHistoryUnavailable = currentPaymentHistoryState?.unavailable ?? false;
-  const billingCycle = subscription?.billingCycle === "quarterly" ? "quarterly" : "monthly";
+  const billingCycle = subscription?.billingCycle === "yearly" ? "yearly" : subscription?.billingCycle === "quarterly" ? "quarterly" : "monthly";
   const catalogPlan = planCatalog?.plans.find((entry) => entry.tier === effectiveTier);
-  const displayedPlanPrice = catalogPlan
+  const displayedPlanPrice = effectiveTier !== "free" && !isOnTrial
+    ? "See payment history"
+    : catalogPlan
     ? formatMobilePlanPrice(catalogPlan[billingCycle].amount_pesewas)
     : effectiveTier === "free"
       ? config.price
-      : bundledPlanPrice(effectiveTier, billingCycle);
+      : "Price unavailable";
   const PlanIcon = config.icon;
   const trialDaysLeft = getTrialDaysLeft(trialEndsAt);
   const subscriptionDisplayState = getSubscriptionDisplayState({
@@ -479,10 +481,10 @@ export default function SubscriptionScreen() {
                 <Text style={styles.planName}>{config.name}</Text>
                 <Text style={styles.planPrice}>
                   {displayedPlanPrice}
-                  {effectiveTier !== "free"
+                  {effectiveTier !== "free" && !isOnTrial ? "" : effectiveTier !== "free"
                     ? subscription?.status === "trial"
                       ? " (trial)"
-                      : billingCycle === "quarterly" ? "/quarter" : "/month"
+                      : billingCycle === "yearly" ? "/year" : billingCycle === "quarterly" ? "/quarter" : "/month"
                     : "/forever"}
                 </Text>
               </View>
@@ -559,7 +561,7 @@ export default function SubscriptionScreen() {
                   value={
                     subscription?.status === "trial"
                       ? "Trial"
-                      : billingCycle === "quarterly" ? "Quarterly" : "Monthly"
+                      : billingCycle === "yearly" ? "Yearly" : billingCycle === "quarterly" ? "Quarterly" : "Monthly"
                   }
                 />
                 <DetailRow

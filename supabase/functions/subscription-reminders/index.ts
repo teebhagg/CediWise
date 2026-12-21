@@ -57,7 +57,7 @@ function dateDiffDays(laterDate: string, earlierDate: string): number {
 }
 
 function planKey(sub: SubscriptionRow): string {
-  return `${sub.plan}_${sub.billing_cycle === "quarterly" ? "quarterly" : "monthly"}`;
+  return `${sub.plan}_${sub.billing_cycle === "yearly" ? "yearly" : sub.billing_cycle === "quarterly" ? "quarterly" : "monthly"}`;
 }
 
 export function findCandidates(rows: SubscriptionRow[], today: string): Candidate[] {

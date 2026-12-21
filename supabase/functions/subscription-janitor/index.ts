@@ -173,6 +173,8 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
         .from("subscriptions")
         .select("user_id, pending_billing_cycle, current_period_end")
         .eq("status", "active")
+        .eq("payment_preference", "momo")
+        .is("paystack_subscription_code", null)
         .eq("cancel_at_period_end", false)
         .neq("plan", "free")
         .not("pending_billing_cycle", "is", null)
@@ -309,6 +311,8 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
           .update({ billing_cycle: nextCycle, pending_billing_cycle: null, updated_at: now })
           .eq("user_id", row.user_id)
           .eq("status", "active")
+          .eq("payment_preference", "momo")
+          .is("paystack_subscription_code", null)
           .eq("pending_billing_cycle", nextCycle)
           .eq("current_period_end", row.current_period_end)
           .select("user_id");
@@ -429,7 +433,7 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
         const paidStackIsValid =
           (row.pending_tier === "budget" || row.pending_tier === "sme") &&
           (row.payment_preference === "card" || row.payment_preference === "momo") &&
-          (row.billing_cycle === "monthly" || row.billing_cycle === "quarterly") &&
+          (row.billing_cycle === "monthly" || row.billing_cycle === "quarterly" || row.billing_cycle === "yearly") &&
           !!paidPeriodEvidence;
         const needsPaymentReview =
           (row.pending_tier === "budget" || row.pending_tier === "sme") && !paidStackIsValid;
@@ -438,7 +442,7 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
             user_id: row.user_id,
             trial_ends_at: row.trial_ends_at,
             pending_tier: row.pending_tier,
-            billing_cycle: row.billing_cycle === "quarterly" || row.billing_cycle === "monthly"
+            billing_cycle: row.billing_cycle === "quarterly" || row.billing_cycle === "monthly" || row.billing_cycle === "yearly"
               ? row.billing_cycle
               : null,
             reason: "missing_or_non_contiguous_payment_evidence",

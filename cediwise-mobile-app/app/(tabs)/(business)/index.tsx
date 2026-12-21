@@ -19,7 +19,7 @@ import { bundledPlanPrice, formatMobilePlanPrice } from "@/utils/planCatalog";
 export default function SMETabScreen() {
   const { canAccessSME } = useTierContext();
   const router = useRouter();
-  const planCatalog = useMobilePlanCatalog();
+  const { catalog: planCatalog } = useMobilePlanCatalog();
   const smePlan = planCatalog?.plans.find((plan) => plan.tier === "sme");
   const monthlyPrice = smePlan
     ? formatMobilePlanPrice(smePlan.monthly.amount_pesewas)

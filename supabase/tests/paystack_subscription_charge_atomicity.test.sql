@@ -1,6 +1,6 @@
 begin;
 
-select plan(47);
+select plan(76);
 
 select ok(
   has_function_privilege('service_role', 'public.apply_paystack_subscription_charge(text,uuid,jsonb,jsonb)', 'EXECUTE'),
@@ -29,7 +29,8 @@ select ok(
 insert into auth.users (id, aud, role, email, encrypted_password)
 values
   ('00000000-0000-0000-0000-000000009901', 'authenticated', 'authenticated', 'paystack-a@example.invalid', ''),
-  ('00000000-0000-0000-0000-000000009902', 'authenticated', 'authenticated', 'paystack-b@example.invalid', '');
+  ('00000000-0000-0000-0000-000000009902', 'authenticated', 'authenticated', 'paystack-b@example.invalid', ''),
+  ('00000000-0000-0000-0000-000000009903', 'authenticated', 'authenticated', 'paystack-c@example.invalid', '');
 
 select ok(
   has_table_privilege('service_role', 'public.paystack_checkout_intents', 'SELECT,INSERT,UPDATE'),
@@ -65,6 +66,14 @@ insert into public.paystack_charge_reconciliation (
 );
 
 set local role service_role;
+insert into public.paystack_checkout_intents (
+  reference, user_id, plan_key, intent_kind, amount_pesewas, currency,
+  billing_cycle, pending_billing_cycle_after, contract_price_pesewas,
+  pending_contract_plan_key, pending_contract_price_pesewas, expires_at
+) values (
+  'paystack-proration-9902', '00000000-0000-0000-0000-000000009902', 'sme_monthly', 'immediate_proration', 500, 'GHS',
+  'monthly', 'quarterly', 2900, 'sme_quarterly', 7500, now() + interval '1 day'
+);
 select is(
   public.apply_paystack_subscription_charge(
     'paystack-standard-9901',
@@ -152,7 +161,11 @@ select is(
       "plan":"sme","status":"active","current_period_start":"2026-12-01T00:00:00Z",
       "current_period_end":"2027-01-01T00:00:00Z","next_billing_date":"2027-01-01T00:00:00Z",
       "cancel_at_period_end":false,"billing_cycle":"monthly","pending_billing_cycle":"quarterly",
-      "updated_at":"2026-12-15T00:00:00Z","payment_preference":"card"
+      "updated_at":"2026-12-15T00:00:00Z","payment_preference":"card",
+      "contract_price_evidence":{"plan_key":"sme_monthly","amount_pesewas":2900,"reference_amount_pesewas":500,
+        "currency":"GHS","reference":"paystack-proration-9902","pending_plan_key":"sme_quarterly",
+        "pending_amount_pesewas":7500,"pending_reference":"paystack-proration-9902",
+        "pending_reference_amount_pesewas":500,"pending_effective_at":"2027-01-01T00:00:00Z"}
     }'::jsonb
   ),
   'applied',
@@ -173,6 +186,9 @@ select is(
   'card',
   'proration writes the verified payment preference'
 );
+select is((select amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902'), 2900, 'proration stores its SME renewal amount');
+select is((select last_reference_amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902'), 500, 'proration preserves the smaller actual charge as backing evidence');
+select is((select pending_reference_amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902'), 500, 'pending cadence retains the same actual backing charge');
 select is(
   public.apply_paystack_subscription_charge(
     'paystack-proration-9902',
@@ -283,7 +299,7 @@ select is(
   public.apply_paystack_subscription_charge(
     'paystack-trial-evidence-9902',
     '00000000-0000-0000-0000-000000009902',
-    '{"plan":"sme","status":"trial","pending_tier":"budget","trial_ends_at":"2027-01-01T00:00:00Z","pending_tier_start_date":"2027-01-01T00:00:00Z","current_period_start":"2027-01-01T00:00:00Z","current_period_end":"2027-02-01T00:00:00Z","billing_cycle":"monthly","updated_at":"2026-12-01T00:00:00Z","payment_preference":"card","paid_period_evidence":{"plan_key":"budget_monthly","billing_cycle":"monthly","period_start":"2027-01-01T00:00:00Z","period_end":"2027-02-01T00:00:00Z","source":"checkout_intent"},"recurring_binding":{"subscription_code":"SUB_atomic9902"}}'::jsonb,
+    '{"plan":"sme","status":"trial","pending_tier":"budget","trial_ends_at":"2027-01-01T00:00:00Z","pending_tier_start_date":"2027-01-01T00:00:00Z","current_period_start":"2027-01-01T00:00:00Z","current_period_end":"2027-02-01T00:00:00Z","billing_cycle":"monthly","updated_at":"2026-12-01T00:00:00Z","payment_preference":"card","paid_period_evidence":{"plan_key":"budget_monthly","billing_cycle":"monthly","period_start":"2027-01-01T00:00:00Z","period_end":"2027-02-01T00:00:00Z","amount_pesewas":1900,"currency":"GHS","source":"checkout_intent"},"recurring_binding":{"subscription_code":"SUB_atomic9902"}}'::jsonb,
     '{"updated_at":"2026-12-15T00:00:00Z","plan":"sme","status":"active","current_period_start":"2026-12-01T00:00:00Z","current_period_end":"2027-01-01T00:00:00Z","billing_cycle":"monthly","pending_billing_cycle":"quarterly","trial_ends_at":null,"grace_period_end":null,"cancel_at_period_end":false}'::jsonb
   ),
   'applied',
@@ -293,6 +309,16 @@ select is(
   (select count(*)::integer from public.subscription_paid_periods where reference = 'paystack-trial-evidence-9902'),
   1,
   'applied trial reference owns one verified paid period'
+);
+select is(
+  (select amount_pesewas from public.subscription_paid_periods where reference = 'paystack-trial-evidence-9902'),
+  1900,
+  'verified amount is persisted with paid-period evidence'
+);
+select is(
+  (select amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902' and plan_key = 'budget_monthly'),
+  1900,
+  'contract price is advanced atomically with applied payment'
 );
 select is(
   (select count(*)::integer from public.paystack_recurring_bindings where subscription_code = 'SUB_atomic9902' and user_id = '00000000-0000-0000-0000-000000009902' and initial_reference = 'paystack-trial-evidence-9902'),
@@ -308,7 +334,7 @@ select is(
   public.apply_paystack_subscription_charge(
     'paystack-trial-evidence-stale-9902',
     '00000000-0000-0000-0000-000000009902',
-    '{"plan":"sme","status":"active","current_period_start":"2027-01-01T00:00:00Z","current_period_end":"2027-02-01T00:00:00Z","billing_cycle":"monthly","updated_at":"2026-12-02T00:00:00Z","payment_preference":"card","paid_period_evidence":{"plan_key":"budget_monthly","billing_cycle":"monthly","period_start":"2027-01-01T00:00:00Z","period_end":"2027-02-01T00:00:00Z","source":"checkout_intent"},"recurring_binding":{"subscription_code":"SUB_stale9902"}}'::jsonb,
+    '{"plan":"sme","status":"active","current_period_start":"2027-01-01T00:00:00Z","current_period_end":"2027-02-01T00:00:00Z","billing_cycle":"monthly","updated_at":"2026-12-02T00:00:00Z","payment_preference":"card","paid_period_evidence":{"plan_key":"budget_monthly","billing_cycle":"monthly","period_start":"2027-01-01T00:00:00Z","period_end":"2027-02-01T00:00:00Z","amount_pesewas":1900,"currency":"GHS","source":"checkout_intent"},"recurring_binding":{"subscription_code":"SUB_stale9902"}}'::jsonb,
     null
   ),
   'stale',
@@ -354,6 +380,101 @@ select is(
   'another channel can reserve after the prior checkout is released'
 );
 reset role;
+
+update public.subscription_checkout_reservations
+set status = 'released', updated_at = now()
+where user_id = '00000000-0000-0000-0000-000000009901';
+select ok(has_function_privilege('service_role', 'public.apply_subscription_credit_upgrade(uuid,uuid)', 'EXECUTE'), 'service_role can apply confirmed credit upgrades');
+select ok(not has_function_privilege('authenticated', 'public.apply_subscription_credit_upgrade(uuid,uuid)', 'EXECUTE'), 'authenticated cannot apply credit upgrades directly');
+select ok(not has_function_privilege('anon', 'public.apply_subscription_credit_upgrade(uuid,uuid)', 'EXECUTE'), 'anon cannot apply credit upgrades');
+set local role service_role;
+select is(public.apply_paystack_subscription_charge(
+  'paystack-credit-source-9903', '00000000-0000-0000-0000-000000009903',
+  jsonb_build_object(
+    'plan','budget','status','active','billing_cycle','monthly','updated_at',now()::text,
+    'current_period_start',(now() - interval '10 days')::text,
+    'current_period_end',(now() + interval '20 days')::text,
+    'next_billing_date',(now() + interval '20 days')::text,
+    'payment_preference','momo','cancel_at_period_end',false,
+    'paid_period_evidence',jsonb_build_object('plan_key','budget_monthly','billing_cycle','monthly',
+      'period_start',(now() - interval '10 days')::text,'period_end',(now() + interval '20 days')::text,
+      'amount_pesewas',3900,'currency','GHS','source','momo_attempt')
+  ), null
+), 'applied', 'isolated credit fixture creates one verified Budget period');
+reset role;
+insert into public.subscription_credit_upgrade_intents (
+  id, user_id, from_plan_key, target_plan_key, current_billing_cycle, target_billing_cycle,
+  original_paid_reference, verified_paid_amount_pesewas, target_current_amount_pesewas,
+  target_next_amount_pesewas, subscription_snapshot, period_start, period_end, expires_at
+) values (
+  '00000000-0000-0000-0000-000000009904', '00000000-0000-0000-0000-000000009903',
+  'budget_monthly', 'sme_yearly', 'monthly', 'yearly', 'paystack-credit-source-9903', 3900, 2900, 29000,
+  (select jsonb_build_object('updated_at',updated_at,'plan',plan,'status',status,
+    'current_period_start',current_period_start,'current_period_end',current_period_end,
+    'billing_cycle',billing_cycle,'pending_billing_cycle',pending_billing_cycle,
+    'trial_ends_at',trial_ends_at,'grace_period_end',grace_period_end,'cancel_at_period_end',cancel_at_period_end)
+   from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'),
+  now() - interval '10 days', now() + interval '20 days', now() + interval '5 minutes'
+);
+set local role service_role;
+select is(public.apply_subscription_credit_upgrade('00000000-0000-0000-0000-000000009903', '00000000-0000-0000-0000-000000009904'), 'applied', 'confirmed credit upgrade applies once');
+select is((select plan from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), 'sme', 'credit upgrade activates SME');
+select is((select current_period_start from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), (now() - interval '10 days')::timestamptz, 'credit upgrade preserves paid period start');
+select is((select current_period_end from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), (now() + interval '20 days')::timestamptz, 'credit upgrade preserves paid period end');
+select is((select pending_billing_cycle from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), 'yearly', 'credit upgrade schedules annual cadence after the current period');
+select is((select count(*)::integer from public.paystack_applied_charges where user_id = '00000000-0000-0000-0000-000000009903'), 1, 'credit upgrade creates no synthetic payment reference');
+select is((select amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009903'), 2900, 'credit upgrade records SME contract price');
+select is((select count(*)::integer from public.subscription_payment_events where reference = 'paystack-credit-source-9903'), 0, 'credit upgrade creates no synthetic payment event');
+select ok((select applied_at is not null from public.subscription_credit_upgrade_intents where id = '00000000-0000-0000-0000-000000009904'), 'credit upgrade intent records application');
+select is(public.apply_subscription_credit_upgrade('00000000-0000-0000-0000-000000009903', '00000000-0000-0000-0000-000000009904'), 'duplicate', 'credit upgrade confirmation is idempotent');
+insert into public.subscription_payment_events (
+  provider_event_key, user_id, reference, event_type, provider_status, amount_pesewas, currency
+) values (
+  'credit-upgrade-conflict-9903', '00000000-0000-0000-0000-000000009903', 'paystack-credit-source-9903',
+  'charge.success', 'failed', 3900, 'USD'
+);
+select is(public.schedule_subscription_cadence(
+  '00000000-0000-0000-0000-000000009903',
+  (select updated_at from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'),
+  'sme_monthly', 2900, 'paystack-credit-source-9903', 'sme_quarterly', 7500
+), 'payment_requires_reconciliation', 'contradictory transaction event blocks cadence scheduling');
+delete from public.subscription_payment_events where provider_event_key = 'credit-upgrade-conflict-9903';
+select is(public.schedule_subscription_cadence(
+  '00000000-0000-0000-0000-000000009903',
+  (select updated_at from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'),
+  'sme_monthly', 2900, 'paystack-credit-source-9903', 'sme_quarterly', 7500
+), 'scheduled', 'cadence change accepts confirmed credit contract and its distinct backing payment amount');
+select is((select pending_billing_cycle from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), 'quarterly', 'cadence change records its requested future cycle');
+select is((select pending_amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009903'), 7500, 'cadence change locks the quoted future renewal price');
+select is(public.schedule_subscription_cadence(
+  '00000000-0000-0000-0000-000000009903',
+  (select updated_at from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'),
+  'sme_monthly', 2900, 'paystack-credit-source-9903', 'sme_yearly', 29000
+), 'scheduled', 'subscriber can confirm the annual price from the same verified credit contract');
+select is(public.apply_paystack_subscription_charge(
+  'paystack-annual-renewal-9903', '00000000-0000-0000-0000-000000009903',
+  jsonb_build_object(
+    'plan','sme','status','active','billing_cycle','yearly','pending_billing_cycle',null,
+    'current_period_start',(now() + interval '20 days')::text,
+    'current_period_end',(now() + interval '385 days')::text,
+    'next_billing_date',(now() + interval '385 days')::text,
+    'updated_at',now()::text,'payment_preference','momo','cancel_at_period_end',false,
+    'paid_period_evidence',jsonb_build_object('plan_key','sme_yearly','billing_cycle','yearly',
+      'period_start',(now() + interval '20 days')::text,'period_end',(now() + interval '385 days')::text,
+      'amount_pesewas',29000,'currency','GHS','source','momo_attempt')
+  ),
+  (select jsonb_build_object('updated_at',updated_at,'plan',plan,'status',status,
+    'current_period_start',current_period_start,'current_period_end',current_period_end,
+    'billing_cycle',billing_cycle,'pending_billing_cycle',pending_billing_cycle,
+    'trial_ends_at',trial_ends_at,'grace_period_end',grace_period_end,'cancel_at_period_end',cancel_at_period_end)
+   from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903')
+), 'applied', 'annual renewal activates after the confirmed cadence period');
+select is((select billing_cycle from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), 'yearly', 'annual charge activates the yearly subscription cadence');
+select is((select pending_billing_cycle from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009903'), null, 'annual activation clears the consumed pending cadence');
+select is((select amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009903'), 29000, 'annual activation sets the current contracted renewal amount');
+select is((select pending_plan_key from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009903'), null, 'annual activation clears the pending contract amount');
+reset role;
+
 update public.subscriptions
 set status = 'trial', pending_tier = 'budget'
 where user_id = '00000000-0000-0000-0000-000000009901';

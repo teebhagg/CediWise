@@ -22,7 +22,7 @@ export type ReconcilePaymentOptions = {
    * When `billing-upgrade-quote` returned `pending_billing_cycle_after` (proration + deferred
    * cadence), pass it so we keep waiting until `subscriptions.pending_billing_cycle` matches.
    */
-  expectedPendingBillingCycleAfter?: "monthly" | "quarterly";
+  expectedPendingBillingCycleAfter?: "monthly" | "quarterly" | "yearly";
   /** Default 120s */
   timeoutMs?: number;
   /** Default 2500ms */
@@ -31,8 +31,8 @@ export type ReconcilePaymentOptions = {
 
 function normalizedPendingCadence(
   v: string | null | undefined
-): "monthly" | "quarterly" | null {
-  if (v === "monthly" || v === "quarterly") return v;
+): "monthly" | "quarterly" | "yearly" | null {
+  if (v === "monthly" || v === "quarterly" || v === "yearly") return v;
   return null;
 }
 

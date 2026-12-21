@@ -4,7 +4,7 @@
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { PLAN_CARD_INIT, PLAN_KEY_TO_TIER, PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
+import { PLAN_AMOUNT_PESEWAS, PLAN_CARD_INIT, PLAN_KEY_TO_TIER, PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
 import { resolveCardCheckoutPlan } from "../_shared/cardCheckoutPlan.ts";
 import {
   computeProratedTierUpgrade,
@@ -16,6 +16,7 @@ import {
 import { subscriptionChargeSnapshot } from "../_shared/subscriptionTransitions.ts";
 import { supportsServerIssuedCheckout } from "../_shared/checkoutProtocol.ts";
 import { isCheckoutAbandoned, blockedByLiveCard } from "../_shared/paystackLookups.ts";
+import { hasRetainedPlanIdentity, resolveContractedPrice } from "../_shared/contractedPrice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -124,6 +125,9 @@ Deno.serve(async (req) => {
       amountPesewas: number,
       intentKind: "immediate_full" | "immediate_proration",
       pendingBillingCycleAfter: BillingCadence | undefined = undefined,
+      contractPricePesewas: number | undefined = undefined,
+      pendingContractPlanKey: string | undefined = undefined,
+      pendingContractPricePesewas: number | undefined = undefined,
     ): Promise<string> => {
       // Any new payment on top of a live card subscription is paid for twice.
       const blocked = await blockedByLiveCard(admin, Deno.env.get("PAYSTACK_SECRET_KEY"), userId);
@@ -179,6 +183,15 @@ Deno.serve(async (req) => {
       });
       if (reservationError) throw new Error("Could not reserve checkout");
       if (reservation !== "reserved") throw new Error(String(reservation));
+      const { data: latestSubscription, error: latestSubscriptionError } = await admin.from("subscriptions")
+        .select("plan,status,updated_at,trial_ends_at,pending_tier,pending_billing_cycle,billing_cycle,current_period_start,current_period_end,next_billing_date,payment_preference,grace_period_end,cancel_at_period_end,paystack_subscription_code")
+        .eq("user_id", userId).maybeSingle();
+      const currentSnapshot = sub ? subscriptionChargeSnapshot(sub) : null;
+      const latestSnapshot = latestSubscription ? subscriptionChargeSnapshot(latestSubscription) : null;
+      if (latestSubscriptionError || JSON.stringify(currentSnapshot) !== JSON.stringify(latestSnapshot)) {
+        await admin.rpc("release_subscription_checkout", { p_user_id: userId, p_reference: reference });
+        throw new Error("subscription_changed_refresh_quote");
+      }
       const { error } = await admin.from("paystack_checkout_intents").insert({
         reference,
         user_id: userId,
@@ -190,6 +203,9 @@ Deno.serve(async (req) => {
         quoted_period_end: sub?.current_period_end ?? null,
         billing_cycle: sub?.billing_cycle ?? null,
         pending_billing_cycle_after: pendingBillingCycleAfter ?? null,
+        contract_price_pesewas: contractPricePesewas ?? null,
+        pending_contract_plan_key: pendingContractPlanKey ?? null,
+        pending_contract_price_pesewas: pendingContractPricePesewas ?? null,
         subscription_snapshot: sub ? subscriptionChargeSnapshot(sub) : null,
         expires_at: expiresAt,
         released_at: null,
@@ -255,27 +271,79 @@ Deno.serve(async (req) => {
       );
     }
 
-    if (
-      currentTier === targetTier &&
-      currentCadence === targetCadence &&
-      sub?.status === "active"
-    ) {
+    if (sub && ["active", "grace_period"].includes(String(sub.status)) && currentTier === targetTier && currentCadence !== targetCadence &&
+      sub.pending_billing_cycle === targetCadence && sub.payment_preference === "momo") {
+      const nextBilling = sub.next_billing_date ? Date.parse(sub.next_billing_date) : Number.NaN;
+      const due = (Number.isFinite(nextBilling) && nextBilling <= now.getTime() + 3 * 86400000) ||
+        (!!sub.current_period_end && Date.parse(sub.current_period_end) <= now.getTime());
+      if (due) {
+        const contract = await resolveContractedPrice(admin, {
+          userId, planKey: targetPlanKey,
+          periodStart: sub.current_period_start, periodEnd: sub.current_period_end,
+        });
+        if (!contract) return new Response(JSON.stringify({ ok: false, error: "renewal_price_requires_reconciliation" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+        const checkoutReference = await issueCheckoutIntent(contract.amount_pesewas, "immediate_full");
+        return new Response(JSON.stringify({
+          ok: true, kind: "immediate_full", plan_key: targetPlanKey,
+          amount_pesewas: contract.amount_pesewas,
+          amount_ghs: pesewasToCheckoutGhs(contract.amount_pesewas), currency: "GHS",
+          checkout_reference: checkoutReference, expires_at: expiresAt, reason: "scheduled_momo_renewal",
+        }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+    }
+
+    if (sub?.pending_billing_cycle && currentTier === targetTier && targetCadence !== sub.pending_billing_cycle &&
+      ["active", "grace_period", "expired"].includes(String(sub.status))) {
+      return new Response(JSON.stringify({ ok: false, error: "scheduled_cadence_conflict" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const retainedLapsedPlanMatch = sub && ["grace_period", "expired"].includes(String(sub.status)) &&
+      sub.payment_preference === "momo" && await hasRetainedPlanIdentity(admin, userId, targetPlanKey, sub.pending_billing_cycle ?? sub.billing_cycle);
+    if (sub && ["grace_period", "expired"].includes(String(sub.status)) && sub.payment_preference === "momo" &&
+      retainedLapsedPlanMatch) {
+      const contract = await resolveContractedPrice(admin, {
+        userId,
+        planKey: targetPlanKey,
+        ...(currentTier === targetTier
+          ? { periodStart: sub.current_period_start, periodEnd: sub.current_period_end }
+          : {}),
+      });
+      if (!contract) return new Response(JSON.stringify({ ok: false, error: "renewal_price_requires_reconciliation" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      const checkoutReference = await issueCheckoutIntent(contract.amount_pesewas, "immediate_full");
+      return new Response(JSON.stringify({
+        ok: true, kind: "immediate_full", plan_key: targetPlanKey,
+        amount_pesewas: contract.amount_pesewas,
+        amount_ghs: pesewasToCheckoutGhs(contract.amount_pesewas), currency: "GHS",
+        checkout_reference: checkoutReference, expires_at: expiresAt, reason: "momo_renewal",
+      }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
+
+    if (sub && currentTier === targetTier && currentCadence === targetCadence &&
+      ["active", "grace_period", "expired"].includes(String(sub?.status))) {
       const nextBilling = sub.next_billing_date ? Date.parse(sub.next_billing_date) : Number.NaN;
       const renewalWindowOpen = sub.payment_preference === "momo" &&
-        Number.isFinite(nextBilling) && nextBilling <= now.getTime() + 3 * 86400000;
+        (sub.status !== "active" || (Number.isFinite(nextBilling) && nextBilling <= now.getTime() + 3 * 86400000) ||
+          (!!sub.current_period_end && Date.parse(sub.current_period_end) <= now.getTime()));
       if (renewalWindowOpen) {
-        const pesewas = fullPricePesewas(targetPlanKey);
-        const checkoutReference = await issueCheckoutIntent(pesewas, "immediate_full");
+        const contract = await resolveContractedPrice(admin, {
+          userId, planKey: targetPlanKey,
+          periodStart: sub.current_period_start, periodEnd: sub.current_period_end,
+        });
+        if (!contract) return new Response(JSON.stringify({ ok: false, error: "renewal_price_requires_reconciliation" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+        const checkoutReference = await issueCheckoutIntent(contract.amount_pesewas, "immediate_full");
         return new Response(JSON.stringify({
-          ok: true,
-          kind: "immediate_full",
-          plan_key: targetPlanKey,
-          amount_pesewas: pesewas,
-          amount_ghs: pesewasToCheckoutGhs(pesewas),
-          currency: "GHS",
-          checkout_reference: checkoutReference,
-          expires_at: expiresAt,
-          reason: "momo_renewal",
+          ok: true, kind: "immediate_full", plan_key: targetPlanKey,
+          amount_pesewas: contract.amount_pesewas,
+          amount_ghs: pesewasToCheckoutGhs(contract.amount_pesewas), currency: "GHS",
+          checkout_reference: checkoutReference, expires_at: expiresAt, reason: "momo_renewal",
         }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
       return new Response(
@@ -294,16 +362,20 @@ Deno.serve(async (req) => {
     if (
       sub?.status === "active" &&
       currentTier === targetTier &&
-      currentCadence !== targetCadence
+      currentCadence !== targetCadence &&
+      !!sub.current_period_end && Date.parse(sub.current_period_end) > now.getTime()
     ) {
+      const nextPrice = fullPricePesewas(targetPlanKey);
       return new Response(
         JSON.stringify({
           ok: true,
           kind: "deferred_cadence",
           pending_billing_cycle: targetCadence,
           current_period_end: sub.current_period_end,
+          next_amount_pesewas: nextPrice,
+          next_amount_ghs: pesewasToCheckoutGhs(nextPrice),
           message:
-            "Cadence will switch after this billing period ends. Confirm to schedule — no charge now.",
+            `Cadence will switch after this billing period. Your next ${targetCadence} payment will be GHS ${pesewasToCheckoutGhs(nextPrice).toFixed(2)}. No charge today.`,
         }),
         { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
@@ -341,40 +413,117 @@ Deno.serve(async (req) => {
     }
 
     if (currentTier === "budget" && targetTier === "sme") {
+      if (Date.parse(sub.current_period_end) <= now.getTime()) {
+        const pesewas = fullPricePesewas(targetPlanKey);
+        const checkoutReference = await issueCheckoutIntent(pesewas, "immediate_full");
+        return new Response(JSON.stringify({
+          ok: true, kind: "immediate_full", plan_key: targetPlanKey, amount_pesewas: pesewas,
+          amount_ghs: pesewasToCheckoutGhs(pesewas), currency: "GHS", checkout_reference: checkoutReference,
+          expires_at: expiresAt, paystack_plan_code: cardCheckout.planCode ?? undefined, reason: "period_expired",
+        }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      }
+      const paid = await resolveContractedPrice(admin, {
+        userId, planKey: `budget_${currentCadence}`,
+        periodStart: sub.current_period_start, periodEnd: sub.current_period_end,
+        allowContract: false,
+      });
+      if (!paid) {
+        return new Response(JSON.stringify({ ok: false, error: "current_payment_requires_reconciliation" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       const pr = computeProratedTierUpgrade({
         fromTier: "budget",
         toTier: "sme",
         periodCadence: currentCadence,
         periodStartIso: sub.current_period_start,
         periodEndIso: sub.current_period_end,
+        paidAmountPesewas: paid.amount_pesewas,
         now,
       });
 
       if (!pr) {
-        const pesewas = fullPricePesewas(targetPlanKey);
-        const checkoutReference = await issueCheckoutIntent(pesewas, "immediate_full");
-        return new Response(
-          JSON.stringify({
-            ok: true,
-            kind: "immediate_full",
-            plan_key: targetPlanKey,
-            amount_pesewas: pesewas,
-            amount_ghs: pesewasToCheckoutGhs(pesewas),
+        const periodStartMs = Date.parse(sub.current_period_start);
+        const periodEndMs = Date.parse(sub.current_period_end);
+        const targetCurrentPlanKey = `${targetTier}_${currentCadence}`;
+        const targetCurrentPrice = PLAN_AMOUNT_PESEWAS[targetCurrentPlanKey];
+        const effectiveNextCadence = targetCadence === currentCadence
+          ? (sub.pending_billing_cycle ?? currentCadence)
+          : targetCadence;
+        const nextPrice = PLAN_AMOUNT_PESEWAS[`${targetTier}_${effectiveNextCadence}`];
+        if (Number.isFinite(periodStartMs) && Number.isFinite(periodEndMs) && periodEndMs > now.getTime() &&
+          Number.isSafeInteger(targetCurrentPrice) && targetCurrentPrice > 0 &&
+          Number.isSafeInteger(nextPrice) && nextPrice > 0 && paid.amount_pesewas >= targetCurrentPrice) {
+          if (body?.payment_method !== "momo" || sub.payment_preference !== "momo") {
+            return new Response(JSON.stringify({ ok: false, error: "no_charge_upgrade_requires_momo" }), {
+              status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+          const blocked = await blockedByLiveCard(admin, Deno.env.get("PAYSTACK_SECRET_KEY"), userId);
+          if (blocked) return new Response(JSON.stringify({ ok: false, error: blocked }), {
+            status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+          const { error: releaseExpiredError } = await admin.from("subscription_credit_upgrade_intents").update({ released_at: now.toISOString() })
+            .eq("user_id", userId).is("applied_at", null).is("released_at", null).lte("expires_at", now.toISOString());
+          if (releaseExpiredError) throw new Error("Could not release expired upgrade confirmation");
+          const [{ data: pendingCard, error: pendingCardError }, { data: pendingMomo, error: pendingMomoError }, { data: pendingReservation, error: pendingReservationError }] = await Promise.all([
+            admin.from("paystack_checkout_intents").select("reference").eq("user_id", userId)
+              .is("consumed_at", null).is("released_at", null).gt("expires_at", now.toISOString()).limit(1).maybeSingle(),
+            admin.from("momo_charge_attempts").select("idempotency_key").eq("user_id", userId).eq("status", "pending").limit(1).maybeSingle(),
+            admin.from("subscription_checkout_reservations").select("reference").eq("user_id", userId)
+              .eq("status", "reserved").gt("expires_at", now.toISOString()).limit(1).maybeSingle(),
+          ]);
+          if (pendingCardError || pendingMomoError || pendingReservationError) throw new Error("Could not reserve upgrade confirmation");
+          if (pendingCard || pendingMomo || pendingReservation) return new Response(JSON.stringify({ ok: false, error: "checkout_already_pending" }), {
+            status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+          const { data: creditIntent, error: creditError } = await admin.from("subscription_credit_upgrade_intents").insert({
+            user_id: userId,
+            from_plan_key: `budget_${currentCadence}`,
+            target_plan_key: `${targetTier}_${effectiveNextCadence}`,
+            current_billing_cycle: currentCadence,
+            target_billing_cycle: effectiveNextCadence,
+            original_paid_reference: paid.reference,
+            verified_paid_amount_pesewas: paid.amount_pesewas,
+            target_current_amount_pesewas: targetCurrentPrice,
+            target_next_amount_pesewas: nextPrice,
             currency: "GHS",
-            checkout_reference: checkoutReference,
+            subscription_snapshot: subscriptionChargeSnapshot(sub),
+            period_start: sub.current_period_start,
+            period_end: sub.current_period_end,
             expires_at: expiresAt,
-            reason: "period_ended_or_ineligible_proration",
-          }),
-          { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
-        );
+          }).select("id").single();
+          if (creditError || !creditIntent?.id) {
+            if (creditError?.code === "23505") return new Response(JSON.stringify({ ok: false, error: "upgrade_confirmation_pending" }), {
+              status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+            throw new Error("Could not persist upgrade confirmation");
+          }
+          return new Response(JSON.stringify({
+            ok: true, kind: "immediate_credit_upgrade", plan_key: targetPlanKey,
+            amount_pesewas: 0, amount_ghs: 0, currency: "GHS", confirmation_reference: creditIntent.id,
+            next_amount_pesewas: nextPrice, next_amount_ghs: pesewasToCheckoutGhs(nextPrice),
+            pending_billing_cycle_after: effectiveNextCadence === currentCadence ? null : effectiveNextCadence,
+            expires_at: expiresAt,
+          }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+        }
+        return new Response(JSON.stringify({ ok: false, error: "proration_requires_reconciliation" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
       }
 
-      const pendingAfter =
-        targetCadence !== currentCadence ? targetCadence : undefined;
+      const pendingAfter = targetCadence !== currentCadence
+        ? targetCadence
+        : (sub.pending_billing_cycle ?? undefined);
+      const targetPeriodPlanKey = `${targetTier}_${currentCadence}`;
+      const pendingPlanKey = pendingAfter ? `${targetTier}_${pendingAfter}` : undefined;
       const checkoutReference = await issueCheckoutIntent(
         pr.amountPesewas,
         "immediate_proration",
         pendingAfter,
+        PLAN_AMOUNT_PESEWAS[targetPeriodPlanKey],
+        pendingPlanKey,
+        pendingPlanKey ? PLAN_AMOUNT_PESEWAS[pendingPlanKey] : undefined,
       );
 
       return new Response(

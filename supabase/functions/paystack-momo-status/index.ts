@@ -86,10 +86,30 @@ Deno.serve(async (req) => {
 
     const { data: attempt } = await admin
       .from("momo_charge_attempts")
-      .select("user_id, plan_key, paystack_reference, idempotency_key")
+      .select("user_id, plan_key, paystack_reference, idempotency_key, amount_pesewas")
       .eq("user_id", userId)
       .eq("paystack_reference", reference)
       .maybeSingle();
+
+    if (attempt) {
+      const { data: applied, error: appliedError } = await admin
+        .from("paystack_applied_charges")
+        .select("reference, user_id")
+        .eq("reference", reference)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (appliedError) throw new Error(`Applied charge lookup failed: ${appliedError.message}`);
+      if (appliedChargeBelongsToUser(applied, reference, userId)) {
+        const { error: repairError } = await admin.from("momo_charge_attempts")
+          .update({ status: "success", error_message: null, updated_at: new Date().toISOString() })
+          .eq("user_id", userId)
+          .eq("paystack_reference", reference);
+        if (repairError) throw new Error(`Applied attempt repair failed: ${repairError.message}`);
+        return new Response(JSON.stringify({ outcome: "success", reference, paystack_status: "success" }), {
+          status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
 
     if (!attempt) {
       const { data: intent, error: intentError } = await admin
@@ -285,15 +305,17 @@ Deno.serve(async (req) => {
         !tier || !plan ||
         verifiedReference !== reference ||
         !Number.isFinite(paidPesewas) ||
-        !isPaystackPlanChargeValid(planKey, verifiedCurrency, paidPesewas) ||
-        paidPesewas !== plan.amount_pesewas
+        verifiedCurrency !== "GHS" ||
+        !Number.isSafeInteger(attempt.amount_pesewas) ||
+        attempt.amount_pesewas <= 0 ||
+        paidPesewas !== attempt.amount_pesewas
       ) {
         console.warn("[paystack-momo-status] verified transaction mismatch", {
           reference,
           hasKnownPlan: !!plan,
           referenceMatches: verifiedReference === reference,
           currency: verifiedCurrency,
-          amountMatches: paidPesewas === plan?.amount_pesewas,
+          amountMatches: paidPesewas === attempt.amount_pesewas,
         });
         return new Response(JSON.stringify({ error: "Verified transaction does not match charge" }), {
           status: 409,
@@ -378,6 +400,8 @@ Deno.serve(async (req) => {
               billing_cycle: cadence,
               period_start: period.startIso,
               period_end: period.endIso,
+              amount_pesewas: paidPesewas,
+              currency: "GHS",
               source: "momo_status",
             },
             checkout_reservation_reference: attempt.idempotency_key,

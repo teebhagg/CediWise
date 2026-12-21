@@ -44,9 +44,9 @@ export interface TierInfo {
   isInGracePeriod: boolean;
   gracePeriodEnd: string | null;
   /** Paid renewal cadence from DB (subscriptions.billing_cycle). */
-  billingCycle?: "monthly" | "quarterly" | null;
+  billingCycle?: "monthly" | "quarterly" | "yearly" | null;
   /** Deferred cadence switch (subscriptions.pending_billing_cycle). */
-  pendingBillingCycle?: "monthly" | "quarterly" | null;
+  pendingBillingCycle?: "monthly" | "quarterly" | "yearly" | null;
 }
 
 /**

@@ -15,6 +15,7 @@ type SubscriptionRow = {
   status: string;
   payment_preference: string | null;
   billing_cycle: string | null;
+  pending_billing_cycle?: string | null;
   next_billing_date: string | null;
   trial_ends_at: string | null;
 };
@@ -56,8 +57,16 @@ function dateDiffDays(laterDate: string, earlierDate: string): number {
   return Math.round((later - earlier) / 86400000);
 }
 
-function planKey(sub: SubscriptionRow): string {
-  return `${sub.plan}_${sub.billing_cycle === "yearly" ? "yearly" : sub.billing_cycle === "quarterly" ? "quarterly" : "monthly"}`;
+function planKey(sub: SubscriptionRow, cadence = sub.billing_cycle): string {
+  return `${sub.plan}_${cadence === "yearly" ? "yearly" : cadence === "quarterly" ? "quarterly" : "monthly"}`;
+}
+
+function renewalCadence(sub: SubscriptionRow): string | null {
+  if (sub.payment_preference === "momo" &&
+    (sub.pending_billing_cycle === "monthly" || sub.pending_billing_cycle === "quarterly" || sub.pending_billing_cycle === "yearly")) {
+    return sub.pending_billing_cycle;
+  }
+  return sub.billing_cycle;
 }
 
 export function findCandidates(rows: SubscriptionRow[], today: string): Candidate[] {
@@ -77,7 +86,7 @@ export function findCandidates(rows: SubscriptionRow[], today: string): Candidat
       const anchorDate = utcDate(sub.next_billing_date);
       const days = dateDiffDays(anchorDate, today);
       if (days >= 0 && days <= 3 && (days === 3 || days === 1 || days === 0)) candidates.push({
-        sub, reminderType: `momo_renewal_t${days}`, anchorDate, days, planKey: planKey(sub),
+        sub, reminderType: `momo_renewal_t${days}`, anchorDate, days, planKey: planKey(sub, renewalCadence(sub)),
       });
     }
   }
@@ -102,7 +111,7 @@ async function readAllSubscriptions(admin: any) {
   const rows: SubscriptionRow[] = [];
   for (let offset = 0; offset < 10_000; offset += PAGE_SIZE) {
     const { data, error } = await admin.from("subscriptions")
-      .select("id,user_id,plan,status,payment_preference,billing_cycle,next_billing_date,trial_ends_at")
+      .select("id,user_id,plan,status,payment_preference,billing_cycle,pending_billing_cycle,next_billing_date,trial_ends_at")
       .in("status", ["active", "trial"])
       .neq("plan", "free")
       .range(offset, offset + PAGE_SIZE - 1);

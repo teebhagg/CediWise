@@ -52,9 +52,11 @@ import { canStartPaidCheckout } from "@/utils/planCatalogFreshness";
 import {
   canClearPriceConfirmationAfterCheckout,
   getConfirmationPlanRowKey,
+  getPriceQuotePaymentMethod,
   getSecondaryConfirmationAction,
   isPaystackManagedCardChangeError,
   isRestorablePriceConfirmation,
+  priceQuoteMatchesPaymentMethod,
   shouldRestorePendingConfirmation,
   shouldShowRestoredConfirmation,
 } from "@/utils/billingConfirmation";
@@ -313,6 +315,7 @@ function UpgradeScreenContent({
           }
         }
       }
+      if (!active) return;
       if (creditRaw) {
         try {
           const saved = JSON.parse(creditRaw) as { reference?: unknown; cadence?: unknown; amountGhs?: unknown };
@@ -689,6 +692,8 @@ function UpgradeScreenContent({
             );
           } else if (q.error === "card_subscription_unverified") {
             showError("Could not check your card plan", "Try again in a moment. You have not been charged.");
+          } else if (q.error === "card_renewal_price_mismatch") {
+            showError("Card renewal unavailable", "This renewal price does not match Paystack’s recurring card plan. Choose Mobile Money to keep this price, or contact support.");
           } else if (isPaystackManagedCardChangeError(q.error)) {
             try {
               const { data: manage, error: manageError } = await supabase.functions.invoke("billing-paystack-manage-link", { body: {} });
@@ -1325,7 +1330,7 @@ function UpgradeScreenContent({
               {billingConfirmation?.kind === "credit"
                 ? `There is no additional charge for this billing period. Your next ${billingConfirmation.cadence} renewal will be GHS ${billingConfirmation.amountGhs.toFixed(2)}.`
                 : billingConfirmation?.kind === "price"
-                  ? `Your old renewal price could not be verified. If you continue and the payment succeeds, GHS ${(billingConfirmation.quote.amount_ghs ?? 0).toFixed(2)} becomes your ${billingConfirmation.quote.plan_key?.split("_").at(-1) ?? billingCycle} renewal price.`
+                  ? `Your old renewal price could not be verified. This quote is for ${getPriceQuotePaymentMethod(billingConfirmation.quote) === "card" ? "Card" : "Mobile Money"}. If you continue and the payment succeeds, GHS ${(billingConfirmation.quote.amount_ghs ?? 0).toFixed(2)} becomes your ${billingConfirmation.quote.plan_key?.split("_").at(-1) ?? billingCycle} renewal price.`
                 : billingConfirmation
                   ? `Your current period stays on its existing price. Starting after it ends, your ${billingConfirmation.cadence} renewal will be GHS ${billingConfirmation.amountGhs.toFixed(2)}.`
                   : ""}
@@ -1360,6 +1365,14 @@ function UpgradeScreenContent({
                       const quoteCadence = confirmation.planKey.endsWith("_yearly")
                         ? "yearly"
                         : confirmation.planKey.endsWith("_quarterly") ? "quarterly" : "monthly";
+                      if (!priceQuoteMatchesPaymentMethod(confirmation.quote, payMethod)) {
+                        const quotedMethod = getPriceQuotePaymentMethod(confirmation.quote);
+                        showInfo(
+                          "Use the quoted payment method",
+                          `This renewal quote was prepared for ${quotedMethod === "card" ? "Card" : "Mobile Money"}. Select that method to continue, or close this confirmation and request a new quote.`,
+                        );
+                        return;
+                      }
                       const checkoutStarted = await handleCheckoutPlan(plan, confirmation.quote, quoteCadence);
                       if (canClearPriceConfirmationAfterCheckout({
                         confirmationKind: confirmation.kind,

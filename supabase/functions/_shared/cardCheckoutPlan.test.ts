@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { resolveCardCheckoutPlan, type CardCheckoutInput } from "./cardCheckoutPlan.ts";
+import { resolveCardCheckoutPlan, resolveRecurringCardPlanForAmount, type CardCheckoutInput } from "./cardCheckoutPlan.ts";
 
 const base: CardCheckoutInput = {
   paymentMethod: "card",
@@ -52,4 +52,16 @@ Deno.test("missing plan configuration fails closed instead of a one-off charge",
     ok: false,
     error: "card_plan_not_configured",
   });
+});
+
+Deno.test("recurring card renewal requires an exact configured plan amount", () => {
+  assertEquals(resolveRecurringCardPlanForAmount({
+    planCode: "PLN_sme_monthly", quotedAmountPesewas: 2900, configuredAmountPesewas: 2900,
+  }), { ok: true, planCode: "PLN_sme_monthly" });
+  assertEquals(resolveRecurringCardPlanForAmount({
+    planCode: "PLN_sme_monthly", quotedAmountPesewas: 2500, configuredAmountPesewas: 2900,
+  }), { ok: false, error: "card_renewal_price_mismatch" });
+  assertEquals(resolveRecurringCardPlanForAmount({
+    planCode: null, quotedAmountPesewas: 2900, configuredAmountPesewas: 2900,
+  }), { ok: false, error: "card_renewal_price_mismatch" });
 });

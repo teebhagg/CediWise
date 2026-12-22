@@ -5,7 +5,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { PLAN_AMOUNT_PESEWAS, PLAN_CARD_INIT, PLAN_KEY_TO_TIER, PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
-import { resolveCardCheckoutPlan } from "../_shared/cardCheckoutPlan.ts";
+import { resolveCardCheckoutPlan, resolveRecurringCardPlanForAmount } from "../_shared/cardCheckoutPlan.ts";
 import {
   computeProratedTierUpgrade,
   pesewasToCheckoutGhs,
@@ -287,6 +287,18 @@ Deno.serve(async (req) => {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    const recurringCardPlanForAmount = (amountPesewas: number) => {
+      if (body?.payment_method !== "card") return { ok: true as const, planCode: undefined };
+      return resolveRecurringCardPlanForAmount({
+        planCode: cardCheckout.planCode,
+        quotedAmountPesewas: amountPesewas,
+        configuredAmountPesewas: fullPricePesewas(targetPlanKey),
+      });
+    };
+    const cardPriceMismatchResponse = () => new Response(JSON.stringify({
+      ok: false,
+      error: "card_renewal_price_mismatch",
+    }), { status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" } });
 
     if (onTrial) {
       if (sub.pending_tier === "budget" || sub.pending_tier === "sme") {
@@ -346,12 +358,15 @@ Deno.serve(async (req) => {
         if (!Number.isSafeInteger(amountPesewas) || amountPesewas <= 0) return new Response(JSON.stringify({ ok: false, error: "invalid_plan" }), {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
+        const cardPlan = recurringCardPlanForAmount(amountPesewas);
+        if (!cardPlan.ok) return cardPriceMismatchResponse();
         const checkoutReference = await issueCheckoutIntent(amountPesewas, "immediate_full");
         return new Response(JSON.stringify({
           ok: true, kind: "immediate_full", plan_key: targetPlanKey,
           amount_pesewas: amountPesewas,
           amount_ghs: pesewasToCheckoutGhs(amountPesewas), currency: "GHS",
           checkout_reference: checkoutReference, expires_at: expiresAt,
+          paystack_plan_code: cardPlan.planCode,
           reason: contract ? "scheduled_momo_renewal" : "scheduled_momo_price_reconfirmation",
         }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }
@@ -407,12 +422,15 @@ Deno.serve(async (req) => {
       if (!Number.isSafeInteger(amountPesewas) || amountPesewas <= 0) return new Response(JSON.stringify({ ok: false, error: "invalid_plan" }), {
         status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
+      const cardPlan = recurringCardPlanForAmount(amountPesewas);
+      if (!cardPlan.ok) return cardPriceMismatchResponse();
       const checkoutReference = await issueCheckoutIntent(amountPesewas, "immediate_full");
       return new Response(JSON.stringify({
         ok: true, kind: "immediate_full", plan_key: targetPlanKey,
         amount_pesewas: amountPesewas,
         amount_ghs: pesewasToCheckoutGhs(amountPesewas), currency: "GHS",
         checkout_reference: checkoutReference, expires_at: expiresAt,
+        paystack_plan_code: cardPlan.planCode,
         reason: contract ? "momo_renewal" : canReconfirmScheduledPrice ? "scheduled_momo_price_reconfirmation" : "momo_price_reconfirmation",
       }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
@@ -438,12 +456,15 @@ Deno.serve(async (req) => {
         if (!Number.isSafeInteger(amountPesewas) || amountPesewas <= 0) return new Response(JSON.stringify({ ok: false, error: "invalid_plan" }), {
           status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
+        const cardPlan = recurringCardPlanForAmount(amountPesewas);
+        if (!cardPlan.ok) return cardPriceMismatchResponse();
         const checkoutReference = await issueCheckoutIntent(amountPesewas, "immediate_full");
         return new Response(JSON.stringify({
           ok: true, kind: "immediate_full", plan_key: targetPlanKey,
           amount_pesewas: amountPesewas,
           amount_ghs: pesewasToCheckoutGhs(amountPesewas), currency: "GHS",
           checkout_reference: checkoutReference, expires_at: expiresAt,
+          paystack_plan_code: cardPlan.planCode,
           reason: contract ? "momo_renewal" : "momo_price_reconfirmation",
         }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
       }

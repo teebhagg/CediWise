@@ -1,9 +1,11 @@
 import {
   canClearPriceConfirmationAfterCheckout,
   getConfirmationPlanRowKey,
+  getPriceQuotePaymentMethod,
   getSecondaryConfirmationAction,
   isPaystackManagedCardChangeError,
   isRestorablePriceConfirmation,
+  priceQuoteMatchesPaymentMethod,
   shouldRestorePendingConfirmation,
   shouldShowRestoredConfirmation,
 } from "../billingConfirmation";
@@ -48,6 +50,17 @@ describe("billing confirmation dismissal and restore", () => {
     expect(isRestorablePriceConfirmation({ ...saved, quote: { ...saved.quote, expires_at: "invalid" } }, now)).toBe(false);
     expect(isRestorablePriceConfirmation({ ...saved, quote: { ...saved.quote, expires_at: "2026-12-22T11:59:59.000Z" } }, now)).toBe(false);
     expect(isRestorablePriceConfirmation({ ...saved, quote: { ...saved.quote, plan_key: "budget_yearly" } }, now)).toBe(false);
+  });
+
+  it("keeps an accepted price quote bound to its quoted payment method", () => {
+    const momoQuote = { amount_ghs: 29 };
+    const cardQuote = { amount_ghs: 29, paystack_plan_code: "PLN_sme_monthly" };
+    expect(getPriceQuotePaymentMethod(momoQuote)).toBe("momo");
+    expect(getPriceQuotePaymentMethod(cardQuote)).toBe("card");
+    expect(priceQuoteMatchesPaymentMethod(momoQuote, "momo")).toBe(true);
+    expect(priceQuoteMatchesPaymentMethod(momoQuote, "card")).toBe(false);
+    expect(priceQuoteMatchesPaymentMethod(cardQuote, "card")).toBe(true);
+    expect(priceQuoteMatchesPaymentMethod(cardQuote, "momo")).toBe(false);
   });
 
   it("routes both provider-managed card change refusals to Paystack", () => {

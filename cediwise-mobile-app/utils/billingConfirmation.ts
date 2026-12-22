@@ -69,3 +69,17 @@ export function isRestorablePriceConfirmation(
 export function isPaystackManagedCardChangeError(error: unknown): boolean {
   return error === "card_cadence_change_requires_provider" || error === "card_plan_change_requires_paystack";
 }
+
+export type BillingPaymentMethod = "card" | "momo";
+
+export function getPriceQuotePaymentMethod(quote: object): BillingPaymentMethod {
+  const planCode = (quote as { paystack_plan_code?: unknown }).paystack_plan_code;
+  return typeof planCode === "string" && planCode.trim() ? "card" : "momo";
+}
+
+export function priceQuoteMatchesPaymentMethod(
+  quote: object,
+  selected: BillingPaymentMethod,
+): boolean {
+  return getPriceQuotePaymentMethod(quote) === selected;
+}

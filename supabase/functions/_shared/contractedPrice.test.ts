@@ -1,5 +1,10 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { hasRetainedPlanIdentity, resolveContractedPrice, type ContractedPriceAdmin } from "./contractedPrice.ts";
+import {
+  canReconfirmLegacyMomoCadencePrice,
+  hasRetainedPlanIdentity,
+  resolveContractedPrice,
+  type ContractedPriceAdmin,
+} from "./contractedPrice.ts";
 
 type Row = Record<string, unknown>;
 class QueryFake {
@@ -60,6 +65,44 @@ Deno.test("scheduled cadence uses the saved future price and requires live appli
   }), { userId: "u1", planKey: "sme_yearly" });
   assertEquals(result?.amount_pesewas, 29000);
   assertEquals(result?.source, "scheduled_contract");
+});
+
+Deno.test("retained no-contract identity must match the scheduled tier and cadence exactly", async () => {
+  const source = admin({
+    subscriptions: [{ user_id: "u1", plan: "sme", billing_cycle: "monthly", pending_billing_cycle: "yearly" }],
+  });
+  assertEquals(await hasRetainedPlanIdentity(source, "u1", "sme_yearly", "yearly"), true);
+  assertEquals(await hasRetainedPlanIdentity(source, "u1", "sme_monthly", "yearly"), false);
+  assertEquals(await hasRetainedPlanIdentity(source, "u1", "budget_yearly", "yearly"), false);
+});
+
+Deno.test("legacy cadence identity can be reconstructed from a verified current contract", async () => {
+  const source = admin({
+    subscription_contract_prices: [{ user_id: "u1", plan_key: "sme_monthly", pending_plan_key: null }],
+  });
+  assertEquals(await hasRetainedPlanIdentity(source, "u1", "sme_quarterly", "quarterly"), true);
+  assertEquals(await hasRetainedPlanIdentity(source, "u1", "budget_quarterly", "quarterly"), false);
+});
+
+Deno.test("expired legacy MoMo cadence can be reconfirmed only with matching verified history", () => {
+  const base = {
+    status: "expired",
+    paymentPreference: "momo",
+    targetTierMatchesRetainedPlan: true,
+    targetCadence: "quarterly",
+    pendingCadence: "quarterly",
+    hasTargetPriceEvidence: false,
+    hasStoredContract: true,
+    currentContractIsVerified: true,
+  };
+  assertEquals(canReconfirmLegacyMomoCadencePrice(base), true);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, status: "grace_period" }), true);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, status: "active" }), false);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, paymentPreference: "card" }), false);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, targetCadence: "yearly" }), false);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, hasTargetPriceEvidence: true }), false);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, currentContractIsVerified: false }), false);
+  assertEquals(canReconfirmLegacyMomoCadencePrice({ ...base, hasStoredContract: false }), true);
 });
 
 Deno.test("contradictory success events invalidate an immutable paid period", async () => {

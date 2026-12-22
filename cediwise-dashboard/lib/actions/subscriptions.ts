@@ -3,9 +3,9 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import {
-  FALLBACK_PLAN_PRICE_CATALOG,
-  monthlyEquivalentRevenueGhs,
+  calculateSubscriptionMrr,
   parsePlanPriceCatalog,
+  type ContractedPrice,
 } from "@/lib/pricing/planCatalog";
 import type {
   SubscriptionMetrics,
@@ -24,6 +24,7 @@ const ZERO_METRICS: SubscriptionMetrics = {
   paidActiveCount: 0,
   mrr: 0,
   projectedArr: 0,
+  mrrIncomplete: true,
 };
 
 export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
@@ -31,17 +32,18 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
   try {
     const admin = createAdminClient();
 
-    const { data: subs } = await admin
+    const { data: subs, error: subscriptionsError } = await admin
       .from("subscriptions")
-      .select("plan, status, pending_tier, billing_cycle, trial_ends_at");
+      .select("user_id, plan, status, pending_tier, billing_cycle, trial_ends_at");
+    if (subscriptionsError) throw new Error("Could not load subscription metrics");
 
-    let planPrices = FALLBACK_PLAN_PRICE_CATALOG;
+    let planPrices: ReturnType<typeof parsePlanPriceCatalog> = null;
     const { data: catalogData, error: catalogError } = await admin.functions.invoke(
       "billing-plan-catalog",
       { method: "GET" },
     );
     if (!catalogError) {
-      planPrices = parsePlanPriceCatalog(catalogData) ?? planPrices;
+      planPrices = parsePlanPriceCatalog(catalogData);
     }
 
     const rows = subs ?? [];
@@ -60,10 +62,40 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
       return Number.isFinite(end) && end > now && end <= now + 5 * 86400000;
     }).length;
 
-    // MRR: use the published catalog and normalize quarterly plans to one month.
-    const mrr = rows
-      .filter((r) => r.status === "active" && r.plan !== "free")
-      .reduce((sum, r) => sum + monthlyEquivalentRevenueGhs(r.plan, r.billing_cycle, planPrices), 0);
+    const paidRows = rows.filter((r) => r.status === "active" && r.plan !== "free");
+    const paidUserIds = paidRows.map((row) => row.user_id).filter((id): id is string => typeof id === "string");
+    const contractAmounts = new Map<string, ContractedPrice>();
+    let contractLookupFailed = false;
+    if (paidUserIds.length > 0) {
+      const { data: contracts, error: contractError } = await admin
+        .from("subscription_contract_prices")
+        .select("user_id, plan_key, amount_pesewas")
+        .in("user_id", paidUserIds);
+      if (contractError) {
+        contractLookupFailed = true;
+      } else {
+        for (const contract of contracts ?? []) {
+          if (typeof contract.user_id === "string" && typeof contract.plan_key === "string" &&
+            Number.isSafeInteger(contract.amount_pesewas) && contract.amount_pesewas > 0) {
+            contractAmounts.set(contract.user_id, {
+              plan_key: contract.plan_key,
+              amount_pesewas: contract.amount_pesewas,
+            });
+          }
+        }
+      }
+    }
+
+    const { mrr, incomplete: mrrIncomplete } = calculateSubscriptionMrr(
+      paidRows.map((row) => ({
+        userId: typeof row.user_id === "string" ? row.user_id : null,
+        plan: row.plan,
+        billingCycle: row.billing_cycle,
+      })),
+      planPrices,
+      contractAmounts,
+      contractLookupFailed,
+    );
 
     return {
       totalSubscriptions: rows.length,
@@ -75,9 +107,10 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
       paidActiveCount,
       mrr,
       projectedArr: mrr * 12,
+      mrrIncomplete,
     };
   } catch {
-    return ZERO_METRICS;
+    return { ...ZERO_METRICS, mrrIncomplete: true };
   }
 }
 

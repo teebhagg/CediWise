@@ -38,7 +38,7 @@ import { log } from "@/utils/logger";
 import { reportError } from "@/utils/telemetry";
 import { waitForSubscriptionAfterPayment } from "@/utils/subscriptionSync";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, AppState, Linking, Modal, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { PaystackProvider, usePaystack } from "react-native-paystack-webview";
@@ -49,6 +49,7 @@ import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { bundledPlanPrice, formatMobilePlanPrice, isChargeQuoteCompatible } from "@/utils/planCatalog";
 import { canStartPaidCheckout } from "@/utils/planCatalogFreshness";
+import { canClearPriceConfirmationAfterCheckout } from "@/utils/billingConfirmation";
 
 type PlanKey = "free_tier" | "budget_monthly" | "budget_quarterly" | "budget_yearly" | "sme_monthly" | "sme_quarterly" | "sme_yearly";
 type BillingCycle = "monthly" | "quarterly" | "yearly";
@@ -74,6 +75,13 @@ type LastCheckoutDebug = {
   openedAt: number;
   /** Unique per checkout — required because react-native-paystack-webview reuses one fallback ref for life of provider */
   paystackReference?: string;
+};
+
+type UpgradeCheckoutQuote = {
+  ok?: boolean; error?: string; kind?: string; amount_ghs?: number; amount_pesewas?: number;
+  plan_key?: string; checkout_reference?: string; expires_at?: string; period_end?: string; message?: string;
+  pending_billing_cycle_after?: string; paystack_plan_code?: string; confirmation_reference?: string;
+  next_amount_ghs?: number; next_amount_pesewas?: number; pending_billing_cycle?: string; reason?: string;
 };
 
 type UpgradeScreenContentProps = {
@@ -183,6 +191,12 @@ function UpgradeScreenContent({
   const [isProcessing, setIsProcessing] = useState(false);
   const [isWaitingForBillingSync, setIsWaitingForBillingSync] = useState(false);
   const [cancelPlanConfirmationVisible, setCancelPlanConfirmationVisible] = useState(false);
+  const [billingConfirmation, setBillingConfirmation] = useState<
+    | { kind: "cadence"; userId: string; planKey: string; amountPesewas: number; cadence: BillingCycle; amountGhs: number }
+    | { kind: "price"; userId: string; planKey: string; quote: UpgradeCheckoutQuote }
+    | { kind: "credit"; userId: string; reference: string; cadence: string; amountGhs: number }
+    | null
+  >(null);
   const [cancelPlanDetails, setCancelPlanDetails] = useState<{
     paymentPreference: string | null;
     currentPeriodEnd: string | null;
@@ -244,6 +258,26 @@ function UpgradeScreenContent({
 
     return () => { active = false; };
   }, [userId]);
+
+  useEffect(() => {
+    if (!userId || billingConfirmation?.kind === "cadence" ||
+      (billingConfirmation?.kind === "credit" && billingConfirmation.userId === userId)) return;
+    let active = true;
+    void AsyncStorage.getItem(`cediwise:billing-credit-upgrade:${userId}`).then((raw) => {
+      if (!active) return;
+      if (!raw) return;
+      try {
+        const saved = JSON.parse(raw) as { reference?: unknown; cadence?: unknown; amountGhs?: unknown };
+        if (typeof saved.reference === "string" && typeof saved.cadence === "string" &&
+          typeof saved.amountGhs === "number" && Number.isFinite(saved.amountGhs) && saved.amountGhs > 0) {
+          setBillingConfirmation({ kind: "credit", userId, reference: saved.reference, cadence: saved.cadence, amountGhs: saved.amountGhs });
+        }
+      } catch (error) {
+        log.warn("Could not recover pending billing confirmation", error);
+      }
+    }).catch((error) => log.warn("Could not read pending billing confirmation", error));
+    return () => { active = false; };
+  }, [billingConfirmation, userId]);
 
   useEffect(() => {
     const appStateSubscription = AppState.addEventListener("change", (state) => {
@@ -489,10 +523,10 @@ function UpgradeScreenContent({
   );
 
   const handleCheckoutPlan = useCallback(
-    async (plan: PlanOption) => {
+    async (plan: PlanOption, acceptedQuote?: UpgradeCheckoutQuote): Promise<boolean> => {
       if (plan.key === "free_tier") {
         router.back();
-        return;
+        return false;
       }
       if (!canStartPaidCheckout({
         hasCatalog: !!planCatalog,
@@ -500,12 +534,12 @@ function UpgradeScreenContent({
         isConnected,
       })) {
         showError("Connection required", "Connect to the internet and wait for current pricing before continuing.");
-        return;
+        return false;
       }
-      if (!userId || !supabase) return;
+      if (!userId || !supabase) return false;
 
       const planKey = resolvePaidPlanKey(plan);
-      if (!planKey) return;
+      if (!planKey) return false;
 
       checkoutAttemptRef.current += 1;
       const attemptId = checkoutAttemptRef.current;
@@ -528,16 +562,18 @@ function UpgradeScreenContent({
         if (!token) {
           log.warn(`${CHECKOUT_DEBUG} abort: no session token`, { attemptId, planKey });
           showError("Session expired", "Sign in again to pay.");
-          return;
+          return false;
         }
 
-        const { data: quote, error: quoteErr } = await supabase.functions.invoke(
-          "billing-upgrade-quote",
-          {
-            body: { target_plan_key: planKey, checkout_protocol: "server_reference_v1", payment_method: payMethod },
-            headers: { Authorization: `Bearer ${token}` },
-          }
-        );
+        const { data: quote, error: quoteErr } = acceptedQuote
+          ? { data: acceptedQuote, error: null }
+          : await supabase.functions.invoke(
+            "billing-upgrade-quote",
+            {
+              body: { target_plan_key: planKey, checkout_protocol: "server_reference_v1", payment_method: payMethod },
+              headers: { Authorization: `Bearer ${token}` },
+            }
+          );
 
         // Refusals arrive as non-2xx; their code is in the response body.
         const refusal = quoteErr
@@ -555,26 +591,10 @@ function UpgradeScreenContent({
             extra: { planKey },
           });
           showError("Couldn't load the price", quoteErr.message || "Could not load price.");
-          return;
+          return false;
         }
 
-        const q = (refusal ? { ...refusal, ok: false } : quote) as {
-          ok?: boolean;
-          error?: string;
-          kind?: string;
-          amount_ghs?: number;
-          amount_pesewas?: number;
-          plan_key?: string;
-          checkout_reference?: string;
-          period_end?: string;
-          message?: string;
-          pending_billing_cycle_after?: string;
-          paystack_plan_code?: string;
-          confirmation_reference?: string;
-          next_amount_ghs?: number;
-          next_amount_pesewas?: number;
-          pending_billing_cycle?: string;
-        };
+        const q = (refusal ? { ...refusal, ok: false } : quote) as UpgradeCheckoutQuote;
 
         log.info(`${CHECKOUT_DEBUG} quote response`, {
           attemptId,
@@ -608,6 +628,20 @@ function UpgradeScreenContent({
             );
           } else if (q.error === "card_subscription_unverified") {
             showError("Could not check your card plan", "Try again in a moment. You have not been charged.");
+          } else if (q.error === "card_cadence_change_requires_provider") {
+            try {
+              const { data: manage, error: manageError } = await supabase.functions.invoke("billing-paystack-manage-link", { body: {} });
+              const manageUrl = typeof manage?.url === "string" ? new URL(manage.url) : null;
+              if (manageError || !manageUrl || manageUrl.protocol !== "https:" || manageUrl.hostname !== "paystack.com") {
+                showError("Could not open Paystack", "Your card renewal remains unchanged. Try again from My subscription.");
+              } else {
+                await Linking.openURL(manageUrl.toString());
+                showInfo("Review billing in Paystack", "Your card renewal is controlled by Paystack; this page cannot switch its cadence. Use Paystack to manage or cancel the subscription, then return and refresh before choosing another cadence. CediWise clears the old local schedule only after confirming the provider plan.");
+              }
+            } catch (error) {
+              reportError(error, { feature: "billing", operation: "billing_card_cadence_manage_link" });
+              showError("Could not open Paystack", "Your card renewal remains unchanged. Try again from My subscription.");
+            }
           } else if (q.error === "use_downgrade_flow") {
             showError("Downgrade", "Use the downgrade options below to switch to a lower tier.");
           } else if (q.error === "grace_period_resolve_payment") {
@@ -618,7 +652,7 @@ function UpgradeScreenContent({
           } else {
             showError("Payment can't start", q.error || "Could not start checkout.");
           }
-          return;
+          return false;
         }
 
         if (q.kind === "deferred_cadence") {
@@ -629,49 +663,12 @@ function UpgradeScreenContent({
             typeof nextAmountGhs !== "number" || !Number.isFinite(nextAmountGhs) || nextAmountGhs <= 0 ||
             (targetCadence !== "monthly" && targetCadence !== "quarterly" && targetCadence !== "yearly")) {
             showError("Quote expired", "Refresh the quote and try again.");
-            return;
+            return false;
           }
           const cadenceClient = supabase;
-          if (!cadenceClient) return;
-          Alert.alert(
-            "Confirm billing change",
-            `Your current period stays on its existing price. Starting after it ends, your ${targetCadence} renewal will be GHS ${nextAmountGhs.toFixed(2)}.`,
-            [
-              { text: "Keep current plan", style: "cancel" },
-              {
-                text: "Confirm change",
-                onPress: () => {
-                  void (async () => {
-                    const { data, error: scheduleError } = await cadenceClient.functions.invoke(
-                      "billing-schedule-cadence",
-                      {
-                        body: { target_plan_key: planKey, target_amount_pesewas: nextAmount },
-                        headers: { Authorization: `Bearer ${token}` },
-                      }
-                    );
-                    if (scheduleError || !data?.ok) {
-                      log.warn(`${CHECKOUT_DEBUG} billing-schedule-cadence failed`, {
-                        attemptId, planKey, message: scheduleError?.message,
-                      });
-                      if (scheduleError) reportError(scheduleError, {
-                        feature: "billing", operation: "billing_schedule_cadence", extra: { planKey },
-                      });
-                      showError("Could not schedule", data?.error || scheduleError?.message || "Refresh the quote and try again.");
-                      return;
-                    }
-                    await refreshTier();
-                    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                    showSuccess("Billing update scheduled", q.message ||
-                      "Your billing cadence will change after the current period ends. No charge today.");
-                  })().catch((error) => {
-                    reportError(error, { feature: "billing", operation: "billing_schedule_cadence", extra: { planKey } });
-                    showError("Could not schedule", "Refresh the quote and try again.");
-                  });
-                },
-              },
-            ],
-          );
-          return;
+          if (!cadenceClient) return false;
+          setBillingConfirmation({ kind: "cadence", userId, planKey, amountPesewas: nextAmount, cadence: targetCadence, amountGhs: nextAmountGhs });
+          return false;
         }
 
         if (q.kind === "immediate_credit_upgrade") {
@@ -681,61 +678,29 @@ function UpgradeScreenContent({
             (q.pending_billing_cycle_after !== undefined && q.pending_billing_cycle_after !== null &&
               !["monthly", "quarterly", "yearly"].includes(q.pending_billing_cycle_after))) {
             showError("Upgrade expired", "Refresh the quote and try again.");
-            return;
+            return false;
           }
           const creditClient = supabase;
-          if (!creditClient) return;
+          if (!creditClient) return false;
           const nextPrice = q.next_amount_ghs;
           const renewalCadence = q.pending_billing_cycle_after || serverCadence;
-          Alert.alert(
-            "Confirm SME upgrade",
-            `There is no additional charge for this billing period. Your next ${renewalCadence} renewal will be GHS ${nextPrice.toFixed(2)}.`,
-            [
-              {
-                text: "Cancel",
-                style: "cancel",
-                onPress: () => {
-                  void (async () => {
-                    try {
-                      await creditClient.functions.invoke("billing-apply-credit-upgrade", {
-                        body: { confirmation_reference: q.confirmation_reference, cancel: true },
-                        headers: { Authorization: `Bearer ${token}` },
-                      });
-                    } catch (error) {
-                      log.warn(`${CHECKOUT_DEBUG} credit upgrade cancel release failed`, error);
-                    }
-                  })();
-                },
-              },
-              {
-                text: "Confirm upgrade",
-                onPress: () => {
-                  void (async () => {
-                    try {
-                      const { data: applied, error: applyError } = await creditClient.functions.invoke(
-                        "billing-apply-credit-upgrade",
-                        {
-                          body: { confirmation_reference: q.confirmation_reference },
-                          headers: { Authorization: `Bearer ${token}` },
-                        },
-                      );
-                      if (applyError || applied?.ok !== true) {
-                        showError("Could not apply upgrade", applyError?.message || "Refresh the quote and try again.");
-                        return;
-                      }
-                      await refreshTier();
-                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-                      showSuccess("SME enabled", "Your verified payment covers the rest of this billing period.");
-                    } catch (error) {
-                      reportError(error, { feature: "billing", operation: "billing_apply_credit_upgrade" });
-                      showError("Could not apply upgrade", "Check your connection and refresh your subscription status.");
-                    }
-                  })();
-                },
-              },
-            ],
-          );
-          return;
+          const pendingKey = `cediwise:billing-credit-upgrade:${userId}`;
+          await AsyncStorage.setItem(pendingKey, JSON.stringify({ reference: q.confirmation_reference, cadence: renewalCadence, amountGhs: nextPrice }));
+          setBillingConfirmation({ kind: "credit", userId, reference: q.confirmation_reference, cadence: renewalCadence, amountGhs: nextPrice });
+          return false;
+        }
+
+        if (q.reason === "momo_price_reconfirmation" || q.reason === "scheduled_momo_price_reconfirmation") {
+          if (!acceptedQuote) {
+            if (typeof q.amount_pesewas !== "number" || !Number.isSafeInteger(q.amount_pesewas) || q.amount_pesewas <= 0 ||
+              typeof q.amount_ghs !== "number" || !Number.isFinite(q.amount_ghs) || q.amount_ghs <= 0 ||
+              typeof q.checkout_reference !== "string" || !q.checkout_reference.startsWith("cedi_")) {
+              showError("Price unavailable", "Refresh the quote and try again.");
+              return false;
+            }
+            setBillingConfirmation({ kind: "price", userId, planKey, quote: q });
+            return false;
+          }
         }
 
         if (!isChargeQuoteCompatible(q, planKey)) {
@@ -746,7 +711,7 @@ function UpgradeScreenContent({
             quoteKind: q.kind,
           });
           showError("Price changed", "Refresh the plan price and try again.");
-          return;
+          return false;
         }
 
         const amountGhs = typeof q.amount_ghs === "number" ? q.amount_ghs : 0;
@@ -758,12 +723,12 @@ function UpgradeScreenContent({
             kind: q.kind,
           });
           showError("Invalid amount", "Refresh and try again.");
-          return;
+          return false;
         }
 
         if (typeof q.checkout_reference !== "string" || !q.checkout_reference.startsWith("cedi_")) {
           showError("Checkout expired", "Refresh the quote and try again.");
-          return;
+          return false;
         }
 
         if (!getPaystackPublicKey()) {
@@ -771,7 +736,7 @@ function UpgradeScreenContent({
             "Payments unavailable",
             "This build does not have a valid Paystack public key configured.",
           );
-          return;
+          return false;
         }
 
         const metaPlanKey = (q.plan_key || planKey) as string;
@@ -830,10 +795,12 @@ function UpgradeScreenContent({
             ),
           onCancel: onPaymentCancel,
         });
+        return true;
       } catch (e) {
         log.error(`${CHECKOUT_DEBUG} handleCheckoutPlan catch`, e);
         reportError(e, { feature: "billing", operation: "checkout_plan" });
         showError("Error", "Something went wrong. Try again.");
+        return false;
       } finally {
         setIsProcessing(false);
       }
@@ -1267,6 +1234,142 @@ function UpgradeScreenContent({
       </ScrollView>
 
       <Modal
+        visible={!!billingConfirmation && billingConfirmation.userId === userId}
+        transparent animationType="fade" statusBarTranslucent
+        onRequestClose={() => { if (billingConfirmation?.kind === "cadence") setBillingConfirmation(null); }}
+      >
+        <View style={styles.confirmOverlay}>
+          <Card style={styles.confirmCard}>
+            <Text style={styles.confirmTitle}>
+              {billingConfirmation?.kind === "credit" ? "Confirm SME upgrade" : billingConfirmation?.kind === "price" ? "Confirm renewal price" : "Confirm billing change"}
+            </Text>
+            <Text style={styles.confirmBody}>
+              {billingConfirmation?.kind === "credit"
+                ? `There is no additional charge for this billing period. Your next ${billingConfirmation.cadence} renewal will be GHS ${billingConfirmation.amountGhs.toFixed(2)}.`
+                : billingConfirmation?.kind === "price"
+                  ? `Your old renewal price could not be verified. If you continue and the payment succeeds, GHS ${(billingConfirmation.quote.amount_ghs ?? 0).toFixed(2)} becomes your ${billingConfirmation.quote.plan_key?.split("_").at(-1) ?? billingCycle} renewal price.`
+                : billingConfirmation
+                  ? `Your current period stays on its existing price. Starting after it ends, your ${billingConfirmation.cadence} renewal will be GHS ${billingConfirmation.amountGhs.toFixed(2)}.`
+                  : ""}
+            </Text>
+            <Pressable
+              style={styles.confirmPrimary}
+              disabled={isProcessing || isConnected !== true}
+              onPress={() => {
+                const confirmation = billingConfirmation;
+                const client = supabase;
+                if (!confirmation || !client || isProcessing || isConnected !== true ||
+                  confirmation.userId !== userId) return;
+                setIsProcessing(true);
+                void (async () => {
+                  try {
+                    const { data: sessionData } = await client.auth.getSession();
+                    const token = sessionData.session?.access_token;
+                    if (!token || sessionData.session?.user.id !== confirmation.userId) throw new Error("Session changed. Sign in again.");
+                    if (confirmation.kind === "price") {
+                      const plan = displayPlans.find((option) => resolvePaidPlanKey(option) === confirmation.planKey);
+                      if (!plan || !confirmation.quote.checkout_reference ||
+                        !confirmation.quote.expires_at || Date.parse(confirmation.quote.expires_at) <= Date.now()) {
+                        setBillingConfirmation(null);
+                        throw new Error("This quote expired. Refresh the price and try again.");
+                      }
+                      const checkoutStarted = await handleCheckoutPlan(plan, confirmation.quote);
+                      if (canClearPriceConfirmationAfterCheckout({
+                        confirmationKind: confirmation.kind,
+                        confirmationUserId: confirmation.userId,
+                        currentUserId: userId,
+                        checkoutStarted,
+                      })) setBillingConfirmation(null);
+                      return;
+                    }
+                    if (confirmation.kind === "cadence") {
+                      const { data, error } = await client.functions.invoke("billing-schedule-cadence", {
+                        body: { target_plan_key: confirmation.planKey, target_amount_pesewas: confirmation.amountPesewas },
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      if (error || data?.ok !== true) throw new Error(data?.error || error?.message || "Refresh the quote and try again.");
+                      setBillingConfirmation(null);
+                      await refreshTier();
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      showSuccess("Billing update scheduled", "Your billing cadence will change after the current period ends. No charge today.");
+                    } else {
+                      const { data, error } = await client.functions.invoke("billing-apply-credit-upgrade", {
+                        body: { confirmation_reference: confirmation.reference },
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      if (error || data?.ok !== true) throw new Error(data?.error || error?.message || "Check your connection and retry.");
+                      await AsyncStorage.removeItem(`cediwise:billing-credit-upgrade:${userId}`);
+                      setBillingConfirmation(null);
+                      await refreshTier();
+                      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+                      showSuccess("SME enabled", "Your verified payment covers the rest of this billing period.");
+                    }
+                  } catch (error) {
+                    reportError(error, { feature: "billing", operation: confirmation.kind === "credit" ? "billing_apply_credit_upgrade" : "billing_schedule_cadence" });
+                    showError(confirmation.kind === "credit" ? "Could not apply upgrade" : "Could not schedule", error instanceof Error ? error.message : "Check your connection and retry.");
+                  } finally {
+                    setIsProcessing(false);
+                  }
+                })();
+              }}
+            >
+              <Text style={styles.confirmPrimaryText}>{billingConfirmation?.kind === "credit" ? "Confirm upgrade" : billingConfirmation?.kind === "price" ? "Accept price and continue" : "Confirm change"}</Text>
+            </Pressable>
+            <Pressable
+              style={styles.confirmSecondary}
+              disabled={isProcessing || (billingConfirmation?.kind !== "cadence" && isConnected !== true)}
+              onPress={() => {
+                const confirmation = billingConfirmation;
+                const client = supabase;
+                if (!confirmation || !client || isProcessing || confirmation.userId !== userId) return;
+                if (confirmation.kind === "cadence") {
+                  setBillingConfirmation(null);
+                  return;
+                }
+                setIsProcessing(true);
+                void (async () => {
+                  try {
+                    const { data: sessionData } = await client.auth.getSession();
+                    const token = sessionData.session?.access_token;
+                    if (!token || sessionData.session?.user.id !== confirmation.userId) throw new Error("Session changed. Sign in again.");
+                    if (confirmation.kind === "price") {
+                      const { data, error } = await client.functions.invoke("billing-release-checkout", {
+                        body: { reference: confirmation.quote.checkout_reference },
+                        headers: { Authorization: `Bearer ${token}` },
+                      });
+                      if (error || data?.ok !== true) throw new Error(data?.error || error?.message || "Try again to release this quote.");
+                      setBillingConfirmation(null);
+                      return;
+                    }
+                    const { data, error } = await client.functions.invoke("billing-apply-credit-upgrade", {
+                      body: { confirmation_reference: confirmation.reference, cancel: true },
+                      headers: { Authorization: `Bearer ${token}` },
+                    });
+                    if (data?.result === "already_applied") {
+                      await AsyncStorage.removeItem(`cediwise:billing-credit-upgrade:${userId}`);
+                      setBillingConfirmation(null);
+                      await refreshTier();
+                      showSuccess("SME enabled", "Your verified payment covers the rest of this billing period.");
+                      return;
+                    }
+                    if (error || data?.ok !== true || data?.result !== "released") throw new Error(data?.error || error?.message || "Try again to release this confirmation.");
+                    await AsyncStorage.removeItem(`cediwise:billing-credit-upgrade:${userId}`);
+                    setBillingConfirmation(null);
+                  } catch (error) {
+                    reportError(error, { feature: "billing", operation: "billing_release_credit_upgrade" });
+                    showError("Could not cancel confirmation", error instanceof Error ? error.message : "Try again.");
+                  } finally {
+                    setIsProcessing(false);
+                  }
+                })();
+              }}
+            >
+              <Text style={styles.confirmSecondaryText}>{billingConfirmation?.kind === "credit" ? "Cancel upgrade" : "Keep current plan"}</Text>
+            </Pressable>
+          </Card>
+        </View>
+      </Modal>
+      <Modal
         visible={isWaitingForBillingSync}
         transparent
         animationType="fade"
@@ -1303,6 +1406,20 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: "#000",
   },
+  confirmOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.72)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 24,
+  },
+  confirmCard: { width: "100%", maxWidth: 380, gap: 16 },
+  confirmTitle: { color: "#fff", fontSize: 19, fontWeight: "700" },
+  confirmBody: { color: "#D1D5DB", fontSize: 14, lineHeight: 21 },
+  confirmPrimary: { backgroundColor: "#10B981", borderRadius: 12, paddingVertical: 13, alignItems: "center" },
+  confirmPrimaryText: { color: "#052E24", fontWeight: "700", fontSize: 15 },
+  confirmSecondary: { paddingVertical: 11, alignItems: "center" },
+  confirmSecondaryText: { color: "#D1D5DB", fontWeight: "600", fontSize: 14 },
   scrollContent: {
     paddingHorizontal: 20,
   },

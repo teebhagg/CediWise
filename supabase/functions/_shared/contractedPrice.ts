@@ -24,6 +24,38 @@ type Query = {
 };
 export type ContractedPriceAdmin = { from(table: string): unknown };
 
+export async function hasContractPriceRecord(admin: ContractedPriceAdmin, userId: string): Promise<boolean> {
+  const { data, error } = await (admin.from("subscription_contract_prices") as Query)
+    .select("user_id").eq("user_id", userId).maybeSingle();
+  if (error) throw new Error("Could not verify subscription contract record");
+  return !!data;
+}
+
+export async function hasPendingContractPriceRecord(
+  admin: ContractedPriceAdmin,
+  userId: string,
+  planKey: string,
+): Promise<boolean> {
+  const { data, error } = await (admin.from("subscription_contract_prices") as Query)
+    .select("pending_plan_key").eq("user_id", userId).maybeSingle();
+  if (error) throw new Error("Could not verify pending contract price");
+  return data?.pending_plan_key === planKey;
+}
+
+export async function hasPaidPeriodRecord(
+  admin: ContractedPriceAdmin,
+  input: { userId: string; planKey: string; periodStart?: string | null; periodEnd?: string | null },
+): Promise<boolean> {
+  let query = (admin.from("subscription_paid_periods") as Query)
+    .select("reference").eq("user_id", input.userId).eq("plan_key", input.planKey);
+  if (input.periodStart && input.periodEnd) {
+    query = query.eq("period_start", input.periodStart).eq("period_end", input.periodEnd);
+  }
+  const { data, error } = await query.limit(1);
+  if (error) throw new Error("Could not verify paid-period history");
+  return !!data?.length;
+}
+
 /** Identify the last established plan without treating every lapse as a same-plan renewal. */
 export async function hasRetainedPlanIdentity(
   admin: ContractedPriceAdmin,
@@ -45,6 +77,20 @@ export async function hasRetainedPlanIdentity(
     }
     return contract.plan_key === planKey;
   }
+  const { data: sub, error: subError } = await query("subscriptions")
+    .select("plan,billing_cycle,pending_billing_cycle,current_period_end").eq("user_id", userId).maybeSingle();
+  if (subError) throw new Error("Could not verify retained subscription identity");
+  if (effectiveCadence && sub) {
+    const subscriptionCadence = sub.pending_billing_cycle ?? sub.billing_cycle;
+    if (subscriptionCadence === effectiveCadence && planKey === `${sub.plan}_${effectiveCadence}`) return true;
+  }
+  const { data: proration, error: prorationError } = await query("paystack_checkout_intents")
+    .select("reference,plan_key,intent_kind,consumed_at,quoted_period_end").eq("user_id", userId)
+    .eq("plan_key", planKey).eq("intent_kind", "immediate_proration").order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (prorationError) throw new Error("Could not verify retained proration identity");
+  if (proration?.consumed_at && typeof proration.reference === "string" &&
+    (!sub?.current_period_end || proration.quoted_period_end === sub.current_period_end) &&
+    await appliedToUser(admin, userId, proration.reference)) return true;
   const { data: periods, error: periodError } = await query("subscription_paid_periods")
     .select("reference,plan_key").eq("user_id", userId).order("period_end", { ascending: false }).limit(10);
   if (periodError) throw new Error("Could not verify retained subscription plan");
@@ -54,6 +100,25 @@ export async function hasRetainedPlanIdentity(
     return period.plan_key === planKey;
   }
   return false;
+}
+
+/** A legacy schedule may use the catalogue only for explicit reconfirmation when its prior plan is verified. */
+export function canReconfirmLegacyMomoCadencePrice(input: {
+  status: string;
+  paymentPreference: string | null;
+  targetTierMatchesRetainedPlan: boolean;
+  targetCadence: string;
+  pendingCadence: string | null;
+  hasTargetPriceEvidence: boolean;
+  hasStoredContract: boolean;
+  currentContractIsVerified: boolean;
+}): boolean {
+  return ["grace_period", "expired"].includes(input.status) &&
+    input.paymentPreference === "momo" &&
+    input.targetTierMatchesRetainedPlan &&
+    input.pendingCadence === input.targetCadence &&
+    !input.hasTargetPriceEvidence &&
+    (!input.hasStoredContract || input.currentContractIsVerified);
 }
 
 function validAmount(value: unknown): value is number {

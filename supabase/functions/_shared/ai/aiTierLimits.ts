@@ -40,7 +40,7 @@ export function effectiveTierFromSubscription(
   if (status === "trial" && Number.isFinite(trialEnd) && trialEnd <= now &&
     (pendingTier === "budget" || pendingTier === "sme") &&
     (paymentPreference === "card" || paymentPreference === "momo") &&
-    (billingCycle === "monthly" || billingCycle === "quarterly") &&
+    (billingCycle === "monthly" || billingCycle === "quarterly" || billingCycle === "yearly") &&
     Number.isFinite(verifiedPaidEnd) && verifiedPaidEnd > now) {
     return pendingTier;
   }

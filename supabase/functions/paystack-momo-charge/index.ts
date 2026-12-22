@@ -286,7 +286,7 @@ Deno.serve(async (req) => {
           ? { periodStart: currentSubscription.current_period_start, periodEnd: currentSubscription.current_period_end }
           : {}),
       });
-      if (!contract) return new Response(JSON.stringify({ error: "renewal_price_requires_reconciliation" }), {
+      if (!contract) return new Response(JSON.stringify({ error: "use_billing_quote" }), {
         status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
       selectedAmount = contract.amount_pesewas;

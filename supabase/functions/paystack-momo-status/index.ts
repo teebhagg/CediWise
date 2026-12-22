@@ -15,6 +15,7 @@ import {
 } from "../_shared/subscriptionTransitions.ts";
 import { planKeyToCadence } from "../_shared/proration.ts";
 import { appliedChargeBelongsToUser, checkoutIntentBelongsToUser, signWebhookPayload, verifiedCheckoutMatchesIntent, verifiedPaymentOutcome } from "../_shared/checkoutRecovery.ts";
+import { verifiedMomoAttemptAmount } from "../_shared/verifiedMomoAmount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -296,26 +297,44 @@ Deno.serve(async (req) => {
       const verifiedCurrency = String(data.currency ?? "").toUpperCase();
       const rawAmount = data.amount;
       const paidPesewas = typeof rawAmount === "number"
-        ? Math.round(rawAmount)
-        : typeof rawAmount === "string"
-        ? parseInt(rawAmount, 10)
+        ? Number.isSafeInteger(rawAmount) ? rawAmount : 0
+        : typeof rawAmount === "string" && /^\d+$/.test(rawAmount)
+        ? Number(rawAmount)
         : 0;
+      if (!tier || !plan || verifiedReference !== reference || !Number.isSafeInteger(paidPesewas) ||
+        paidPesewas <= 0 || verifiedCurrency !== "GHS") {
+        return new Response(JSON.stringify({ error: "Verified transaction does not match charge" }), {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Legacy attempts may predate amount snapshots. Bind only the exact
+      // successful Paystack verification amount; never infer it from the catalog.
+      const verifiedAttemptAmount = verifiedMomoAttemptAmount(attempt.amount_pesewas, paidPesewas, verifiedCurrency);
+      let expectedPesewas = attempt.amount_pesewas;
+      if (attempt.amount_pesewas == null && verifiedAttemptAmount !== null) {
+        const { error: bindError } = await admin.from("momo_charge_attempts")
+          .update({ amount_pesewas: verifiedAttemptAmount, updated_at: new Date().toISOString() })
+          .eq("user_id", userId).eq("paystack_reference", reference).is("amount_pesewas", null);
+        if (bindError) throw new Error(`Legacy MoMo amount binding failed: ${bindError.message}`);
+        const { data: boundAttempt, error: boundError } = await admin.from("momo_charge_attempts")
+          .select("amount_pesewas").eq("user_id", userId).eq("paystack_reference", reference).maybeSingle();
+        if (boundError) throw new Error(`Legacy MoMo amount verification failed: ${boundError.message}`);
+        expectedPesewas = boundAttempt?.amount_pesewas === verifiedAttemptAmount ? verifiedAttemptAmount : null;
+      }
 
       if (
-        !tier || !plan ||
-        verifiedReference !== reference ||
-        !Number.isFinite(paidPesewas) ||
-        verifiedCurrency !== "GHS" ||
-        !Number.isSafeInteger(attempt.amount_pesewas) ||
-        attempt.amount_pesewas <= 0 ||
-        paidPesewas !== attempt.amount_pesewas
+        !Number.isSafeInteger(expectedPesewas) ||
+        (expectedPesewas as number) <= 0 ||
+        paidPesewas !== expectedPesewas
       ) {
         console.warn("[paystack-momo-status] verified transaction mismatch", {
           reference,
           hasKnownPlan: !!plan,
           referenceMatches: verifiedReference === reference,
           currency: verifiedCurrency,
-          amountMatches: paidPesewas === attempt.amount_pesewas,
+          amountMatches: paidPesewas === expectedPesewas,
         });
         return new Response(JSON.stringify({ error: "Verified transaction does not match charge" }), {
           status: 409,

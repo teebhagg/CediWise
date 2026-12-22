@@ -28,6 +28,9 @@ create table if not exists public.subscription_contract_prices (
 alter table public.subscription_contract_prices enable row level security;
 revoke all on public.subscription_contract_prices from public, anon, authenticated;
 grant all on public.subscription_contract_prices to service_role;
+drop policy if exists subscription_contract_prices_service_role on public.subscription_contract_prices;
+create policy subscription_contract_prices_service_role on public.subscription_contract_prices
+  for all to service_role using (auth.role() = 'service_role') with check (auth.role() = 'service_role');
 
 create table if not exists public.subscription_credit_upgrade_intents (
   id uuid primary key default gen_random_uuid(),
@@ -52,6 +55,9 @@ create table if not exists public.subscription_credit_upgrade_intents (
 alter table public.subscription_credit_upgrade_intents enable row level security;
 revoke all on public.subscription_credit_upgrade_intents from public, anon, authenticated;
 grant all on public.subscription_credit_upgrade_intents to service_role;
+drop policy if exists subscription_credit_upgrade_intents_service_role on public.subscription_credit_upgrade_intents;
+create policy subscription_credit_upgrade_intents_service_role on public.subscription_credit_upgrade_intents
+  for all to service_role using (auth.role() = 'service_role') with check (auth.role() = 'service_role');
 create unique index if not exists subscription_credit_upgrade_one_open_per_user_idx
   on public.subscription_credit_upgrade_intents(user_id)
   where applied_at is null and released_at is null;
@@ -102,7 +108,7 @@ alter table public.paystack_charge_reconciliation
     check (plan_key is null or plan_key in ('budget_monthly','budget_quarterly','budget_yearly','sme_monthly','sme_quarterly','sme_yearly'));
 
 comment on column public.momo_charge_attempts.amount_pesewas is
-  'Immutable server-selected amount for this attempt. Historical rows remain null for explicit reconciliation; never infer from creation date.';
+  'Server-selected amount for new attempts. Historical null rows may be bound only to the exact successful Paystack verification/webhook amount for the same user and reference; never infer from the catalog.';
 
 create or replace function public.payment_reference_events_agree(p_user_id uuid, p_reference text, p_expected_amount_pesewas integer)
 returns boolean
@@ -648,6 +654,14 @@ begin
       pending_reference_amount_pesewas = excluded.pending_reference_amount_pesewas,
       pending_effective_at = excluded.pending_effective_at,
       updated_at = excluded.updated_at;
+  elsif exists (
+    select 1 from public.paystack_checkout_intents i
+    where i.reference = p_reference and i.user_id = p_user_id
+      and i.intent_kind = 'immediate_proration' and i.currency = 'GHS'
+  ) then
+    -- A legacy paid proration proves the upgraded tier, but contains no next
+    -- renewal price. Remove the old tier's contract so it cannot be reused.
+    delete from public.subscription_contract_prices where user_id = p_user_id;
   end if;
 
   recurring_binding := p_subscription_patch->'recurring_binding';

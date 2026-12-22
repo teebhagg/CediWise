@@ -19,11 +19,6 @@ const loadServerPlanCatalog = createSingleFlightRequest(async (): Promise<Mobile
       log.warn("Ignoring unsupported or malformed server plan catalog");
       return null;
     }
-    try {
-      await AsyncStorage.setItem(PLAN_CATALOG_CACHE_KEY, JSON.stringify(parsed));
-    } catch (cacheError) {
-      log.warn("Could not cache server plan catalog", cacheError);
-    }
     return parsed;
   } catch (error) {
     log.warn("Could not load server plan catalog", error);
@@ -52,6 +47,7 @@ export function useMobilePlanCatalog(): MobilePlanCatalogState {
   const requestGeneration = useRef(0);
   const activeRequest = useRef<Promise<boolean> | null>(null);
   const markStale = useCallback(() => {
+    loadServerPlanCatalog.invalidate();
     requestGeneration.current += 1;
     activeRequest.current = null;
     isFreshRef.current = false;
@@ -62,7 +58,10 @@ export function useMobilePlanCatalog(): MobilePlanCatalogState {
   const refresh = useCallback(async () => {
     if (isFreshRef.current) return true;
     if (activeRequest.current) return activeRequest.current;
-    markStale();
+    requestGeneration.current += 1;
+    isFreshRef.current = false;
+    setIsFresh(false);
+    setIsRefreshing(false);
     const generation = ++requestGeneration.current;
     setIsRefreshing(true);
     setLastRefreshFailed(false);
@@ -80,6 +79,16 @@ export function useMobilePlanCatalog(): MobilePlanCatalogState {
         }
         hasLoadedServerCatalog.current = true;
         setCatalog(parsed);
+        try {
+          await AsyncStorage.setItem(PLAN_CATALOG_CACHE_KEY, JSON.stringify(parsed));
+        } catch (cacheError) {
+          log.warn("Could not cache server plan catalog", cacheError);
+        }
+        if (!isLatestCatalogResponse({
+          responseGeneration: generation,
+          currentGeneration: requestGeneration.current,
+          isMounted: mounted.current,
+        })) return false;
         isFreshRef.current = true;
         setIsFresh(true);
         return true;

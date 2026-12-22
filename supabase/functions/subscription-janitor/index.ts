@@ -5,6 +5,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { findVerifiedTrialStackPayment, type SubscriptionPaymentEvidence } from "../_shared/subscriptionPaymentEvidence.ts";
+import { resolveContractedPrice } from "../_shared/contractedPrice.ts";
 
 const CANDIDATE_LIMIT = 1000;
 
@@ -306,10 +307,34 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
       for (const row of cadenceDue ?? []) {
         const nextCycle = row.pending_billing_cycle;
         if (!nextCycle) continue;
+        const { data: currentSubscriptionRow, error: cadenceReadError } = await admin.from("subscriptions")
+          .select("plan,updated_at").eq("user_id", row.user_id).maybeSingle();
+        const currentSubscription = currentSubscriptionRow as { plan: string; updated_at: string } | null;
+        if (cadenceReadError || !currentSubscription) {
+          failureCounts.cadence++;
+          continue;
+        }
+        const targetPlanKey = `${currentSubscription.plan}_${nextCycle}`;
+        const pendingContract = await resolveContractedPrice(admin, { userId: row.user_id, planKey: targetPlanKey });
+        // Historical pending cadence rows may lack a user-confirmed target price.
+        // Leave them pending for the renewal checkout to quote and reconfirm.
+        const { data: scheduledContractData, error: contractReadError } = await admin.from("subscription_contract_prices")
+          .select("pending_plan_key, pending_effective_at").eq("user_id", row.user_id).maybeSingle();
+        const scheduledContractRow = scheduledContractData as { pending_plan_key: string | null; pending_effective_at: string | null } | null;
+        if (contractReadError) {
+          failureCounts.cadence++;
+          continue;
+        }
+        if (!pendingContract || pendingContract.source !== "scheduled_contract" ||
+          scheduledContractRow?.pending_plan_key !== targetPlanKey ||
+          !scheduledContractRow.pending_effective_at ||
+          Date.parse(String(scheduledContractRow.pending_effective_at)) !== Date.parse(String(row.current_period_end))) continue;
         const { data: updatedCadence, error: cUp } = await admin
           .from("subscriptions")
           .update({ billing_cycle: nextCycle, pending_billing_cycle: null, updated_at: now })
           .eq("user_id", row.user_id)
+          .eq("plan", currentSubscription.plan)
+          .eq("updated_at", currentSubscription.updated_at)
           .eq("status", "active")
           .eq("payment_preference", "momo")
           .is("paystack_subscription_code", null)

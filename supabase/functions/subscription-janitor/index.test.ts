@@ -23,6 +23,7 @@ function createFakeAdmin(options: {
   unpaidStackedTrialCandidate?: boolean;
   reviewWriteError?: boolean;
   scheduledCancellationCandidate?: boolean;
+  unpricedCadenceCandidate?: boolean;
 } = {}) {
   const rowsBySelection: Record<string, unknown[]> = {
     "user_id, plan, grace_period_days, next_billing_date": [{ user_id: "momo-user", plan: "sme", grace_period_days: 5, next_billing_date: "2026-11-30T00:00:00.000Z" }],
@@ -112,7 +113,7 @@ function createFakeAdmin(options: {
       let updateStage: string | undefined;
       const filters: unknown[][] = [];
       const query: Record<string, unknown> = {};
-      for (const method of ["select", "eq", "neq", "not", "is", "lt", "limit", "in"]) {
+      for (const method of ["select", "eq", "neq", "not", "is", "lt", "lte", "gte", "limit", "in", "order"]) {
         query[method] = (...args: unknown[]) => {
           if (method === "select") selection = String(args[0]);
           if (method !== "select") filters.push([method, ...args]);
@@ -138,14 +139,45 @@ function createFakeAdmin(options: {
       query.then = (resolve: (value: unknown) => unknown) => {
         const isQueryError = !update && options.queryError && selection.includes(options.queryError);
         const matchingRow = filters.find(([method]) => method === "eq")?.[2];
+        const isCadenceUser = table === "subscriptions" && typeof matchingRow === "string" && matchingRow.startsWith("cadence-user");
+        const contractRow = !options.unpricedCadenceCandidate && table === "subscription_contract_prices" && matchingRow === "cadence-user"
+          ? [{
+            plan_key: "sme_monthly", amount_pesewas: 2900, last_reference: "cadence-paid-ref", last_reference_amount_pesewas: 2900,
+            pending_plan_key: "sme_quarterly", pending_amount_pesewas: 7500, pending_reference: "cadence-paid-ref",
+            pending_reference_amount_pesewas: 2900, pending_effective_at: "2026-11-30T00:00:00.000Z",
+          }]
+          : [];
         const data = update
           ? options.writesMatch === false ? [] : [{ user_id: matchingRow }]
+          : isCadenceUser && selection === "plan,updated_at" ? [{ plan: "sme", updated_at: "2026-11-29T00:00:00.000Z" }]
+          : isCadenceUser && selection === "plan" ? [{ plan: "sme" }]
+          : table === "subscription_contract_prices" ? contractRow
+          : table === "paystack_applied_charges" && matchingRow === "cadence-paid-ref" ? [{ reference: "cadence-paid-ref", user_id: "cadence-user" }]
           : rowsBySelection[selection] ?? [];
         const error = isQueryError || (update && options.updateError === updateStage)
           ? { message: "raw database detail" }
           : null;
         return Promise.resolve(resolve({ data, error }));
       };
+      query.maybeSingle = () => new Promise((resolve: (value: unknown) => void) => {
+        query.then((result: unknown) => {
+          const rows = result as { data: unknown[]; error: unknown };
+          resolve({
+            data: (() => {
+          const isCadenceUser = filters.some(([method, column, value]) => method === "eq" && column === "user_id" && typeof value === "string" && value.startsWith("cadence-user"));
+          if (table === "subscription_contract_prices" && isCadenceUser && !options.unpricedCadenceCandidate) return {
+            plan_key: "sme_monthly", amount_pesewas: 2900, last_reference: "cadence-paid-ref", last_reference_amount_pesewas: 2900,
+            pending_plan_key: "sme_quarterly", pending_amount_pesewas: 7500, pending_reference: "cadence-paid-ref",
+            pending_reference_amount_pesewas: 2900, pending_effective_at: "2026-11-30T00:00:00.000Z",
+          };
+          if (table === "paystack_applied_charges" && isCadenceUser) return { reference: "cadence-paid-ref", user_id: "cadence-user" };
+          if (table === "subscriptions" && isCadenceUser && selection === "plan,updated_at") return { plan: "sme", updated_at: "2026-11-29T00:00:00.000Z" };
+          if (table === "subscriptions" && isCadenceUser && selection === "plan") return { plan: "sme" };
+          return rows.data[0] ?? null;
+            })(), error: rows.error,
+          });
+        });
+      });
       return query;
     },
   };
@@ -336,6 +368,16 @@ Deno.test("cadence query failure fails a preview without exposing database error
   assertEquals((fake.heartbeatUpdates[0] as Record<string, unknown>).cadence_failure_count, 1);
 });
 
+Deno.test("unpriced legacy cadence remains pending for explicit renewal reconfirmation", async () => {
+  const fake = createFakeAdmin({ unpricedCadenceCandidate: true });
+  const { handler } = makeHandler({ fake });
+  const response = await handler(makeRequest("/?mode=apply"));
+  const body = await response.json();
+  assertEquals(response.status, 200);
+  assertEquals(body.cadence_applied, 0);
+  assertEquals(fake.writes.some((value) => (value as Record<string, unknown>).pending_billing_cycle === null), false);
+});
+
 Deno.test("apply counts only rows updated and guards selected due values", async () => {
   const fake = createFakeAdmin({ writesMatch: false });
   const { handler } = makeHandler({ fake });
@@ -420,14 +462,14 @@ Deno.test("apply continues later rows and groups after row update failures", asy
   assertEquals(response.status, 500);
   assertEquals(body.ok, false);
   assertEquals(body.error, "Janitor run incomplete");
-  assertEquals(body.failure_counts.cadence, 2);
+  assertEquals(body.failure_counts.cadence, 1);
   assertEquals(body.failure_counts.momo_grace, 0);
   assertEquals(body.failure_counts.grace_expiry, 0);
   assertEquals(body.momo_grace_started, 1);
   assertEquals(body.downgraded, 1);
-  assertEquals(fake.writes.length, 5);
+  assertEquals(fake.writes.length, 4);
   assertEquals((fake.heartbeatUpdates[0] as Record<string, unknown>).status, "incomplete");
-  assertEquals((fake.heartbeatUpdates[0] as Record<string, unknown>).cadence_failure_count, 2);
+  assertEquals((fake.heartbeatUpdates[0] as Record<string, unknown>).cadence_failure_count, 1);
 });
 
 function hasPredicate(filters: unknown[][] | undefined, column: string): boolean {

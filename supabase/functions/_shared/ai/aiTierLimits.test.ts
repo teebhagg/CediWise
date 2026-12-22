@@ -30,6 +30,7 @@ Deno.test("trial stack grants paid access only with verified payment evidence", 
   assertEquals(effectiveTierFromSubscription("sme", trialEnd, "trial", paidEnd, null, "budget", "momo", "monthly", paidStart), "free");
   assertEquals(effectiveTierFromSubscription("sme", trialEnd, "trial", paidEnd, null, "budget", null, "monthly", paidStart), "free");
   assertEquals(effectiveTierFromSubscription("sme", trialEnd, "trial", paidEnd, null, "budget", "momo", "monthly", paidStart, paidEnd), "budget");
+  assertEquals(effectiveTierFromSubscription("sme", trialEnd, "trial", paidEnd, null, "budget", "momo", "yearly", paidStart, paidEnd), "budget");
 });
 
 Deno.test("legacy writable trial payment markers do not grant paid access even with a future period", () => {

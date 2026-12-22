@@ -33,7 +33,7 @@
 | MoMo import | app/(tabs)/(home,budget,learn,business)/profile/import-sms.tsx; hooks/useSmsImport.ts; services/androidSms*.ts; services/androidMoMoQueue.ts; services/iosMomoHistoryHandoff.ts; services/smsImportClient.ts; native/momo-sms/ | Permission flow, manual review/import, Android listener/queue, iOS Shortcut handoff parsing, API submission and result states. Current EAS profiles disable live Auto-add through a hard environment gate; see `eas.json` and `utils/featureFlags.ts`. |
 | Notifications | app/notifications/; services/notifications.ts; services/notificationMessages.ts; stores/notificationsStore.ts; services/reminderScheduleLogic.ts | Push permission/token lifecycle, paginated broadcast/single/group announcement inbox with offset-preserving page retry, read state and fetch recovery, local notification handling |
 | Profile and support | app/(tabs)/(home,budget,learn,business)/profile/; app/(tabs)/(home,budget,learn,business)/feedback.tsx; app/privacy.tsx; app/terms.tsx; app/(tabs)/(home,budget,learn,business)/queue/; app/onboarding*.tsx | Profile editing, feedback, legal content, pending sync view, onboarding and demos |
-| Billing | app/upgrade.tsx; app/subscription.tsx; contexts/TierContext.tsx; utils/paystack.ts; utils/subscriptionReconciliation.ts; utils/tierGate.ts | Catalog display, fresh quote/checkout, server-owned trial/downgrade mutations, status reconciliation, user tier/feature gating |
+| Billing | app/upgrade.tsx; app/subscription.tsx; hooks/useMobilePlanCatalog.ts; utils/paystackCheckoutRecovery.ts; contexts/TierContext.tsx; utils/subscriptionReconciliation.ts; utils/tierGate.ts | Indefinitely cached server catalog with freshness-gated checkout, quote/confirmation UI, provider checkout recovery, status reconciliation and entitlement gating |
 
 ### Mobile state ownership
 
@@ -112,7 +112,7 @@ The ordered migration snapshot defines the following tables. This is a navigatio
 
 **AI:** ai-chat, ai-analyze-budget, ai-analyze-cycle, ai-budget-nudge, ai-rebalance-plan, ai-suggest-profile. `ai-chat` reserves daily quota through service-role-only atomic database functions. Shared code is in supabase/functions/_shared/ai/.
 
-**Billing:** billing-plan-catalog, billing-bootstrap-subscription, billing-schedule-downgrade, billing-schedule-cadence, billing-upgrade-quote, paystack-initiate, paystack-momo-charge, paystack-momo-status, paystack-webhook, subscription-janitor. Shared plans/proration live under supabase/functions/_shared/.
+**Billing:** billing-plan-catalog, billing-bootstrap-subscription, billing-schedule-downgrade, billing-schedule-cadence, billing-upgrade-quote, billing-release-checkout, billing-apply-credit-upgrade, billing-paystack-manage-link, paystack-initiate, paystack-momo-charge, paystack-momo-status, paystack-webhook, subscription-janitor. Shared plans, proration, contracted-price and verified MoMo amount evidence live under supabase/functions/_shared/. The yearly billing migration adds `subscription_contract_prices`, `subscription_credit_upgrade_intents`, and a nullable historical `momo_charge_attempts.amount_pesewas`; these describe local source only until the migration/functions are deployed and verified together.
 
 **Other:** daily-cash-flow-check, delete-account, generate-reminders, send-announcement.
 

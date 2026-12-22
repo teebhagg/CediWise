@@ -28,6 +28,7 @@ import {
 import { planKeyToCadence } from "../_shared/proration.ts";
 import { verifyLegacyPaystackSignature, verifyPaystackSigningSecret } from "../_shared/paystackWebhookSignature.ts";
 import { chargePlanCode, findChargeSubscriptions, fetchBoundSubscriptionAmount } from "../_shared/paystackLookups.ts";
+import { verifiedMomoAttemptAmount } from "../_shared/verifiedMomoAmount.ts";
 
 const WEBHOOK_LOG = "[webhook]";
 type AdminClient = SupabaseClient<any, "public", "public", any, any>;
@@ -63,11 +64,8 @@ function normalizePeriodEndForCompare(iso: string | null | undefined): string {
 
 function paystackChargeAmountPesewas(data: Record<string, unknown>): number {
   const raw = data.amount ?? data.paid_amount;
-  if (typeof raw === "number" && !isNaN(raw)) return Math.round(raw);
-  if (typeof raw === "string") {
-    const n = parseInt(raw, 10);
-    return isNaN(n) ? 0 : n;
-  }
+  if (typeof raw === "number" && Number.isSafeInteger(raw) && raw >= 0) return raw;
+  if (typeof raw === "string" && /^\d+$/.test(raw)) return Number(raw);
   return 0;
 }
 
@@ -389,7 +387,26 @@ Deno.serve(async (req) => {
             .maybeSingle();
           if (momoError) throw new Error(`MoMo attempt lookup failed: ${momoError.message}`);
           if (momoAttempt) {
-            momoExpectedAmount = momoAttempt.amount_pesewas;
+            const providerAmount = paystackChargeAmountPesewas(data as Record<string, unknown>);
+            const currency = String(data?.currency ?? "").toUpperCase();
+            const knownPlan = PLAN_KEY_TO_TIER[String(momoAttempt.plan_key)];
+            const eventReference = String(data?.reference ?? "");
+            const supportedAmount = knownPlan && eventReference === reference
+              ? verifiedMomoAttemptAmount(momoAttempt.amount_pesewas, providerAmount, currency)
+              : null;
+            if (momoAttempt.amount_pesewas == null && supportedAmount !== null) {
+              const { error: bindError } = await admin.from("momo_charge_attempts")
+                .update({ amount_pesewas: supportedAmount, updated_at: new Date().toISOString() })
+                .eq("paystack_reference", reference).eq("user_id", momoAttempt.user_id)
+                .is("amount_pesewas", null);
+              if (bindError) throw new Error(`Legacy MoMo amount binding failed: ${bindError.message}`);
+              const { data: boundAttempt, error: boundError } = await admin.from("momo_charge_attempts")
+                .select("amount_pesewas").eq("paystack_reference", reference).eq("user_id", momoAttempt.user_id).maybeSingle();
+              if (boundError) throw new Error(`Legacy MoMo amount verification failed: ${boundError.message}`);
+              momoExpectedAmount = boundAttempt?.amount_pesewas === supportedAmount ? supportedAmount : null;
+            } else {
+              momoExpectedAmount = momoAttempt.amount_pesewas;
+            }
             source = "momo_attempt";
             userId = String(momoAttempt.user_id);
             planKey = String(momoAttempt.plan_key);
@@ -587,25 +604,18 @@ Deno.serve(async (req) => {
           const pendingContractPlanKey = checkoutIntent.pending_contract_plan_key as string | null;
           const pendingContractPricePesewas = Number(checkoutIntent.pending_contract_price_pesewas);
           const pendingCycle = checkoutIntent.pending_billing_cycle_after as "monthly" | "quarterly" | "yearly" | null;
-          if (!PLAN_KEY_TO_TIER[targetContractPlanKey] || !Number.isSafeInteger(targetContractPricePesewas) || targetContractPricePesewas <= 0) {
-            await recordPaidIntentReconciliation(admin, {
-              reference, userId, planKey,
-              intentKind: "immediate_proration",
-              amountPesewas: Number(checkoutIntent.amount_pesewas),
-              reason: "proration_contract_price_missing_manual_review",
-            });
-            return permanentError("charge.success proration: contract price requires reconciliation");
-          }
-          if ((pendingCycle && (pendingContractPlanKey !== `${PLAN_KEY_TO_TIER[planKey]}_${pendingCycle}` ||
+          const hasContractPriceEvidence = PLAN_KEY_TO_TIER[targetContractPlanKey] &&
+            Number.isSafeInteger(targetContractPricePesewas) && targetContractPricePesewas > 0;
+          if (hasContractPriceEvidence && ((pendingCycle && (pendingContractPlanKey !== `${PLAN_KEY_TO_TIER[planKey]}_${pendingCycle}` ||
             !Number.isSafeInteger(pendingContractPricePesewas) || pendingContractPricePesewas <= 0)) ||
-            (!pendingCycle && pendingContractPlanKey !== null)) {
+            (!pendingCycle && pendingContractPlanKey !== null))) {
             await recordPaidIntentReconciliation(admin, {
               reference, userId, planKey,
               intentKind: "immediate_proration",
               amountPesewas: Number(checkoutIntent.amount_pesewas),
-              reason: "proration_pending_contract_price_missing_manual_review",
+              reason: "proration_pending_contract_price_invalid_manual_review",
             });
-            return permanentError("charge.success proration: pending contract price requires reconciliation");
+            return permanentError("charge.success proration: invalid contract price evidence");
           }
           const prChannel = (data?.channel as string) || "";
           const prMomoPhone = (metadata.momo_phone as string) || null;
@@ -646,7 +656,7 @@ Deno.serve(async (req) => {
                 paystack_subscription_code: prPaystackSub,
                 paystack_plan_code: prPaystackPlan,
                 payment_preference: prPaymentPreference,
-                contract_price_evidence: {
+                ...(hasContractPriceEvidence ? { contract_price_evidence: {
                   plan_key: targetContractPlanKey,
                   amount_pesewas: targetContractPricePesewas,
                   reference_amount_pesewas: Number(checkoutIntent.amount_pesewas),
@@ -657,7 +667,7 @@ Deno.serve(async (req) => {
                   pending_reference: pendingCycle ? reference : null,
                   pending_reference_amount_pesewas: pendingCycle ? Number(checkoutIntent.amount_pesewas) : null,
                   pending_effective_at: pendingCycle ? sub.current_period_end : null,
-                },
+                } } : {}),
                 momo_phone: prMomoPhone,
                 momo_provider: prMomoProvider &&
                     ["mtn", "vod", "tgo"].includes(prMomoProvider)
@@ -694,6 +704,10 @@ Deno.serve(async (req) => {
             user: shortId(userId),
             appliedReference: reference ?? null,
           });
+
+          // Older paid proration intents did not retain a renewal price. Apply the
+          // already verified upgrade, but leave renewal pricing uncontracted so the
+          // next renewal quote must show and obtain consent to a current price.
 
           break;
         }

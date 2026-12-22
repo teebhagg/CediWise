@@ -1,6 +1,21 @@
 begin;
 
-select plan(76);
+select plan(88);
+
+select ok(
+  exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'subscription_contract_prices' and policyname = 'subscription_contract_prices_service_role'),
+  'contract price rows have an explicit service-role policy'
+);
+select ok(
+  exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'subscription_credit_upgrade_intents' and policyname = 'subscription_credit_upgrade_intents_service_role'),
+  'credit upgrade intent rows have an explicit service-role policy'
+);
+select ok(has_table_privilege('service_role', 'public.subscription_contract_prices', 'SELECT,INSERT,UPDATE'), 'service_role can manage contract prices');
+select ok(not has_table_privilege('authenticated', 'public.subscription_contract_prices', 'SELECT'), 'authenticated cannot read contract prices');
+select ok(not has_table_privilege('anon', 'public.subscription_contract_prices', 'SELECT'), 'anon cannot read contract prices');
+select ok(has_table_privilege('service_role', 'public.subscription_credit_upgrade_intents', 'SELECT,INSERT,UPDATE'), 'service_role can manage credit intents');
+select ok(not has_table_privilege('authenticated', 'public.subscription_credit_upgrade_intents', 'SELECT'), 'authenticated cannot read credit intents');
+select ok(not has_table_privilege('anon', 'public.subscription_credit_upgrade_intents', 'SELECT'), 'anon cannot read credit intents');
 
 select ok(
   has_function_privilege('service_role', 'public.apply_paystack_subscription_charge(text,uuid,jsonb,jsonb)', 'EXECUTE'),
@@ -30,7 +45,8 @@ insert into auth.users (id, aud, role, email, encrypted_password)
 values
   ('00000000-0000-0000-0000-000000009901', 'authenticated', 'authenticated', 'paystack-a@example.invalid', ''),
   ('00000000-0000-0000-0000-000000009902', 'authenticated', 'authenticated', 'paystack-b@example.invalid', ''),
-  ('00000000-0000-0000-0000-000000009903', 'authenticated', 'authenticated', 'paystack-c@example.invalid', '');
+  ('00000000-0000-0000-0000-000000009903', 'authenticated', 'authenticated', 'paystack-c@example.invalid', ''),
+  ('00000000-0000-0000-0000-000000009904', 'authenticated', 'authenticated', 'paystack-d@example.invalid', '');
 
 select ok(
   has_table_privilege('service_role', 'public.paystack_checkout_intents', 'SELECT,INSERT,UPDATE'),
@@ -189,6 +205,56 @@ select is(
 select is((select amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902'), 2900, 'proration stores its SME renewal amount');
 select is((select last_reference_amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902'), 500, 'proration preserves the smaller actual charge as backing evidence');
 select is((select pending_reference_amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009902'), 500, 'pending cadence retains the same actual backing charge');
+
+insert into public.subscriptions (
+  user_id, plan, status, current_period_start, current_period_end, next_billing_date,
+  billing_cycle, payment_preference, updated_at
+) values (
+  '00000000-0000-0000-0000-000000009904', 'budget', 'active',
+  '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z',
+  'monthly', 'card', '2026-12-15T00:00:00Z'
+);
+insert into public.paystack_applied_charges (reference, user_id)
+values ('paystack-proration-base-9904', '00000000-0000-0000-0000-000000009904');
+insert into public.subscription_contract_prices (
+  user_id, plan_key, amount_pesewas, last_reference, last_reference_amount_pesewas
+) values (
+  '00000000-0000-0000-0000-000000009904', 'budget_monthly', 1500,
+  'paystack-proration-base-9904', 1500
+);
+insert into public.paystack_checkout_intents (
+  reference, user_id, plan_key, intent_kind, amount_pesewas, currency,
+  quoted_period_start, quoted_period_end, billing_cycle, pending_billing_cycle_after, expires_at
+) values (
+  'paystack-proration-legacy-9904', '00000000-0000-0000-0000-000000009904',
+  'sme_monthly', 'immediate_proration', 500, 'GHS',
+  '2026-12-01T00:00:00Z', '2027-01-01T00:00:00Z', 'monthly', 'quarterly', now() + interval '1 day'
+);
+set local role service_role;
+select is(
+  public.apply_paystack_subscription_charge(
+    'paystack-proration-legacy-9904',
+    '00000000-0000-0000-0000-000000009904',
+    '{
+      "plan":"sme","status":"active","current_period_start":"2026-12-01T00:00:00Z",
+      "current_period_end":"2027-01-01T00:00:00Z","next_billing_date":"2027-01-01T00:00:00Z",
+      "cancel_at_period_end":false,"billing_cycle":"monthly","pending_billing_cycle":"quarterly",
+      "updated_at":"2026-12-16T00:00:00Z","payment_preference":"card"
+    }'::jsonb,
+    (select jsonb_build_object(
+      'updated_at',updated_at,'plan',plan,'status',status,'current_period_start',current_period_start,
+      'current_period_end',current_period_end,'billing_cycle',billing_cycle,'pending_billing_cycle',pending_billing_cycle,
+      'trial_ends_at',trial_ends_at,'grace_period_end',grace_period_end,'cancel_at_period_end',cancel_at_period_end
+    ) from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009904')
+  ),
+  'applied',
+  'legacy paid proration without renewal-price evidence still applies the verified upgrade'
+);
+select is((select plan from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009904'), 'sme', 'legacy proration activates its verified SME tier');
+select is((select pending_billing_cycle from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009904'), 'quarterly', 'legacy proration retains the scheduled cadence');
+select is((select count(*)::integer from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009904'), 0, 'legacy proration clears the old tier contract without inventing an SME renewal price');
+reset role;
+
 select is(
   public.apply_paystack_subscription_charge(
     'paystack-proration-9902',

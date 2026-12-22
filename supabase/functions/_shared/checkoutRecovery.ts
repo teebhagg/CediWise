@@ -33,6 +33,7 @@ export function verifiedCheckoutMatchesIntent(input: {
   intentExpiresAt: string;
   transactionCreatedAt: string;
   consumedAt: string | null;
+  releasedAt: string | null;
 }): boolean {
   return isCheckoutIntentEvidenceValid({
     intentReference: input.intentReference,
@@ -45,6 +46,7 @@ export function verifiedCheckoutMatchesIntent(input: {
     intentExpiresAt: input.intentExpiresAt,
     transactionCreatedAt: input.transactionCreatedAt,
     consumedAt: input.consumedAt,
+    releasedAt: input.releasedAt,
   });
 }
 

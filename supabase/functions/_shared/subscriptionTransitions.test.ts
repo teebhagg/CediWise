@@ -156,6 +156,7 @@ Deno.test("checkout intent binds reference, amount, currency, expiry and consump
     intentExpiresAt: "2026-12-01T00:05:00.000Z",
     transactionCreatedAt: "2026-12-01T00:02:00.000Z",
     consumedAt: null,
+    releasedAt: null,
   };
   assertEquals(isCheckoutIntentEvidenceValid(base), true);
   assertEquals(isCheckoutIntentEvidenceValid({ ...base, eventReference: "client-ref" }), false);
@@ -163,6 +164,7 @@ Deno.test("checkout intent binds reference, amount, currency, expiry and consump
   assertEquals(isCheckoutIntentEvidenceValid({ ...base, eventCurrency: "USD" }), false);
   assertEquals(isCheckoutIntentEvidenceValid({ ...base, transactionCreatedAt: "2026-12-01T00:06:00Z" }), false);
   assertEquals(isCheckoutIntentEvidenceValid({ ...base, consumedAt: "2026-12-01T00:03:00Z" }), false);
+  assertEquals(isCheckoutIntentEvidenceValid({ ...base, releasedAt: "2026-12-01T00:04:00Z" }), false);
 });
 
 Deno.test("standard Paystack charge requires canonical amount and GHS currency", () => {

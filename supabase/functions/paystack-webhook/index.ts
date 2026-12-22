@@ -346,7 +346,7 @@ Deno.serve(async (req) => {
         let verifiedRecurringPlanCode: string | null = null;
         const { data: intentRow, error: intentFetchError } = await admin
           .from("paystack_checkout_intents")
-          .select("reference, user_id, plan_key, intent_kind, amount_pesewas, currency, quoted_period_start, quoted_period_end, billing_cycle, pending_billing_cycle_after, contract_price_pesewas, pending_contract_plan_key, pending_contract_price_pesewas, subscription_snapshot, created_at, expires_at, consumed_at")
+          .select("reference, user_id, plan_key, intent_kind, amount_pesewas, currency, quoted_period_start, quoted_period_end, billing_cycle, pending_billing_cycle_after, contract_price_pesewas, pending_contract_plan_key, pending_contract_price_pesewas, subscription_snapshot, created_at, expires_at, consumed_at, released_at")
           .eq("reference", reference)
           .maybeSingle();
         if (intentFetchError) throw new Error(`Checkout intent lookup failed: ${intentFetchError.message}`);
@@ -356,6 +356,17 @@ Deno.serve(async (req) => {
           userId = String(intentRow.user_id);
           planKey = String(intentRow.plan_key);
           const paid = paystackChargeAmountPesewas(data as Record<string, unknown>);
+          if (intentRow.released_at) {
+            await recordPaidIntentReconciliation(admin, {
+              reference, userId, planKey,
+              intentKind: String(intentRow.intent_kind),
+              amountPesewas: Number(intentRow.amount_pesewas),
+              observedAmountPesewas: paid,
+              observedCurrency: String(data?.currency ?? ""),
+              reason: "paid_charge_on_released_checkout_intent_manual_review",
+            });
+            return permanentError("charge.success: payment arrived for released checkout intent; reconciliation required");
+          }
           const createdAt = String(data?.created_at ?? data?.transaction_date ?? "");
           if (!isCheckoutIntentEvidenceValid({
             intentReference: String(intentRow.reference),
@@ -368,6 +379,7 @@ Deno.serve(async (req) => {
             intentExpiresAt: String(intentRow.expires_at),
             transactionCreatedAt: createdAt,
             consumedAt: intentRow.consumed_at ? String(intentRow.consumed_at) : null,
+            releasedAt: intentRow.released_at ? String(intentRow.released_at) : null,
           })) {
             await recordPaidIntentReconciliation(admin, {
               reference, userId, planKey,
@@ -646,7 +658,7 @@ Deno.serve(async (req) => {
           });
 
           const { data: prApplyResult, error: prApplyErr } = await admin.rpc(
-            "apply_paystack_subscription_charge",
+            "apply_paystack_subscription_charge_guarded",
             {
               p_reference: reference ?? null,
               p_user_id: userId,
@@ -690,6 +702,17 @@ Deno.serve(async (req) => {
               reason: "atomic_proration_snapshot_stale_retry_pending",
             });
             throw new Error("Proration subscription snapshot is stale; retry webhook");
+          }
+          if (prApplyResult === "released") {
+            await recordPaidIntentReconciliation(admin, {
+              reference, userId, planKey,
+              intentKind: "immediate_proration",
+              amountPesewas: Number(checkoutIntent.amount_pesewas),
+              observedAmountPesewas: paystackChargeAmountPesewas(data as Record<string, unknown>),
+              observedCurrency: String(data?.currency ?? ""),
+              reason: "paid_charge_on_released_checkout_intent_manual_review",
+            });
+            return permanentError("charge.success: checkout was released before settlement; reconciliation required");
           }
           await reconcileMomoByReference(admin, reference, userId, "success", event.data, null);
           if (prApplyResult === "duplicate") {
@@ -858,7 +881,7 @@ Deno.serve(async (req) => {
         });
 
         const { data: applyResult, error: applyErr } = await admin.rpc(
-          "apply_paystack_subscription_charge",
+          "apply_paystack_subscription_charge_guarded",
           {
             p_reference: reference ?? null,
             p_user_id: userId,
@@ -912,6 +935,17 @@ Deno.serve(async (req) => {
             });
           }
           throw new Error("Subscription snapshot is stale; retry webhook");
+        }
+        if (applyResult === "released") {
+          await recordPaidIntentReconciliation(admin, {
+            reference, userId, planKey,
+            intentKind: String(checkoutIntent?.intent_kind ?? "immediate_full"),
+            amountPesewas: Number(checkoutIntent?.amount_pesewas ?? paidChargeAmount),
+            observedAmountPesewas: paidChargeAmount,
+            observedCurrency: String(data?.currency ?? ""),
+            reason: "paid_charge_on_released_checkout_intent_manual_review",
+          });
+          return permanentError("charge.success: checkout was released before settlement; reconciliation required");
         }
         await reconcileMomoByReference(admin, reference, userId, "success", event.data, null);
         if (applyResult === "duplicate") {

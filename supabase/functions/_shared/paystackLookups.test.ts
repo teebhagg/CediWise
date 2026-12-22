@@ -35,7 +35,7 @@ Deno.test("a checkout is released only when no money can arrive", async () => {
   const check = (status: number, body: unknown) => isCheckoutAbandoned("k", "r", reply(status, body));
   assertEquals(await check(200, { data: { status: "abandoned" } }), true);
   assertEquals(await check(200, { data: { status: "failed" } }), true);
-  assertEquals(await check(400, { code: "transaction_not_found" }), true);
+  assertEquals(await check(400, { code: "transaction_not_found" }), false);
   for (const status of ["success", "pending", "ongoing", "processing", "queued"]) {
     assertEquals(await check(200, { data: { status } }), false);
   }

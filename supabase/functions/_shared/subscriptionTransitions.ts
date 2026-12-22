@@ -73,11 +73,12 @@ export function isCheckoutIntentEvidenceValid(input: {
   intentExpiresAt: string;
   transactionCreatedAt: string;
   consumedAt: string | null;
+  releasedAt: string | null;
 }): boolean {
   const createdAt = Date.parse(input.intentCreatedAt);
   const expiresAt = Date.parse(input.intentExpiresAt);
   const transactionAt = Date.parse(input.transactionCreatedAt);
-  return input.consumedAt === null &&
+  return input.consumedAt === null && input.releasedAt === null &&
     input.intentReference === input.eventReference &&
     input.intentCurrency === "GHS" &&
     input.eventCurrency.toUpperCase() === "GHS" &&

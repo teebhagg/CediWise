@@ -417,7 +417,7 @@ async function RevenueCards() {
       <StatCard
         title="Projected ARR"
         value={`GHS ${metrics.projectedArr.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`}
-        description="Annual projection (MRR × 12)"
+        description={metrics.mrrIncomplete ? "Incomplete or estimated: projected from partially verified revenue data" : "Annual projection (MRR × 12)"}
         variant="primary"
       />
     </div>

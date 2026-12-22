@@ -63,7 +63,7 @@ export async function findChargeSubscriptions(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** True only when Paystack says no money can still arrive; any doubt keeps the checkout reserved. */
+/** True only when Paystack returns a terminal failed/abandoned status; any doubt keeps the checkout reserved. */
 export async function isCheckoutAbandoned(
   secretKey: string,
   reference: string,
@@ -72,7 +72,9 @@ export async function isCheckoutAbandoned(
   try {
     const response = await api(`/transaction/verify/${encodeURIComponent(reference)}`, secretKey, fetchImpl);
     const body = await response.json();
-    if (!response.ok) return body?.code === "transaction_not_found";
+    // The transaction can be between quote creation and Paystack initialization.
+    // A not-found response is therefore not proof that the reference cannot still be used.
+    if (!response.ok) return false;
     return body?.data?.status === "abandoned" || body?.data?.status === "failed";
   } catch {
     return false;

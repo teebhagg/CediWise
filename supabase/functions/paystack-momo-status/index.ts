@@ -115,7 +115,7 @@ Deno.serve(async (req) => {
     if (!attempt) {
       const { data: intent, error: intentError } = await admin
         .from("paystack_checkout_intents")
-        .select("reference, user_id, amount_pesewas, currency, created_at, expires_at, consumed_at")
+        .select("reference, user_id, amount_pesewas, currency, created_at, expires_at, consumed_at, released_at")
         .eq("reference", reference)
         .eq("user_id", userId)
         .maybeSingle();
@@ -185,8 +185,9 @@ Deno.serve(async (req) => {
         intentExpiresAt: String(intent.expires_at),
         transactionCreatedAt: createdAt,
         consumedAt: intent.consumed_at ? String(intent.consumed_at) : null,
+        releasedAt: intent.released_at ? String(intent.released_at) : null,
       });
-      if (!evidenceValid) {
+      if (!evidenceValid && !intent.released_at) {
         const { data: racedApplication, error: racedApplicationError } = await admin
           .from("paystack_applied_charges")
           .select("reference, user_id")
@@ -200,6 +201,12 @@ Deno.serve(async (req) => {
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         }
+        return new Response(JSON.stringify({ error: "Verified transaction does not match checkout" }), {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (String(verified.reference ?? "") !== reference) {
         return new Response(JSON.stringify({ error: "Verified transaction does not match checkout" }), {
           status: 409,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -234,6 +241,23 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (appliedError) throw new Error(`Applied charge lookup failed: ${appliedError.message}`);
       if (!appliedChargeBelongsToUser(applied, reference, userId)) {
+        const { data: reconciliation, error: reconciliationError } = await admin
+          .from("paystack_charge_reconciliation")
+          .select("status")
+          .eq("reference", reference)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (reconciliationError) throw new Error(`Charge reconciliation lookup failed: ${reconciliationError.message}`);
+        if (reconciliation) {
+          return new Response(JSON.stringify({
+            outcome: "reconciliation_required",
+            reference,
+            retryable: false,
+          }), {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
         return new Response(JSON.stringify({ outcome: "pending", reference, retryable: true }), {
           status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },

@@ -2,6 +2,8 @@ import {
   canClearPriceConfirmationAfterCheckout,
   getConfirmationPlanRowKey,
   getSecondaryConfirmationAction,
+  isPaystackManagedCardChangeError,
+  isRestorablePriceConfirmation,
   shouldRestorePendingConfirmation,
   shouldShowRestoredConfirmation,
 } from "../billingConfirmation";
@@ -29,6 +31,29 @@ describe("billing confirmation dismissal and restore", () => {
     expect(getConfirmationPlanRowKey("sme_yearly")).toBe("sme_monthly");
     expect(getConfirmationPlanRowKey("budget_quarterly")).toBe("budget_monthly");
     expect(getConfirmationPlanRowKey("free_tier")).toBeNull();
+  });
+
+  it("restores only valid, unexpired price quotes", () => {
+    const saved = {
+      planKey: "sme_yearly",
+      quote: {
+        plan_key: "sme_yearly",
+        checkout_reference: "cedi_123e4567-e89b-12d3-a456-426614174000",
+        expires_at: "2026-12-22T12:05:00.000Z",
+        amount_ghs: 290,
+      },
+    };
+    const now = Date.parse("2026-12-22T12:00:00.000Z");
+    expect(isRestorablePriceConfirmation(saved, now)).toBe(true);
+    expect(isRestorablePriceConfirmation({ ...saved, quote: { ...saved.quote, expires_at: "invalid" } }, now)).toBe(false);
+    expect(isRestorablePriceConfirmation({ ...saved, quote: { ...saved.quote, expires_at: "2026-12-22T11:59:59.000Z" } }, now)).toBe(false);
+    expect(isRestorablePriceConfirmation({ ...saved, quote: { ...saved.quote, plan_key: "budget_yearly" } }, now)).toBe(false);
+  });
+
+  it("routes both provider-managed card change refusals to Paystack", () => {
+    expect(isPaystackManagedCardChangeError("card_cadence_change_requires_provider")).toBe(true);
+    expect(isPaystackManagedCardChangeError("card_plan_change_requires_paystack")).toBe(true);
+    expect(isPaystackManagedCardChangeError("card_subscription_active")).toBe(false);
   });
 
   it("lets a disconnected user hide payment confirmations without releasing their reference", () => {

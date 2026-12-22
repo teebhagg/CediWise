@@ -195,11 +195,23 @@ Deno.serve(async (req) => {
         if (!paystackSecretKey || !await isCheckoutAbandoned(paystackSecretKey, staleReference)) {
           throw new Error("checkout_already_pending");
         }
-        const { error: releaseIntentError } = await admin.from("paystack_checkout_intents")
+        const { data: releasedIntent, error: releaseIntentError } = await admin.from("paystack_checkout_intents")
           .update({ released_at: now.toISOString() })
           .eq("reference", staleReference)
-          .is("consumed_at", null);
+          .eq("user_id", userId)
+          .is("consumed_at", null)
+          .is("released_at", null)
+          .select("reference")
+          .maybeSingle();
         if (releaseIntentError) throw new Error("Could not reserve checkout");
+        if (!releasedIntent) {
+          const { data: currentIntent, error: currentIntentError } = await admin.from("paystack_checkout_intents")
+            .select("consumed_at,released_at")
+            .eq("reference", staleReference).eq("user_id", userId).maybeSingle();
+          if (currentIntentError || !currentIntent || currentIntent.consumed_at || !currentIntent.released_at) {
+            throw new Error("checkout_already_pending");
+          }
+        }
         const { error: releaseError } = await admin.rpc("release_subscription_checkout", {
           p_user_id: userId,
           p_reference: staleReference,

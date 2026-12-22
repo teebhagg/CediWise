@@ -1,6 +1,6 @@
 begin;
 
-select plan(88);
+select plan(94);
 
 select ok(
   exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'subscription_contract_prices' and policyname = 'subscription_contract_prices_service_role'),
@@ -40,13 +40,22 @@ select ok(
   ),
   'PUBLIC cannot apply Paystack subscription charges'
 );
+select ok(
+  has_function_privilege('service_role', 'public.apply_paystack_subscription_charge_guarded(text,uuid,jsonb,jsonb)', 'EXECUTE'),
+  'service_role can apply charges through the release-serialized wrapper'
+);
+select ok(
+  not has_function_privilege('authenticated', 'public.apply_paystack_subscription_charge_guarded(text,uuid,jsonb,jsonb)', 'EXECUTE'),
+  'authenticated cannot invoke the release-serialized charge wrapper'
+);
 
 insert into auth.users (id, aud, role, email, encrypted_password)
 values
   ('00000000-0000-0000-0000-000000009901', 'authenticated', 'authenticated', 'paystack-a@example.invalid', ''),
   ('00000000-0000-0000-0000-000000009902', 'authenticated', 'authenticated', 'paystack-b@example.invalid', ''),
   ('00000000-0000-0000-0000-000000009903', 'authenticated', 'authenticated', 'paystack-c@example.invalid', ''),
-  ('00000000-0000-0000-0000-000000009904', 'authenticated', 'authenticated', 'paystack-d@example.invalid', '');
+  ('00000000-0000-0000-0000-000000009904', 'authenticated', 'authenticated', 'paystack-d@example.invalid', ''),
+  ('00000000-0000-0000-0000-000000009905', 'authenticated', 'authenticated', 'paystack-e@example.invalid', '');
 
 select ok(
   has_table_privilege('service_role', 'public.paystack_checkout_intents', 'SELECT,INSERT,UPDATE'),
@@ -540,6 +549,35 @@ select is((select pending_billing_cycle from public.subscriptions where user_id 
 select is((select amount_pesewas from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009903'), 29000, 'annual activation sets the current contracted renewal amount');
 select is((select pending_plan_key from public.subscription_contract_prices where user_id = '00000000-0000-0000-0000-000000009903'), null, 'annual activation clears the pending contract amount');
 reset role;
+
+insert into public.paystack_checkout_intents (
+  reference, user_id, plan_key, intent_kind, amount_pesewas, currency, expires_at, released_at
+) values (
+  'paystack-released-9905', '00000000-0000-0000-0000-000000009905',
+  'budget_monthly', 'immediate_full', 1900, 'GHS', now() + interval '1 day', now()
+);
+select is(
+  public.apply_paystack_subscription_charge_guarded(
+    'paystack-released-9905', '00000000-0000-0000-0000-000000009905', '{}'::jsonb, null
+  ),
+  'released',
+  'released checkout cannot enter the atomic charge application'
+);
+select ok(
+  not exists (select 1 from public.paystack_applied_charges where reference = 'paystack-released-9905'),
+  'released payment reference is not marked applied'
+);
+select ok(
+  not exists (select 1 from public.subscriptions where user_id = '00000000-0000-0000-0000-000000009905'),
+  'released payment does not change subscription state'
+);
+select is(
+  public.apply_paystack_subscription_charge_guarded(
+    'paystack-released-9905', '00000000-0000-0000-0000-000000009903', '{}'::jsonb, null
+  ),
+  'stale',
+  'released checkout wrapper remains owner scoped'
+);
 
 update public.subscriptions
 set status = 'trial', pending_tier = 'budget'

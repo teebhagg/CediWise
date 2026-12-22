@@ -14,13 +14,21 @@ function fakeRepository(overrides: Partial<CheckoutReleaseRepository> = {}) {
   return { repository, calls };
 }
 
-Deno.test("release is scoped to the authenticated owner and missing intent is idempotent", async () => {
-  const { repository, calls } = fakeRepository({
-    readIntent: async (userId) => { calls.push(`read:${userId}`); return { intent: null, failed: false }; },
-  });
-  const result = await releaseOwnedCheckout("owner-a", "cedi-reference", repository);
-  if (result.status !== 200 || result.body.result !== "already_released" || calls.join(",") !== "read:owner-a") {
-    throw new Error("missing or non-owned checkout was not handled as an idempotent owner-scoped no-op");
+Deno.test("unknown and foreign-owned references are non-disclosing no-ops", async () => {
+  for (const referenceCase of ["unknown", "owned-by-another-user"]) {
+    const { repository, calls } = fakeRepository({
+      readIntent: async (authenticatedOwner) => {
+        calls.push(`read:${authenticatedOwner}:${referenceCase}`);
+        // The endpoint repository query includes the authenticated owner filter;
+        // references owned by another account therefore look absent here.
+        return { intent: null, failed: false };
+      },
+    });
+    const result = await releaseOwnedCheckout("owner-a", "cedi-reference", repository);
+    if (result.status !== 200 || result.body.result !== "already_released" ||
+      calls.join(",") !== `read:owner-a:${referenceCase}`) {
+      throw new Error(`${referenceCase} reference was not an owner-scoped no-op`);
+    }
   }
 });
 

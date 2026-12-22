@@ -53,6 +53,8 @@ import {
   canClearPriceConfirmationAfterCheckout,
   getConfirmationPlanRowKey,
   getSecondaryConfirmationAction,
+  isPaystackManagedCardChangeError,
+  isRestorablePriceConfirmation,
   shouldRestorePendingConfirmation,
   shouldShowRestoredConfirmation,
 } from "@/utils/billingConfirmation";
@@ -286,30 +288,42 @@ function UpgradeScreenContent({
     const dismissedKey = `cediwise:billing-confirmation-dismissed:${userId}`;
     void Promise.all([
       AsyncStorage.getItem(creditKey), AsyncStorage.getItem(priceKey), AsyncStorage.getItem(dismissedKey),
-    ]).then(([creditRaw, priceRaw, dismissedReference]) => {
+    ]).then(async ([creditRaw, priceRaw, dismissedReference]) => {
       if (!active) return;
       if (!creditRaw && !priceRaw) return;
-      try {
-        if (priceRaw) {
-          const saved = JSON.parse(priceRaw) as { planKey?: unknown; quote?: UpgradeCheckoutQuote };
-          if (typeof saved.planKey === "string" && typeof saved.quote?.checkout_reference === "string" &&
-            typeof saved.quote.expires_at === "string" && typeof saved.quote.amount_ghs === "number" &&
-            Number.isFinite(saved.quote.amount_ghs) && saved.quote.amount_ghs > 0) {
-            setBillingConfirmation({ kind: "price", userId, planKey: saved.planKey, quote: saved.quote });
-            setBillingConfirmationVisible(shouldShowRestoredConfirmation(saved.quote.checkout_reference, dismissedReference));
-            return;
+      let dismissed = dismissedReference;
+      if (priceRaw) {
+        let savedPrice: unknown;
+        try {
+          savedPrice = JSON.parse(priceRaw);
+        } catch (error) {
+          log.warn("Could not parse pending price confirmation", error);
+        }
+        if (isRestorablePriceConfirmation(savedPrice, Date.now())) {
+          setBillingConfirmation({ kind: "price", userId, planKey: savedPrice.planKey, quote: savedPrice.quote as UpgradeCheckoutQuote });
+          setBillingConfirmationVisible(shouldShowRestoredConfirmation(savedPrice.quote.checkout_reference, dismissed));
+          return;
+        }
+        await AsyncStorage.removeItem(priceKey);
+        if (savedPrice && typeof savedPrice === "object") {
+          const savedQuote = (savedPrice as { quote?: { checkout_reference?: unknown } }).quote;
+          if (typeof savedQuote?.checkout_reference === "string" && savedQuote.checkout_reference === dismissed) {
+            await AsyncStorage.removeItem(dismissedKey);
+            dismissed = null;
           }
         }
-        if (creditRaw) {
+      }
+      if (creditRaw) {
+        try {
           const saved = JSON.parse(creditRaw) as { reference?: unknown; cadence?: unknown; amountGhs?: unknown };
           if (typeof saved.reference === "string" && typeof saved.cadence === "string" &&
             typeof saved.amountGhs === "number" && Number.isFinite(saved.amountGhs) && saved.amountGhs > 0) {
             setBillingConfirmation({ kind: "credit", userId, reference: saved.reference, cadence: saved.cadence, amountGhs: saved.amountGhs });
-            setBillingConfirmationVisible(shouldShowRestoredConfirmation(saved.reference, dismissedReference));
+            setBillingConfirmationVisible(shouldShowRestoredConfirmation(saved.reference, dismissed));
           }
+        } catch (error) {
+          log.warn("Could not recover pending credit confirmation", error);
         }
-      } catch (error) {
-        log.warn("Could not recover pending billing confirmation", error);
       }
     }).catch((error) => log.warn("Could not read pending billing confirmation", error));
     return () => { active = false; };
@@ -417,11 +431,13 @@ function UpgradeScreenContent({
       setIsProcessing(true);
       setIsWaitingForBillingSync(true);
       let recoveryConfirmed = false;
+      let reconciliationRequired = false;
 
       try {
         let lastRecoveryAttemptAt = 0;
         let recoveryPromise: Promise<void> | null = null;
         const recoverCheckout = async () => {
+          if (reconciliationRequired) return;
           const checkoutReference = meta?.paystackReference;
           if (!checkoutReference?.startsWith("cedi_")) return;
           const checkoutAttemptId = meta?.attemptId;
@@ -455,6 +471,9 @@ function UpgradeScreenContent({
                 await AsyncStorage.removeItem(paystackCheckoutRecoveryKey(userId, checkoutReference));
               } else if (data?.outcome === "failed" && data.reference === checkoutReference) {
                 await AsyncStorage.removeItem(paystackCheckoutRecoveryKey(userId, checkoutReference));
+              } else if (data?.outcome === "reconciliation_required" && data.reference === checkoutReference) {
+                reconciliationRequired = true;
+                await AsyncStorage.removeItem(paystackCheckoutRecoveryKey(userId, checkoutReference));
               }
             } catch {
               log.warn(`${CHECKOUT_DEBUG} server-side payment recovery request failed`, {
@@ -466,19 +485,21 @@ function UpgradeScreenContent({
         };
         await recoverCheckout();
 
-        await waitForSubscriptionAfterPayment(
-          billingClient,
-          userId,
-          targetTier,
-          {
-            timeoutMs: 120_000,
-            onTick: () => {
-              if (Date.now() - lastRecoveryAttemptAt >= 15_000) void recoverCheckout();
-              void refreshTier();
-            },
-            expectedPendingBillingCycleAfter: meta?.expectedPendingBillingCycleAfter,
-          }
-        );
+        if (!reconciliationRequired) {
+          await waitForSubscriptionAfterPayment(
+            billingClient,
+            userId,
+            targetTier,
+            {
+              timeoutMs: 120_000,
+              onTick: () => {
+                if (Date.now() - lastRecoveryAttemptAt >= 15_000) void recoverCheckout();
+                void refreshTier();
+              },
+              expectedPendingBillingCycleAfter: meta?.expectedPendingBillingCycleAfter,
+            }
+          );
+        }
         if (!recoveryConfirmed) await recoverCheckout();
         await refreshTier();
         if (recoveryConfirmed) {
@@ -492,8 +513,10 @@ function UpgradeScreenContent({
           router.back();
         } else {
           showInfo(
-            "Still updating",
-            "If your plan does not change shortly, pull to refresh or reopen the app."
+            reconciliationRequired ? "Payment received; review pending" : "Still updating",
+            reconciliationRequired
+              ? "Your payment was verified and sent for review because its checkout had been released. The payment reference is saved for our billing support team."
+              : "If your plan does not change shortly, pull to refresh or reopen the app."
           );
         }
       } catch (err) {
@@ -515,8 +538,10 @@ function UpgradeScreenContent({
           router.back();
         } else {
           showInfo(
-            "Couldn’t verify subscription",
-            "We couldn’t reach our servers to confirm your plan. If you were charged, reopen the app to retry verification.",
+            reconciliationRequired ? "Payment received; review pending" : "Couldn’t verify subscription",
+            reconciliationRequired
+              ? "Your payment was verified and sent for review because its checkout had been released. The payment reference is saved for our billing support team."
+              : "We couldn’t reach our servers to confirm your plan. If you were charged, reopen the app to retry verification.",
           );
         }
       } finally {
@@ -664,7 +689,7 @@ function UpgradeScreenContent({
             );
           } else if (q.error === "card_subscription_unverified") {
             showError("Could not check your card plan", "Try again in a moment. You have not been charged.");
-          } else if (q.error === "card_cadence_change_requires_provider") {
+          } else if (isPaystackManagedCardChangeError(q.error)) {
             try {
               const { data: manage, error: manageError } = await supabase.functions.invoke("billing-paystack-manage-link", { body: {} });
               const manageUrl = typeof manage?.url === "string" ? new URL(manage.url) : null;
@@ -672,7 +697,7 @@ function UpgradeScreenContent({
                 showError("Could not open Paystack", "Your card renewal remains unchanged. Try again from My subscription.");
               } else {
                 await Linking.openURL(manageUrl.toString());
-                showInfo("Review billing in Paystack", "Your card renewal is controlled by Paystack; this page cannot switch its cadence. Use Paystack to manage or cancel the subscription, then return and refresh before choosing another cadence. CediWise clears the old local schedule only after confirming the provider plan.");
+                showInfo("Review billing in Paystack", "Your card subscription is controlled by Paystack. Manage or cancel it there, then return and refresh before choosing another plan or cadence. CediWise clears an old local schedule only after confirming the provider plan.");
               }
             } catch (error) {
               reportError(error, { feature: "billing", operation: "billing_card_cadence_manage_link" });
@@ -1454,6 +1479,16 @@ function UpgradeScreenContent({
                   : billingConfirmation?.kind === "credit" ? "Cancel upgrade" : "Keep current plan"}
               </Text>
             </Pressable>
+            {isConnected === true && billingConfirmation && billingConfirmation.kind !== "cadence" && (
+              <Pressable
+                accessibilityRole="button"
+                disabled={isProcessing}
+                onPress={() => dismissBillingConfirmation(billingConfirmation)}
+                style={styles.confirmSecondary}
+              >
+                <Text style={styles.confirmSecondaryText}>Close for now</Text>
+              </Pressable>
+            )}
           </Card>
         </View>
       </Modal>

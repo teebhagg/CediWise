@@ -1,6 +1,6 @@
 # CW-MOB-15 — Subscription and billing
 
-**Last reviewed:** 2026-12-21
+**Last reviewed:** 2026-12-22
 **Evidence status:** Source remains local and undeployed. On 2026-12-02, the isolated Docker database passed the 47-assertion Paystack atomicity pgTAP suite; the focused billing Deno set passed 36/36, including the protocol, recovery and signature helper tests; the mobile app TypeScript check, focused ESLint, and checkout-recovery Jest tests passed. A synthetic signed webhook returned 200 and a bad signature returned 401 in a local Deno container. No Paystack API call, test charge, hosted function/policy, live provider, price, or scheduled renewal was exercised.
 
 ### 2026-12-21 PR review response — local source only
@@ -14,6 +14,14 @@
 - The mobile plan catalog single-flight invalidation now queues a fresh server request behind any stale in-flight request and writes cache only after the current generation is accepted.
 - A stale pending cadence on a card subscription is not applied locally: cadence scheduling still requires a verified MoMo plan and card changes remain provider-managed. The subscriber must use Paystack management to reconcile the provider subscription before a card cadence change can be supported.
 - Local source review does not prove migration application, Edge Function deployment, Paystack provider configuration, device/web runtime behavior, or production payment transitions. These remain release gates.
+
+### 2026-12-22 CodeRabbit follow-up — local source only
+
+- Dashboard MRR status copy now describes incomplete revenue evidence without assuming that contract lookup was the failure source.
+- Price and credit confirmations persist their references per account. Offline dismissal hides the modal without applying or releasing the server intent; a dismissed confirmation stays available from an in-app review action and is not automatically reopened.
+- `billing-release-checkout` is present in local source, requires the authenticated owner, verifies Paystack abandonment before releasing an active intent, uses a conditional intent update, retries reservation release idempotently, and verifies terminal reservation state.
+- The direct MoMo charge and quote paths retire only pending attempts with a valid reference-first request fingerprint, null amount and no Paystack reference. They CAS the attempt to failed before releasing its reservation. Attempts without fingerprint evidence or with a provider reference remain blocked for reconciliation; no historical amount is inferred.
+- The coordinated deployment runbook includes the cadence scheduler and credit-upgrade handler. These source changes remain local and undeployed; provider and device behavior is unverified.
 
 ## 1. Purpose and problem solved
 

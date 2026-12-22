@@ -396,6 +396,9 @@ verify_jwt = true
 [functions.billing-schedule-cadence]
 verify_jwt = true
 
+[functions.billing-release-checkout]
+verify_jwt = true
+
 [functions.sme-receipt-ocr]
 verify_jwt = true
 

@@ -17,6 +17,7 @@ import { subscriptionChargeSnapshot } from "../_shared/subscriptionTransitions.t
 import { supportsServerIssuedCheckout } from "../_shared/checkoutProtocol.ts";
 import { isCheckoutAbandoned, blockedByLiveCard } from "../_shared/paystackLookups.ts";
 import { canReconfirmLegacyMomoCadencePrice, hasContractPriceRecord, hasPaidPeriodRecord, hasPendingContractPriceRecord, hasRetainedPlanIdentity, resolveContractedPrice } from "../_shared/contractedPrice.ts";
+import { recoverStaleMomoAttempt } from "../_shared/momoAttemptRecovery.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -98,6 +99,46 @@ Deno.serve(async (req) => {
       auth: { autoRefreshToken: false, persistSession: false },
     });
 
+    const recoverUnsubmittedMomoAttempt = (ownerId: string) => recoverStaleMomoAttempt(ownerId, {
+      async findPending(userId) {
+        const { data, error } = await admin.from("momo_charge_attempts")
+          .select("idempotency_key,status,request_fingerprint,amount_pesewas,paystack_reference")
+          .eq("user_id", userId).eq("status", "pending").limit(1).maybeSingle();
+        return { attempt: data, failed: !!error };
+      },
+      async findFailedWithoutProviderReference(userId) {
+        const { data: reservation, error: reservationError } = await admin
+          .from("subscription_checkout_reservations")
+          .select("reference")
+          .eq("user_id", userId).eq("channel", "momo").eq("status", "reserved")
+          .maybeSingle();
+        if (reservationError) return { attempt: null, failed: true };
+        if (!reservation?.reference) return { attempt: null, failed: false };
+        const { data, error } = await admin.from("momo_charge_attempts")
+          .select("idempotency_key,status,request_fingerprint,amount_pesewas,paystack_reference")
+          .eq("user_id", userId).eq("idempotency_key", reservation.reference)
+          .eq("status", "failed").is("amount_pesewas", null)
+          .is("paystack_reference", null).limit(1).maybeSingle();
+        return { attempt: data, failed: !!error };
+      },
+      async retirePending(userId, attempt) {
+        const { data, error } = await admin.from("momo_charge_attempts")
+          .update({ status: "failed", error_message: "legacy_pre_submit_attempt_retired", updated_at: new Date().toISOString() })
+          .eq("idempotency_key", attempt.idempotency_key).eq("user_id", userId)
+          .eq("status", "pending").eq("request_fingerprint", attempt.request_fingerprint)
+          .is("amount_pesewas", null).is("paystack_reference", null)
+          .select("idempotency_key").maybeSingle();
+        return { updated: !!data, failed: !!error };
+      },
+      async releaseReservation(userId, idempotencyKey) {
+        const { error } = await admin.rpc("release_subscription_checkout", {
+          p_user_id: userId,
+          p_reference: idempotencyKey,
+        });
+        return { failed: !!error };
+      },
+    });
+
     const { data: sub, error: subErr } = await admin
       .from("subscriptions")
       .select(
@@ -165,14 +206,10 @@ Deno.serve(async (req) => {
         });
         if (releaseError) throw new Error("Could not reserve checkout");
       }
-      const { data: pendingMomo, error: pendingMomoError } = await admin.from("momo_charge_attempts")
-        .select("idempotency_key")
-        .eq("user_id", userId)
-        .eq("status", "pending")
-        .limit(1)
-        .maybeSingle();
-      if (pendingMomoError) throw new Error("Could not reserve checkout");
-      if (pendingMomo) throw new Error("checkout_already_pending");
+      const momoRecovery = await recoverUnsubmittedMomoAttempt(userId);
+      if (momoRecovery.kind === "blocked") throw new Error("checkout_already_pending");
+      if (momoRecovery.kind === "changed") throw new Error("checkout_already_pending");
+      if (momoRecovery.kind === "error") throw new Error("Could not reserve checkout");
       const reference = `cedi_${crypto.randomUUID()}`;
       const { data: reservation, error: reservationError } = await admin.rpc("reserve_subscription_checkout", {
         p_user_id: userId,
@@ -521,6 +558,13 @@ Deno.serve(async (req) => {
           const { error: releaseExpiredError } = await admin.from("subscription_credit_upgrade_intents").update({ released_at: now.toISOString() })
             .eq("user_id", userId).is("applied_at", null).is("released_at", null).lte("expires_at", now.toISOString());
           if (releaseExpiredError) throw new Error("Could not release expired upgrade confirmation");
+          const momoRecovery = await recoverUnsubmittedMomoAttempt(userId);
+          if (momoRecovery.kind === "blocked" || momoRecovery.kind === "changed") {
+            return new Response(JSON.stringify({ ok: false, error: "checkout_already_pending" }), {
+              status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+            });
+          }
+          if (momoRecovery.kind === "error") throw new Error("Could not reserve upgrade confirmation");
           const [{ data: pendingCard, error: pendingCardError }, { data: pendingMomo, error: pendingMomoError }, { data: pendingReservation, error: pendingReservationError }] = await Promise.all([
             admin.from("paystack_checkout_intents").select("reference").eq("user_id", userId)
               .is("consumed_at", null).is("released_at", null).gt("expires_at", now.toISOString()).limit(1).maybeSingle(),

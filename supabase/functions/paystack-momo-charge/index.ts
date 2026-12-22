@@ -15,6 +15,11 @@ import {
 import { PLAN_KEY_TO_TIER, PLAN_MOMO_CHARGE } from "../_shared/plans.ts";
 import { blockedByLiveCard } from "../_shared/paystackLookups.ts";
 import { hasRetainedPlanIdentity, resolveContractedPrice } from "../_shared/contractedPrice.ts";
+import {
+  canRetireNeverSubmittedMomoAttempt,
+  recoverStaleMomoAttempt,
+  type LegacyMomoAttemptCandidate,
+} from "../_shared/momoAttemptRecovery.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -236,10 +241,87 @@ Deno.serve(async (req) => {
 
     const { data: existing } = await admin
       .from("momo_charge_attempts")
-      .select("status, paystack_reference, paystack_response, error_message, request_fingerprint, amount_pesewas")
+      .select("idempotency_key,status,paystack_reference,paystack_response,error_message,request_fingerprint,amount_pesewas")
       .eq("idempotency_key", idempotencyKey)
       .eq("user_id", userId)
       .maybeSingle();
+
+    const requestFingerprint = await createRequestFingerprint(
+      paystackSecretKey,
+      `${planKey}|${normalized}|${provider}`,
+    );
+    if (existing && existing.request_fingerprint !== requestFingerprint) {
+      console.warn(`${LOG} idempotency key reused with different or legacy request details`, {
+        reference: existing.paystack_reference,
+        hasStoredFingerprint: !!existing.request_fingerprint,
+      });
+      return new Response(JSON.stringify({ error: "This charge attempt cannot be changed or safely replayed" }), {
+        status: 409,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    const momoAttemptRecoveryRepository = {
+      async findPending(ownerId: string) {
+        const { data, error } = await admin.from("momo_charge_attempts")
+          .select("idempotency_key,status,request_fingerprint,amount_pesewas,paystack_reference")
+          .eq("user_id", ownerId).eq("status", "pending").limit(1).maybeSingle();
+        return { attempt: data, failed: !!error };
+      },
+      async findFailedWithoutProviderReference(ownerId: string) {
+        const { data: reservation, error: reservationError } = await admin
+          .from("subscription_checkout_reservations")
+          .select("reference")
+          .eq("user_id", ownerId).eq("channel", "momo").eq("status", "reserved")
+          .maybeSingle();
+        if (reservationError) return { attempt: null, failed: true };
+        if (!reservation?.reference) return { attempt: null, failed: false };
+        const { data, error } = await admin.from("momo_charge_attempts")
+          .select("idempotency_key,status,request_fingerprint,amount_pesewas,paystack_reference")
+          .eq("user_id", ownerId).eq("idempotency_key", reservation.reference)
+          .eq("status", "failed").is("amount_pesewas", null)
+          .is("paystack_reference", null).limit(1).maybeSingle();
+        return { attempt: data, failed: !!error };
+      },
+      async retirePending(ownerId: string, attempt: LegacyMomoAttemptCandidate) {
+        const { data, error } = await admin.from("momo_charge_attempts")
+          .update({ status: "failed", error_message: "legacy_pre_submit_attempt_retired", updated_at: new Date().toISOString() })
+          .eq("idempotency_key", attempt.idempotency_key).eq("user_id", ownerId)
+          .eq("status", "pending").eq("request_fingerprint", attempt.request_fingerprint)
+          .is("amount_pesewas", null).is("paystack_reference", null)
+          .select("idempotency_key").maybeSingle();
+        return { updated: !!data, failed: !!error };
+      },
+      async releaseReservation(ownerId: string, key: string) {
+        const { error } = await admin.rpc("release_subscription_checkout", { p_user_id: ownerId, p_reference: key });
+        return { failed: !!error };
+      },
+    };
+    if (existing && canRetireNeverSubmittedMomoAttempt(existing, requestFingerprint)) {
+      const recovered = await recoverStaleMomoAttempt(userId, momoAttemptRecoveryRepository, existing);
+      if (recovered.kind === "error") return new Response(JSON.stringify({ error: "Could not release legacy charge reservation" }), {
+        status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (recovered.kind === "changed") return new Response(JSON.stringify({ error: "charge_attempt_changed_retry" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (recovered.kind === "retired" && recovered.wasPending) {
+        return new Response(JSON.stringify({ error: "legacy_attempt_retired_retry_with_new_key" }), {
+          status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    } else if (!existing) {
+      const recovered = await recoverStaleMomoAttempt(userId, momoAttemptRecoveryRepository);
+      if (recovered.kind === "blocked") return new Response(JSON.stringify({ error: "charge_already_pending" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (recovered.kind === "changed") return new Response(JSON.stringify({ error: "charge_attempt_changed_retry" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+      if (recovered.kind === "error") return new Response(JSON.stringify({ error: "Could not release legacy charge reservation" }), {
+        status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const { data: currentSubscription, error: currentSubscriptionError } = await admin.from("subscriptions")
       .select("plan,status,billing_cycle,pending_billing_cycle,current_period_start,current_period_end,next_billing_date,updated_at")
@@ -313,32 +395,16 @@ Deno.serve(async (req) => {
         });
       }
       const nowIso = new Date().toISOString();
-      const [{ data: pendingAttempt, error: pendingAttemptError }, { data: activeCardIntent, error: activeCardIntentError }] = await Promise.all([
-        admin.from("momo_charge_attempts").select("idempotency_key")
-          .eq("user_id", userId).eq("status", "pending").limit(1).maybeSingle(),
+      const [{ data: activeCardIntent, error: activeCardIntentError }] = await Promise.all([
         admin.from("paystack_checkout_intents").select("reference")
-          .eq("user_id", userId).is("consumed_at", null).gt("expires_at", nowIso).limit(1).maybeSingle(),
+          .eq("user_id", userId).is("consumed_at", null).is("released_at", null)
+          .gt("expires_at", nowIso).limit(1).maybeSingle(),
       ]);
-      if (pendingAttemptError || activeCardIntentError) return new Response(JSON.stringify({ error: "Could not reserve charge" }), {
+      if (activeCardIntentError) return new Response(JSON.stringify({ error: "Could not reserve charge" }), {
         status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
-      if (pendingAttempt || activeCardIntent) return new Response(JSON.stringify({ error: "charge_already_pending" }), {
+      if (activeCardIntent) return new Response(JSON.stringify({ error: "charge_already_pending" }), {
         status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
-      });
-    }
-
-    const requestFingerprint = await createRequestFingerprint(
-      paystackSecretKey,
-      `${planKey}|${normalized}|${provider}`,
-    );
-    if (existing && existing.request_fingerprint !== requestFingerprint) {
-      console.warn(`${LOG} idempotency key reused with different or legacy request details`, {
-        reference: existing.paystack_reference,
-        hasStoredFingerprint: !!existing.request_fingerprint,
-      });
-      return new Response(JSON.stringify({ error: "This charge attempt cannot be changed or safely replayed" }), {
-        status: 409,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 

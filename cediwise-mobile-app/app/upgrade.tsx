@@ -49,7 +49,13 @@ import { useMobilePlanCatalog } from "@/hooks/useMobilePlanCatalog";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { bundledPlanPrice, formatMobilePlanPrice, isChargeQuoteCompatible } from "@/utils/planCatalog";
 import { canStartPaidCheckout } from "@/utils/planCatalogFreshness";
-import { canClearPriceConfirmationAfterCheckout } from "@/utils/billingConfirmation";
+import {
+  canClearPriceConfirmationAfterCheckout,
+  getConfirmationPlanRowKey,
+  getSecondaryConfirmationAction,
+  shouldRestorePendingConfirmation,
+  shouldShowRestoredConfirmation,
+} from "@/utils/billingConfirmation";
 
 type PlanKey = "free_tier" | "budget_monthly" | "budget_quarterly" | "budget_yearly" | "sme_monthly" | "sme_quarterly" | "sme_yearly";
 type BillingCycle = "monthly" | "quarterly" | "yearly";
@@ -197,6 +203,19 @@ function UpgradeScreenContent({
     | { kind: "credit"; userId: string; reference: string; cadence: string; amountGhs: number }
     | null
   >(null);
+  const [billingConfirmationVisible, setBillingConfirmationVisible] = useState(false);
+  const dismissBillingConfirmation = useCallback((confirmation: NonNullable<typeof billingConfirmation>) => {
+    setBillingConfirmationVisible(false);
+    if (confirmation.kind === "cadence") {
+      setBillingConfirmation(null);
+      return;
+    }
+    const reference = confirmation.kind === "price" ? confirmation.quote.checkout_reference : confirmation.reference;
+    if (typeof reference === "string") {
+      void AsyncStorage.setItem(`cediwise:billing-confirmation-dismissed:${confirmation.userId}`, reference)
+        .catch((error) => log.warn("Could not persist billing confirmation dismissal", error));
+    }
+  }, []);
   const [cancelPlanDetails, setCancelPlanDetails] = useState<{
     paymentPreference: string | null;
     currentPeriodEnd: string | null;
@@ -260,24 +279,41 @@ function UpgradeScreenContent({
   }, [userId]);
 
   useEffect(() => {
-    if (!userId || billingConfirmation?.kind === "cadence" ||
-      (billingConfirmation?.kind === "credit" && billingConfirmation.userId === userId)) return;
+    if (!userId || !shouldRestorePendingConfirmation(userId, billingConfirmation?.userId ?? null)) return;
     let active = true;
-    void AsyncStorage.getItem(`cediwise:billing-credit-upgrade:${userId}`).then((raw) => {
+    const creditKey = `cediwise:billing-credit-upgrade:${userId}`;
+    const priceKey = `cediwise:billing-price-reconfirmation:${userId}`;
+    const dismissedKey = `cediwise:billing-confirmation-dismissed:${userId}`;
+    void Promise.all([
+      AsyncStorage.getItem(creditKey), AsyncStorage.getItem(priceKey), AsyncStorage.getItem(dismissedKey),
+    ]).then(([creditRaw, priceRaw, dismissedReference]) => {
       if (!active) return;
-      if (!raw) return;
+      if (!creditRaw && !priceRaw) return;
       try {
-        const saved = JSON.parse(raw) as { reference?: unknown; cadence?: unknown; amountGhs?: unknown };
-        if (typeof saved.reference === "string" && typeof saved.cadence === "string" &&
-          typeof saved.amountGhs === "number" && Number.isFinite(saved.amountGhs) && saved.amountGhs > 0) {
-          setBillingConfirmation({ kind: "credit", userId, reference: saved.reference, cadence: saved.cadence, amountGhs: saved.amountGhs });
+        if (priceRaw) {
+          const saved = JSON.parse(priceRaw) as { planKey?: unknown; quote?: UpgradeCheckoutQuote };
+          if (typeof saved.planKey === "string" && typeof saved.quote?.checkout_reference === "string" &&
+            typeof saved.quote.expires_at === "string" && typeof saved.quote.amount_ghs === "number" &&
+            Number.isFinite(saved.quote.amount_ghs) && saved.quote.amount_ghs > 0) {
+            setBillingConfirmation({ kind: "price", userId, planKey: saved.planKey, quote: saved.quote });
+            setBillingConfirmationVisible(shouldShowRestoredConfirmation(saved.quote.checkout_reference, dismissedReference));
+            return;
+          }
+        }
+        if (creditRaw) {
+          const saved = JSON.parse(creditRaw) as { reference?: unknown; cadence?: unknown; amountGhs?: unknown };
+          if (typeof saved.reference === "string" && typeof saved.cadence === "string" &&
+            typeof saved.amountGhs === "number" && Number.isFinite(saved.amountGhs) && saved.amountGhs > 0) {
+            setBillingConfirmation({ kind: "credit", userId, reference: saved.reference, cadence: saved.cadence, amountGhs: saved.amountGhs });
+            setBillingConfirmationVisible(shouldShowRestoredConfirmation(saved.reference, dismissedReference));
+          }
         }
       } catch (error) {
         log.warn("Could not recover pending billing confirmation", error);
       }
     }).catch((error) => log.warn("Could not read pending billing confirmation", error));
     return () => { active = false; };
-  }, [billingConfirmation, userId]);
+  }, [billingConfirmation?.userId, userId]);
 
   useEffect(() => {
     const appStateSubscription = AppState.addEventListener("change", (state) => {
@@ -515,15 +551,15 @@ function UpgradeScreenContent({
   }, []);
 
   const resolvePaidPlanKey = useCallback(
-    (plan: PlanOption): PlanKey | null => {
+    (plan: PlanOption, cadence: BillingCycle = billingCycle): PlanKey | null => {
       if (plan.key === "free_tier") return null;
-      return plan.key.replace("monthly", billingCycle) as PlanKey;
+      return plan.key.replace("monthly", cadence) as PlanKey;
     },
     [billingCycle]
   );
 
   const handleCheckoutPlan = useCallback(
-    async (plan: PlanOption, acceptedQuote?: UpgradeCheckoutQuote): Promise<boolean> => {
+    async (plan: PlanOption, acceptedQuote?: UpgradeCheckoutQuote, checkoutCadence: BillingCycle = billingCycle): Promise<boolean> => {
       if (plan.key === "free_tier") {
         router.back();
         return false;
@@ -538,7 +574,7 @@ function UpgradeScreenContent({
       }
       if (!userId || !supabase) return false;
 
-      const planKey = resolvePaidPlanKey(plan);
+      const planKey = resolvePaidPlanKey(plan, checkoutCadence);
       if (!planKey) return false;
 
       checkoutAttemptRef.current += 1;
@@ -547,7 +583,7 @@ function UpgradeScreenContent({
         attemptId,
         planRowKey: plan.key,
         resolvedPlanKey: planKey,
-        billingCycle,
+        billingCycle: checkoutCadence,
         serverCadence,
         payMethod,
         billingCycleTouched: billingCycleTouchedRef.current,
@@ -668,6 +704,7 @@ function UpgradeScreenContent({
           const cadenceClient = supabase;
           if (!cadenceClient) return false;
           setBillingConfirmation({ kind: "cadence", userId, planKey, amountPesewas: nextAmount, cadence: targetCadence, amountGhs: nextAmountGhs });
+          setBillingConfirmationVisible(true);
           return false;
         }
 
@@ -685,8 +722,10 @@ function UpgradeScreenContent({
           const nextPrice = q.next_amount_ghs;
           const renewalCadence = q.pending_billing_cycle_after || serverCadence;
           const pendingKey = `cediwise:billing-credit-upgrade:${userId}`;
+          await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
           await AsyncStorage.setItem(pendingKey, JSON.stringify({ reference: q.confirmation_reference, cadence: renewalCadence, amountGhs: nextPrice }));
           setBillingConfirmation({ kind: "credit", userId, reference: q.confirmation_reference, cadence: renewalCadence, amountGhs: nextPrice });
+          setBillingConfirmationVisible(true);
           return false;
         }
 
@@ -698,7 +737,10 @@ function UpgradeScreenContent({
               showError("Price unavailable", "Refresh the quote and try again.");
               return false;
             }
+            await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
+            await AsyncStorage.setItem(`cediwise:billing-price-reconfirmation:${userId}`, JSON.stringify({ planKey, quote: q }));
             setBillingConfirmation({ kind: "price", userId, planKey, quote: q });
+            setBillingConfirmationVisible(true);
             return false;
           }
         }
@@ -1231,12 +1273,23 @@ function UpgradeScreenContent({
             </Text>
           </View>
         )}
+        {billingConfirmation && !billingConfirmationVisible && billingConfirmation.userId === userId && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => setBillingConfirmationVisible(true)}
+            style={styles.confirmSecondary}
+          >
+            <Text style={styles.confirmSecondaryText}>Review pending billing confirmation</Text>
+          </Pressable>
+        )}
       </ScrollView>
 
       <Modal
-        visible={!!billingConfirmation && billingConfirmation.userId === userId}
+        visible={billingConfirmationVisible && !!billingConfirmation && billingConfirmation.userId === userId}
         transparent animationType="fade" statusBarTranslucent
-        onRequestClose={() => { if (billingConfirmation?.kind === "cadence") setBillingConfirmation(null); }}
+        onRequestClose={() => {
+          if (billingConfirmation) dismissBillingConfirmation(billingConfirmation);
+        }}
       >
         <View style={styles.confirmOverlay}>
           <Card style={styles.confirmCard}>
@@ -1267,19 +1320,33 @@ function UpgradeScreenContent({
                     const token = sessionData.session?.access_token;
                     if (!token || sessionData.session?.user.id !== confirmation.userId) throw new Error("Session changed. Sign in again.");
                     if (confirmation.kind === "price") {
-                      const plan = displayPlans.find((option) => resolvePaidPlanKey(option) === confirmation.planKey);
+                      const planRowKey = getConfirmationPlanRowKey(confirmation.planKey);
+                      const plan = planRowKey
+                        ? displayPlans.find((option) => option.key === planRowKey)
+                        : undefined;
                       if (!plan || !confirmation.quote.checkout_reference ||
                         !confirmation.quote.expires_at || Date.parse(confirmation.quote.expires_at) <= Date.now()) {
+                        await AsyncStorage.removeItem(`cediwise:billing-price-reconfirmation:${userId}`);
+                        await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
                         setBillingConfirmation(null);
+                        setBillingConfirmationVisible(false);
                         throw new Error("This quote expired. Refresh the price and try again.");
                       }
-                      const checkoutStarted = await handleCheckoutPlan(plan, confirmation.quote);
+                      const quoteCadence = confirmation.planKey.endsWith("_yearly")
+                        ? "yearly"
+                        : confirmation.planKey.endsWith("_quarterly") ? "quarterly" : "monthly";
+                      const checkoutStarted = await handleCheckoutPlan(plan, confirmation.quote, quoteCadence);
                       if (canClearPriceConfirmationAfterCheckout({
                         confirmationKind: confirmation.kind,
                         confirmationUserId: confirmation.userId,
                         currentUserId: userId,
                         checkoutStarted,
-                      })) setBillingConfirmation(null);
+                      })) {
+                        await AsyncStorage.removeItem(`cediwise:billing-price-reconfirmation:${userId}`);
+                        await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
+                        setBillingConfirmation(null);
+                        setBillingConfirmationVisible(false);
+                      }
                       return;
                     }
                     if (confirmation.kind === "cadence") {
@@ -1289,6 +1356,7 @@ function UpgradeScreenContent({
                       });
                       if (error || data?.ok !== true) throw new Error(data?.error || error?.message || "Refresh the quote and try again.");
                       setBillingConfirmation(null);
+                      setBillingConfirmationVisible(false);
                       await refreshTier();
                       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       showSuccess("Billing update scheduled", "Your billing cadence will change after the current period ends. No charge today.");
@@ -1299,7 +1367,9 @@ function UpgradeScreenContent({
                       });
                       if (error || data?.ok !== true) throw new Error(data?.error || error?.message || "Check your connection and retry.");
                       await AsyncStorage.removeItem(`cediwise:billing-credit-upgrade:${userId}`);
+                      await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
                       setBillingConfirmation(null);
+                      setBillingConfirmationVisible(false);
                       await refreshTier();
                       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
                       showSuccess("SME enabled", "Your verified payment covers the rest of this billing period.");
@@ -1317,15 +1387,21 @@ function UpgradeScreenContent({
             </Pressable>
             <Pressable
               style={styles.confirmSecondary}
-              disabled={isProcessing || (billingConfirmation?.kind !== "cadence" && isConnected !== true)}
+              disabled={isProcessing}
               onPress={() => {
                 const confirmation = billingConfirmation;
-                const client = supabase;
-                if (!confirmation || !client || isProcessing || confirmation.userId !== userId) return;
-                if (confirmation.kind === "cadence") {
-                  setBillingConfirmation(null);
+                if (!confirmation || isProcessing || confirmation.userId !== userId) return;
+                const secondaryAction = getSecondaryConfirmationAction(confirmation.kind, isConnected);
+                if (secondaryAction === "hide_keep_pending") {
+                  dismissBillingConfirmation(confirmation);
                   return;
                 }
+                if (secondaryAction === "clear_pending") {
+                  dismissBillingConfirmation(confirmation);
+                  return;
+                }
+                const client = supabase;
+                if (!client) return;
                 setIsProcessing(true);
                 void (async () => {
                   try {
@@ -1338,23 +1414,31 @@ function UpgradeScreenContent({
                         headers: { Authorization: `Bearer ${token}` },
                       });
                       if (error || data?.ok !== true) throw new Error(data?.error || error?.message || "Try again to release this quote.");
+                      await AsyncStorage.removeItem(`cediwise:billing-price-reconfirmation:${userId}`);
+                      await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
                       setBillingConfirmation(null);
+                      setBillingConfirmationVisible(false);
                       return;
                     }
+                    if (confirmation.kind !== "credit") return;
                     const { data, error } = await client.functions.invoke("billing-apply-credit-upgrade", {
                       body: { confirmation_reference: confirmation.reference, cancel: true },
                       headers: { Authorization: `Bearer ${token}` },
                     });
                     if (data?.result === "already_applied") {
                       await AsyncStorage.removeItem(`cediwise:billing-credit-upgrade:${userId}`);
+                      await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
                       setBillingConfirmation(null);
+                      setBillingConfirmationVisible(false);
                       await refreshTier();
                       showSuccess("SME enabled", "Your verified payment covers the rest of this billing period.");
                       return;
                     }
                     if (error || data?.ok !== true || data?.result !== "released") throw new Error(data?.error || error?.message || "Try again to release this confirmation.");
                     await AsyncStorage.removeItem(`cediwise:billing-credit-upgrade:${userId}`);
+                    await AsyncStorage.removeItem(`cediwise:billing-confirmation-dismissed:${userId}`);
                     setBillingConfirmation(null);
+                    setBillingConfirmationVisible(false);
                   } catch (error) {
                     reportError(error, { feature: "billing", operation: "billing_release_credit_upgrade" });
                     showError("Could not cancel confirmation", error instanceof Error ? error.message : "Try again.");
@@ -1364,7 +1448,11 @@ function UpgradeScreenContent({
                 })();
               }}
             >
-              <Text style={styles.confirmSecondaryText}>{billingConfirmation?.kind === "credit" ? "Cancel upgrade" : "Keep current plan"}</Text>
+              <Text style={styles.confirmSecondaryText}>
+                {isConnected !== true
+                  ? "Close for now"
+                  : billingConfirmation?.kind === "credit" ? "Cancel upgrade" : "Keep current plan"}
+              </Text>
             </Pressable>
           </Card>
         </View>

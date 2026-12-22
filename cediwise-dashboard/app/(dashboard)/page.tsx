@@ -411,7 +411,7 @@ async function RevenueCards() {
       <StatCard
         title="MRR"
         value={`GHS ${metrics.mrr.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`}
-        description={metrics.mrrIncomplete ? "Incomplete or estimated: contracted price evidence is missing" : "Monthly Recurring Revenue"}
+        description={metrics.mrrIncomplete ? "Incomplete or estimated: revenue data could not be fully verified" : "Monthly Recurring Revenue"}
         variant="primary"
       />
       <StatCard

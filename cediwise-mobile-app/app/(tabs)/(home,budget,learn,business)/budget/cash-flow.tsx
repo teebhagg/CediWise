@@ -16,6 +16,8 @@ import { formatCurrency } from "@/utils/formatCurrency";
 import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
 import { usePostHog } from "posthog-react-native";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useIsFocused } from "expo-router";
+import { canShowCashFlowDetail, shouldRedirectCashFlowDetail, shouldTrackCashFlowDetailView } from "@/utils/cashFlowAccess";
 import { ActivityIndicator, Text, View } from "react-native";
 import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
 import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
@@ -34,7 +36,8 @@ export default function BudgetCashFlowScreen() {
   const insets = useSafeAreaInsets();
   const finance = useFinanceSuggestion("budget");
   const { user } = useAuth();
-  const { enabled: cashFlowEnabled, loading: cashFlowFlagLoading, resolved: cashFlowFlagResolved } = useMobileFeatureFlag("survive_the_month_cash_flow_v1", user?.id);
+  const { enabled: cashFlowEnabled, resolved: cashFlowFlagResolved } = useMobileFeatureFlag("survive_the_month_cash_flow_v1", user?.id);
+  const isFocused = useIsFocused();
   const { canAccessBudget } = useTierContext();
   const { derived, budget, router } = useBudgetScreenState();
   const { balance, monthlyIncome, monthlyIncomeConfirmedNet, lastReset, isSetup, isLoading } = useCashFlowStore();
@@ -68,6 +71,9 @@ export default function BudgetCashFlowScreen() {
   );
   const dataStale = isDataStale(lastReset);
   const showPaydayReset = needsSalaryReset(paydayDay, lastReset);
+  const cashFlowAccess = { isFocused, flagResolved: cashFlowFlagResolved, flagEnabled: cashFlowEnabled, canAccessBudget };
+  const cashFlowDetailVisible = canShowCashFlowDetail(cashFlowAccess);
+  const redirectCashFlowDetail = shouldRedirectCashFlowDetail(cashFlowAccess);
 
   const forecast = useMemo(() => {
     if (isLoading || recurringLoading || recurringError || !isSetup || balance == null || !cycleStartDate || !cashFlowHistoryComplete) return null;
@@ -94,22 +100,23 @@ export default function BudgetCashFlowScreen() {
       })),
     });
   }, [balance, cashFlowHistoryComplete, cycleStartDate, cycleTransactions, forecastDayKey, isLoading, isSetup, lastReset, monthlyIncome, monthlyIncomeConfirmedNet, paydayDay, recurringError, recurringExpenses, recurringLoading]);
+  const trackCashFlowDetailView = shouldTrackCashFlowDetailView({
+    ...cashFlowAccess,
+    hasForecast: !!forecast,
+    hasAnalyticsClient: !!posthog,
+  });
 
   useEffect(() => {
-    if (!cashFlowFlagLoading && !cashFlowEnabled) {
-      router.replace("/(tabs)/(budget)");
-      return;
-    }
-    if (!canAccessBudget) router.replace("/(tabs)/(budget)");
-  }, [canAccessBudget, cashFlowEnabled, cashFlowFlagLoading, router]);
+    if (redirectCashFlowDetail) router.replace("/(tabs)/(budget)");
+  }, [redirectCashFlowDetail, router]);
 
   useEffect(() => {
-    if (!forecast || analyticsLoggedRef.current) return;
-    analyticsLoggedRef.current = true;
+    if (!forecast || analyticsLoggedRef.current || !trackCashFlowDetailView) return;
     posthog?.capture("cash_flow_detail_viewed", { observed_days: forecast.observedDays });
-  }, [forecast, posthog]);
+    analyticsLoggedRef.current = true;
+  }, [forecast, posthog, trackCashFlowDetailView]);
 
-  if (!cashFlowFlagResolved || !cashFlowEnabled || !canAccessBudget) return null;
+  if (!cashFlowDetailVisible) return null;
   const headerPad = getStandardHeaderBodyOffsetTop(insets.top);
 
   return (

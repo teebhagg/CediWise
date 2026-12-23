@@ -57,7 +57,13 @@ export function FeatureFlagManager({ flags }: { flags: FlagRow[] }) {
               <p className="text-sm text-muted-foreground">{definition.description}</p>
             </CardHeader>
             <CardContent>
-              <form action={(formData) => submit(definition.key, formData)} className="grid gap-4 md:grid-cols-2">
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submit(definition.key, new FormData(event.currentTarget));
+                }}
+                className="grid gap-4 md:grid-cols-2"
+              >
                 <div className="flex items-center gap-3">
                   <input id={`${definition.key}-enabled`} name={`${definition.key}-enabled`} type="checkbox" defaultChecked={flag?.enabled ?? definition.defaultEnabled} />
                   <Label htmlFor={`${definition.key}-enabled`}>Enabled</Label>

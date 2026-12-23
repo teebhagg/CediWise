@@ -32,7 +32,7 @@ import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
 import { StartNewCycleCard } from "@/components/features/budget/StartNewCycleCard";
 import { useBudgetScreenState } from "@/components/features/budget/useBudgetScreenState";
 import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
-import { SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED } from "@/constants/featureFlags";
+import { useMobileFeatureFlag } from "@/hooks/useMobileFeatureFlag";
 import { useTierContext } from "@/contexts/TierContext";
 import { useTourContext } from "@/contexts/TourContext";
 import { useAIBudgetAnalysis } from "@/hooks/useAIBudgetAnalysis";
@@ -125,6 +125,7 @@ export default function BudgetScreen() {
     ui,
     modals,
   } = useBudgetScreenState();
+  const { enabled: cashFlowEnabled } = useMobileFeatureFlag("survive_the_month_cash_flow_v1", user?.id);
   const { hasUnreadableData } = useUnreadableData(user?.id);
   const budgetLoading = budget.isLoading;
   const budgetSyncing = budget.isSyncing;
@@ -648,7 +649,7 @@ export default function BudgetScreen() {
             ) : (
               <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
             )}
-            {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED && !!user && !budget.isLoading && !!derived.activeCycleId && (
+            {cashFlowEnabled && !!user && !budget.isLoading && !!derived.activeCycleId && (
               <CashFlowWidget
                 visible
                 canAccessBudget={canAccessBudget}

@@ -6,7 +6,7 @@ import { useBudgetScreenState } from "@/components/features/budget/useBudgetScre
 import { CashFlowSetupModal } from "@/components/features/budget/CashFlowSetupModal";
 import { SalaryResetModal } from "@/components/features/budget/SalaryResetModal";
 import { useTierContext } from "@/contexts/TierContext";
-import { SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED } from "@/constants/featureFlags";
+import { useMobileFeatureFlag } from "@/hooks/useMobileFeatureFlag";
 import { useAuth } from "@/hooks/useAuth";
 import { useCashFlowStore } from "@/stores/cashFlowStore";
 import { useCashFlowDayKey } from "@/hooks/useCashFlowDayKey";
@@ -34,6 +34,7 @@ export default function BudgetCashFlowScreen() {
   const insets = useSafeAreaInsets();
   const finance = useFinanceSuggestion("budget");
   const { user } = useAuth();
+  const { enabled: cashFlowEnabled, loading: cashFlowFlagLoading, resolved: cashFlowFlagResolved } = useMobileFeatureFlag("survive_the_month_cash_flow_v1", user?.id);
   const { canAccessBudget } = useTierContext();
   const { derived, budget, router } = useBudgetScreenState();
   const { balance, monthlyIncome, monthlyIncomeConfirmedNet, lastReset, isSetup, isLoading } = useCashFlowStore();
@@ -95,12 +96,12 @@ export default function BudgetCashFlowScreen() {
   }, [balance, cashFlowHistoryComplete, cycleStartDate, cycleTransactions, forecastDayKey, isLoading, isSetup, lastReset, monthlyIncome, monthlyIncomeConfirmedNet, paydayDay, recurringError, recurringExpenses, recurringLoading]);
 
   useEffect(() => {
-    if (!SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED) {
+    if (!cashFlowFlagLoading && !cashFlowEnabled) {
       router.replace("/(tabs)/(budget)");
       return;
     }
     if (!canAccessBudget) router.replace("/(tabs)/(budget)");
-  }, [canAccessBudget, router]);
+  }, [canAccessBudget, cashFlowEnabled, cashFlowFlagLoading, router]);
 
   useEffect(() => {
     if (!forecast || analyticsLoggedRef.current) return;
@@ -108,7 +109,7 @@ export default function BudgetCashFlowScreen() {
     posthog?.capture("cash_flow_detail_viewed", { observed_days: forecast.observedDays });
   }, [forecast, posthog]);
 
-  if (!SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED || !canAccessBudget) return null;
+  if (!cashFlowFlagResolved || !cashFlowEnabled || !canAccessBudget) return null;
   const headerPad = getStandardHeaderBodyOffsetTop(insets.top);
 
   return (

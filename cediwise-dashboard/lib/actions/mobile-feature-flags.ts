@@ -5,7 +5,11 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { revalidatePath } from "next/cache";
 
-const ALLOWED_FLAGS = ["value_first_onboarding_v1"] as const;
+const ALLOWED_FLAGS = [
+  "value_first_onboarding_v1",
+  "sme_mts_estimate_v1",
+  "survive_the_month_cash_flow_v1",
+] as const;
 type AllowedFlag = typeof ALLOWED_FLAGS[number];
 type PlatformTarget = "all" | "ios" | "android";
 
@@ -35,10 +39,13 @@ export async function saveMobileFeatureFlag(input: {
   minimumAppVersion: string;
 }) {
   const user = await requireAdminUser();
+  if (typeof input.enabled !== "boolean") return { error: "Enabled must be true or false." };
   if (!ALLOWED_FLAGS.includes(input.flagKey as AllowedFlag)) return { error: "This flag is not approved for remote control." };
   if (!Number.isInteger(input.rolloutPercentage) || input.rolloutPercentage < 0 || input.rolloutPercentage > 100) {
     return { error: "Rollout must be a whole number from 0 to 100." };
   }
+  if (!["all", "ios", "android"].includes(input.platform)) return { error: "Choose a supported platform." };
+  if (typeof input.minimumAppVersion !== "string") return { error: "Minimum app version must be text." };
   const minimum = input.minimumAppVersion.trim() || null;
   if (minimum && !/^(0|[1-9]\d*)(?:\.(0|[1-9]\d*)){0,2}$/.test(minimum)) {
     return { error: "Minimum app version must look like 1.2.3." };

@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isValueFirstOnboardingEnabled } from "@/utils/featureFlags";
 import { supabase } from "./supabase";
 import type {
   LifeStage,
@@ -73,10 +74,6 @@ async function withPostAuthTimeout<T>(request: Promise<T>): Promise<T> {
   } finally {
     if (timeout) clearTimeout(timeout);
   }
-}
-
-async function isValueFirstOnboardingEnabled(_userId: string): Promise<boolean> {
-  return process.env.EXPO_PUBLIC_VALUE_FIRST_ONBOARDING_V1 === "true";
 }
 
 function statusKey(userId: string) {
@@ -273,11 +270,16 @@ export async function clearProfileVitalsCache(userId: string): Promise<void> {
 export async function getPostAuthRoute(
   userId: string
 ): Promise<"/(tabs)/(home)" | "/vitals"> {
-  const valueFirstOnboarding = await isValueFirstOnboardingEnabled(userId);
-  if (valueFirstOnboarding) return "/(tabs)/(home)";
-
   const cached = await readPersonalizationStatusCache(userId);
   if (cached?.setupCompleted) return "/(tabs)/(home)";
+
+  let valueFirstOnboarding = false;
+  try {
+    valueFirstOnboarding = await withPostAuthTimeout(isValueFirstOnboardingEnabled(userId));
+  } catch {
+    // A stalled config read must not block sign-in; continue with the normal route decision.
+  }
+  if (valueFirstOnboarding) return "/(tabs)/(home)";
   let localOnboarding: Awaited<ReturnType<typeof getAccountOnboardingRecord>>;
   try {
     localOnboarding = await withPostAuthTimeout(getAccountOnboardingRecord(userId));

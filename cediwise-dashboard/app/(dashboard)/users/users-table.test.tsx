@@ -110,4 +110,39 @@ describe("UsersTable search behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: "Reset filters" }));
     expect(pushMock).toHaveBeenCalledWith("/users?page=1");
   });
+
+  it("allows reverse navigation when the cursor has a previous page even if the page label is stale", () => {
+    render(
+      <UsersTable
+        users={users}
+        total={1}
+        page={1}
+        perPage={20}
+        filters={{}}
+        hasPrevious
+        previousCursor={{ createdAt: "2026-04-01T00:00:00.000Z", id: "00000000-0000-0000-0000-000000000001" }}
+      />
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Previous/i }));
+    expect(pushMock).toHaveBeenCalledWith(expect.stringContaining("direction=previous"));
+    expect(pushMock).toHaveBeenCalledWith(expect.stringContaining("cursorId=00000000-0000-0000-0000-000000000001"));
+  });
+
+  it("shows the actual row count and uses the next cursor even with a stale page number", () => {
+    render(
+      <UsersTable
+        users={users}
+        total={50}
+        page={999}
+        perPage={20}
+        filters={{}}
+        hasNext
+        nextCursor={{ createdAt: "2026-04-01T00:00:00.000Z", id: "00000000-0000-0000-0000-000000000002" }}
+      />
+    );
+    expect(screen.getByText("Showing 1 of 50 users")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /Next/i }));
+    expect(pushMock).toHaveBeenCalledWith(expect.stringContaining("direction=next"));
+    expect(pushMock).toHaveBeenCalledWith(expect.stringContaining("cursorId=00000000-0000-0000-0000-000000000002"));
+  });
 });

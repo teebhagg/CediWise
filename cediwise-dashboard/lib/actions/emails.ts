@@ -1,6 +1,7 @@
 "use server";
 
 import { isAdmin } from "@/lib/auth";
+import { listAllAuthUsersWithAdmin } from "@/lib/data/auth-users";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { htmlToText } from "html-to-text";
@@ -200,12 +201,8 @@ export async function buildRecipientsFromUserIds(userIds: Array<string>) {
     };
 
   const admin = createAdminClient();
-  const { data: authData, error } = await admin.auth.admin.listUsers({
-    perPage: 1000,
-  });
-  if (error) throw new Error(error.message);
-
-  const byId = new Map(authData.users.map((u) => [u.id, u]));
+  const users = await listAllAuthUsersWithAdmin(admin);
+  const byId = new Map(users.map((u) => [u.id, u]));
   const recipients: Array<EmailRecipientInput> = [];
   const skipped: Array<{ userId: string; reason: string }> = [];
 

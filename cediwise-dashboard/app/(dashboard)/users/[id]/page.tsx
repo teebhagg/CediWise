@@ -10,6 +10,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import { getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -31,6 +32,7 @@ export default async function UserDetailPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
+  await requireAdminActionUser();
   const { id } = await params;
   const admin = createAdminClient();
 

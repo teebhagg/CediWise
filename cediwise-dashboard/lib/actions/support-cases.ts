@@ -41,6 +41,7 @@ export type SupportCaseEvent = {
 };
 
 export type SupportCaseAssignee = { id: string; name: string | null; email: string | null };
+export type SupportCaseHistoryCursor = { createdAt: string; id: string };
 
 export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
 export type SupportCasePriority = (typeof SUPPORT_CASE_PRIORITIES)[number];
@@ -128,23 +129,44 @@ export async function listSupportCaseAssignees(): Promise<SupportCaseAssignee[]>
   });
 }
 
-export async function listSupportCaseEvents(caseId: string): Promise<SupportCaseEvent[]> {
+export async function listSupportCaseEvents(
+  caseId: string,
+  before?: SupportCaseHistoryCursor,
+): Promise<{ data: SupportCaseEvent[]; hasMore: boolean }> {
   await requireAdminActionUser();
   const validCaseId = validateOptionalId(caseId, "Support case ID");
   if (!validCaseId) throw new Error("Support case ID is required.");
+  let cursorTimestamp: string | null = null;
+  let cursorId: string | null = null;
+  if (before !== undefined) {
+    if (!before || typeof before.createdAt !== "string" ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/i.test(before.createdAt) ||
+      typeof before.id !== "string" || !UUID_PATTERN.test(before.id)) {
+      throw new Error("Invalid support case history cursor.");
+    }
+    if (!Number.isFinite(Date.parse(before.createdAt))) throw new Error("Invalid support case history cursor.");
+    cursorTimestamp = before.createdAt;
+    cursorId = before.id;
+  }
+  const pageSize = 50;
   const admin = createAdminClient();
-  const { data, error } = await admin
+  let query = admin
     .from("support_case_events")
     .select("id,case_id,actor_user_id,event_type,reason_code,old_values,new_values,created_at")
     .eq("case_id", validCaseId)
     .order("created_at", { ascending: false })
     .order("id", { ascending: false });
+  if (cursorTimestamp && cursorId) {
+    query = query.or(`created_at.lt.${cursorTimestamp},and(created_at.eq.${cursorTimestamp},id.lt.${cursorId})`);
+  }
+  const { data, error } = await query.range(0, pageSize);
   if (error) throw new Error(error.message);
-  const userMap = await resolveAuthUsers((data ?? []).map((event) => event.actor_user_id));
-  return (data ?? []).map((event) => ({
+  const rows = (data ?? []).slice(0, pageSize);
+  const userMap = await resolveAuthUsers(rows.map((event) => event.actor_user_id));
+  return { data: rows.map((event) => ({
     ...(event as Omit<SupportCaseEvent, "actor">),
     actor: event.actor_user_id ? userMap.get(event.actor_user_id) ?? null : null,
-  }));
+  })), hasMore: (data ?? []).length > pageSize };
 }
 
 export async function createSupportCase(input: {
@@ -185,12 +207,15 @@ export async function createSupportCase(input: {
 
 export async function updateSupportCase(input: {
   caseId: string;
+  requestKey: string;
   changes: { status?: string; priority?: string; assigneeUserId?: string | null };
   reasonCode: string;
 }): Promise<{ success: true }> {
   const actor = await requireAdminActionUser();
   const caseId = validateOptionalId(input.caseId, "Support case ID");
   if (!caseId) throw new Error("Support case ID is required.");
+  const requestKey = validateOptionalId(input.requestKey, "Update request key");
+  if (!requestKey) throw new Error("An update request key is required.");
   if (!input.changes || Object.keys(input.changes).length === 0) throw new Error("Choose at least one case change.");
   if (input.changes.status !== undefined && !isOneOf(SUPPORT_CASE_STATUSES, input.changes.status)) throw new Error("Invalid status.");
   if (input.changes.priority !== undefined && !isOneOf(SUPPORT_CASE_PRIORITIES, input.changes.priority)) throw new Error("Invalid priority.");
@@ -200,6 +225,7 @@ export async function updateSupportCase(input: {
   if (Object.hasOwn(input.changes, "assigneeUserId")) {
     changes.assigneeUserId = validateOptionalId(input.changes.assigneeUserId, "Assignee ID");
   }
+  changes.requestKey = requestKey;
   if (!isOneOf(SUPPORT_CASE_REASON_CODES, input.reasonCode)) throw new Error("Select a reason code.");
 
   const admin = createAdminClient();

@@ -1,5 +1,6 @@
 "use server";
 
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import {
@@ -27,8 +28,9 @@ const ZERO_METRICS: SubscriptionMetrics = {
   mrrIncomplete: true,
 };
 
-export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
-  await requireAdminActionUser();
+// One subscriptions read per render, shared by the KPI cards and the tier chart.
+// Not exported: callers must go through fetchSubscriptionMetrics for the admin check.
+const loadSubscriptionMetrics = cache(async (): Promise<SubscriptionMetrics> => {
   try {
     const admin = createAdminClient();
 
@@ -112,6 +114,11 @@ export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
   } catch {
     return { ...ZERO_METRICS, mrrIncomplete: true };
   }
+});
+
+export async function fetchSubscriptionMetrics(): Promise<SubscriptionMetrics> {
+  await requireAdminActionUser();
+  return loadSubscriptionMetrics();
 }
 
 export async function fetchTierDistribution(): Promise<TierDistribution> {

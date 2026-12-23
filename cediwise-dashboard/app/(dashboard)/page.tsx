@@ -19,25 +19,30 @@ import { Separator } from "@/components/ui/separator";
 import {
   fetchCompletionsByDay,
   fetchCompletionsWeekOverWeek,
-  fetchDashboardKpis,
-  fetchProfileBreakdown,
   fetchRecentUsers,
   fetchRegistrationsByDay,
-  fetchUserMetrics,
 } from "@/lib/actions/dashboard";
-import { getCachedAuthUsers } from "@/lib/data/auth-users";
+import { getDashboardUserStats } from "@/lib/data/dashboard-user-stats";
 import {
-  computeSignupMonthOverMonth,
-  computeSignupWeekOverWeek,
-} from "@/lib/utils/signup-trends";
-import {
-  fetchSubscriptionMetrics,
   fetchTierDistribution,
   fetchSubscriptionActivityByDay,
 } from "@/lib/actions/subscriptions";
-import { Suspense } from "react";
+import { cache, Suspense } from "react";
+import {
+  getCachedDashboardKpis,
+  getCachedSubscriptionMetrics,
+  getCachedUserMetrics,
+} from "@/lib/data/dashboard-metrics";
 
 const RANGE_DAYS = { week: 7, month: 30, year: 365 } as const;
+
+// React cache deduplicates these reads within a single server render while
+// keeping results isolated between dashboard requests.
+const getSubscriptionActivity = cache(fetchSubscriptionActivityByDay);
+const getTierDistribution = cache(fetchTierDistribution);
+const getCompletionsByDay = cache(fetchCompletionsByDay);
+const getRegistrationsByDay = cache(fetchRegistrationsByDay);
+const getCompletionsWeekOverWeek = cache(fetchCompletionsWeekOverWeek);
 
 export default function DashboardPage({
   searchParams,
@@ -212,14 +217,13 @@ export default function DashboardPage({
 }
 
 async function PrimaryKpisCards() {
-  const [metrics, kpis, users] = await Promise.all([
-    fetchUserMetrics(),
-    fetchDashboardKpis(),
-    getCachedAuthUsers(),
+  const [metrics, kpis, stats] = await Promise.all([
+    getCachedUserMetrics(),
+    getCachedDashboardKpis(),
+    getDashboardUserStats(),
   ]);
-  const signupWow = computeSignupWeekOverWeek(users);
   const newWeekTrend = {
-    change: signupWow.current - signupWow.previous,
+    change: stats.newUsersThisWeek - stats.newUsersPreviousWeek,
     periodLabel: "vs prior week",
     polarity: "higher_is_better" as const,
   };
@@ -258,15 +262,14 @@ async function PrimaryKpisCards() {
 }
 
 async function SecondaryMetricsCards() {
-  const [metrics, kpis, users, completionsWow] = await Promise.all([
-    fetchUserMetrics(),
-    fetchDashboardKpis(),
-    getCachedAuthUsers(),
-    fetchCompletionsWeekOverWeek(),
+  const [metrics, kpis, stats, completionsWow] = await Promise.all([
+    getCachedUserMetrics(),
+    getCachedDashboardKpis(),
+    getDashboardUserStats(),
+    getCompletionsWeekOverWeek(),
   ]);
-  const monthMom = computeSignupMonthOverMonth(users);
   const monthTrend = {
-    change: monthMom.current - monthMom.previous,
+    change: stats.newUsersThisMonth - stats.newUsersPreviousMonth,
     periodLabel: "vs prior 30 days",
     polarity: "higher_is_better" as const,
   };
@@ -339,12 +342,22 @@ async function RegistrationsChartWrapper({
   const params = await searchParams;
   const range = (params.range as "week" | "month" | "year") || "month";
   const days = RANGE_DAYS[range];
-  const data = await fetchRegistrationsByDay(days);
+  const data = await getRegistrationsByDay(days);
   return <RegistrationsChart data={data} />;
 }
 
 async function ProfileBreakdownChartWrapper() {
-  const data = await fetchProfileBreakdown();
+  const metrics = await getCachedUserMetrics();
+  const colors = [
+    "var(--chart-1)",
+    "var(--chart-2)",
+    "var(--chart-3)",
+  ];
+  const data = metrics.totalUsers === 0 ? [] : [
+    { name: "Setup completed", value: metrics.setupCompletedCount, fill: colors[0] },
+    { name: "Profile incomplete", value: metrics.usersWithProfiles - metrics.setupCompletedCount, fill: colors[1] },
+    { name: "No profile", value: metrics.usersWithoutProfiles, fill: colors[2] },
+  ].filter((row) => row.value > 0);
   return <ProfileBreakdownChart data={data} />;
 }
 
@@ -356,7 +369,7 @@ async function CompletionsChartWrapper({
   const params = await searchParams;
   const range = (params.range as "week" | "month" | "year") || "month";
   const days = RANGE_DAYS[range];
-  const data = await fetchCompletionsByDay(days);
+  const data = await getCompletionsByDay(days);
   return <CompletionsChart data={data} />;
 }
 
@@ -368,7 +381,7 @@ async function RecentUsersTableWrapper() {
 // ─── Subscription Components ────────────────────────────────────────────
 
 async function SubscriptionKpisCards() {
-  const metrics = await fetchSubscriptionMetrics();
+  const metrics = await getCachedSubscriptionMetrics();
   return (
     <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
       <StatCard
@@ -405,7 +418,7 @@ async function SubscriptionKpisCards() {
 }
 
 async function RevenueCards() {
-  const metrics = await fetchSubscriptionMetrics();
+  const metrics = await getCachedSubscriptionMetrics();
   return (
     <div className="grid gap-4 sm:grid-cols-2">
       <StatCard
@@ -425,12 +438,12 @@ async function RevenueCards() {
 }
 
 async function TierDistributionChartWrapper() {
-  const data = await fetchTierDistribution();
+  const data = await getTierDistribution();
   return <ProfileBreakdownChart data={data} />;
 }
 
 async function SubscriptionActivityChartWrapper() {
-  const data = await fetchSubscriptionActivityByDay(30);
+  const data = await getSubscriptionActivity(30);
   return <SubscriptionActivityChart data={data} />;
 }
 

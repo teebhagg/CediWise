@@ -1,5 +1,5 @@
 import { AI_CONSENT_POLICY_VERSION } from "./aiPolicy.ts";
-import { checkAIConsent, isSameAIConsentEvent } from "./aiConsent.ts";
+import { checkAIConsent, getAIConsentUserIds, isSameAIConsentEvent } from "./aiConsent.ts";
 
 function fakeSupabase(
   result: { data: unknown; error: unknown },
@@ -46,4 +46,16 @@ Deno.test("AI consent accepts only an explicit current-version grant", async () 
 Deno.test("AI consent lookup fails closed when the state store is unavailable", async () => {
   const result = await checkAIConsent(fakeSupabase({ data: null, error: new Error("unavailable") }), "user-1");
   if (result.consented || !result.unavailable) throw new Error("Unavailable consent lookup did not fail closed");
+});
+
+Deno.test("AI consent listing passes the job's filters to the database", async () => {
+  let args: Record<string, unknown> = {};
+  const supabase = {
+    rpc: (_name: string, params: Record<string, unknown>) => {
+      args = params;
+      return Promise.resolve({ data: [{ user_id: "user-1" }], error: null });
+    },
+  } as unknown as Parameters<typeof getAIConsentUserIds>[0];
+  await getAIConsentUserIds(supabase, null, 500, { requireReminders: true, requireActiveDevice: true });
+  if (args.p_require_reminders !== true || args.p_require_active_device !== true) throw new Error("Filters were not passed");
 });

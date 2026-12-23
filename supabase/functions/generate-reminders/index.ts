@@ -12,6 +12,7 @@
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assembleUserContext } from "../_shared/ai/aiContextAssembly.ts";
 import { getISOWeekLabel } from "../_shared/isoWeekLabel.ts";
+import { fetchAllPages } from "../_shared/fetchAllPages.ts";
 import { checkAIConsent, getAIConsentUserIds, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
 import { allowsScheduledNotification } from "../_shared/ai/aiUserPreferences.ts";
@@ -291,17 +292,14 @@ async function fetchAllProfileIds(
   let cursor: string | null = null;
 
   while (true) {
-    const consentPage = await getAIConsentUserIds(supabase, cursor, PROFILE_PAGE_SIZE);
+    // Reminders are scheduled on the device, so no push token is required.
+    const consentPage = await getAIConsentUserIds(supabase, cursor, PROFILE_PAGE_SIZE, {
+      requireReminders: true,
+    });
     if (consentPage.unavailable) return { ids, error: new Error("ai_consent_lookup_failed") };
-    if (consentPage.userIds.length === 0) break;
+    ids.push(...consentPage.userIds);
     cursor = consentPage.nextCursor;
-    const { data, error } = await supabase.from("profiles")
-      .select("id")
-      .in("id", consentPage.userIds)
-      .eq("notification_preferences->>N-REMINDER", "true");
-    if (error) return { ids, error };
-    ids.push(...((data ?? []) as { id: string }[]).map((profile) => profile.id));
-    if (consentPage.nextCursor === null) break;
+    if (cursor === null) break;
   }
 
   return { ids, error: null };
@@ -332,10 +330,15 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "profile_fetch_failed" }), { status: 500 });
   }
 
-  const { data: existingReminders, error: eErr } = await supabase
-    .from("scheduled_reminders")
-    .select("user_id, scheduled_day")
-    .eq("week_label", weekLabel);
+  const { data: existingReminders, error: eErr } = await fetchAllPages((from, to) =>
+    supabase
+      .from("scheduled_reminders")
+      .select("user_id, scheduled_day")
+      .eq("week_label", weekLabel)
+      .order("user_id")
+      .order("scheduled_day")
+      .range(from, to)
+  );
 
   if (eErr) {
     console.error("Failed to fetch existing reminders:", safeAIErrorName(eErr));

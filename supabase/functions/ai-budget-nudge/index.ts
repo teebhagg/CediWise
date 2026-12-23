@@ -49,7 +49,10 @@ Deno.serve(async (req) => {
   let pushes = 0;
   let errors = 0;
   while (true) {
-    const consentPage = await getAIConsentUserIds(admin, cursor, PAGE_SIZE);
+    const consentPage = await getAIConsentUserIds(admin, cursor, PAGE_SIZE, {
+      requireReminders: true,
+      requireActiveDevice: true,
+    });
     if (consentPage.unavailable) {
       console.error("AI-consented user page unavailable");
       return new Response(JSON.stringify({ error: "consent_lookup_failed" }), {

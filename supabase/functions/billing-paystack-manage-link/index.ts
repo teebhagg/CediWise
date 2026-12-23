@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { shouldClearUnconfirmedCardCadence } from "../_shared/cardCadenceReconciliation.ts";
 import { liveSubscriptionCodes } from "../_shared/paystackLookups.ts";
 
 const corsHeaders = {
@@ -33,7 +34,7 @@ Deno.serve(async (req) => {
   if (authError || !authData.user) return respond(401, { error: "unauthorized" });
   const admin = createClient(supabaseUrl, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
   const { data: subscription, error: readError } = await admin.from("subscriptions")
-    .select("paystack_subscription_code, payment_preference, status")
+    .select("paystack_subscription_code, paystack_plan_code, payment_preference, status, pending_billing_cycle, updated_at")
     .eq("user_id", authData.user.id)
     .maybeSingle();
   if (readError) return respond(500, { error: "subscription_read_failed" });
@@ -72,6 +73,24 @@ Deno.serve(async (req) => {
         status: providerSubscriptionResponse.status,
       });
       return respond(409, { error: "provider_subscription_owner_mismatch" });
+    }
+
+    // A legacy card cadence row was only local state. Clear it only when
+    // Paystack confirms the subscription still uses the recorded provider plan.
+    const providerPlanCode = providerSubscription?.data?.plan?.plan_code;
+    if (shouldClearUnconfirmedCardCadence({
+      paymentPreference: subscription.payment_preference,
+      pendingBillingCycle: subscription.pending_billing_cycle,
+      recordedProviderPlanCode: subscription.paystack_plan_code,
+      currentProviderPlanCode: typeof providerPlanCode === "string" ? providerPlanCode : null,
+    })) {
+      const { data: cleared, error: clearError } = await admin.from("subscriptions")
+        .update({ pending_billing_cycle: null, updated_at: new Date().toISOString() })
+        .eq("user_id", authData.user.id).eq("updated_at", subscription.updated_at)
+        .eq("pending_billing_cycle", subscription.pending_billing_cycle)
+        .eq("paystack_subscription_code", subscriptionCode).select("user_id");
+      if (clearError) return respond(500, { error: "stale_cadence_reconcile_failed" });
+      if (!cleared?.length) return respond(409, { error: "subscription_changed_retry" });
     }
 
     const providerResponse = await fetch(

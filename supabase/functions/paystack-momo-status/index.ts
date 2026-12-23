@@ -15,6 +15,7 @@ import {
 } from "../_shared/subscriptionTransitions.ts";
 import { planKeyToCadence } from "../_shared/proration.ts";
 import { appliedChargeBelongsToUser, checkoutIntentBelongsToUser, signWebhookPayload, verifiedCheckoutMatchesIntent, verifiedPaymentOutcome } from "../_shared/checkoutRecovery.ts";
+import { verifiedMomoAttemptAmount } from "../_shared/verifiedMomoAmount.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -86,15 +87,35 @@ Deno.serve(async (req) => {
 
     const { data: attempt } = await admin
       .from("momo_charge_attempts")
-      .select("user_id, plan_key, paystack_reference, idempotency_key")
+      .select("user_id, plan_key, paystack_reference, idempotency_key, amount_pesewas")
       .eq("user_id", userId)
       .eq("paystack_reference", reference)
       .maybeSingle();
 
+    if (attempt) {
+      const { data: applied, error: appliedError } = await admin
+        .from("paystack_applied_charges")
+        .select("reference, user_id")
+        .eq("reference", reference)
+        .eq("user_id", userId)
+        .maybeSingle();
+      if (appliedError) throw new Error(`Applied charge lookup failed: ${appliedError.message}`);
+      if (appliedChargeBelongsToUser(applied, reference, userId)) {
+        const { error: repairError } = await admin.from("momo_charge_attempts")
+          .update({ status: "success", error_message: null, updated_at: new Date().toISOString() })
+          .eq("user_id", userId)
+          .eq("paystack_reference", reference);
+        if (repairError) throw new Error(`Applied attempt repair failed: ${repairError.message}`);
+        return new Response(JSON.stringify({ outcome: "success", reference, paystack_status: "success" }), {
+          status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+    }
+
     if (!attempt) {
       const { data: intent, error: intentError } = await admin
         .from("paystack_checkout_intents")
-        .select("reference, user_id, amount_pesewas, currency, created_at, expires_at, consumed_at")
+        .select("reference, user_id, amount_pesewas, currency, created_at, expires_at, consumed_at, released_at")
         .eq("reference", reference)
         .eq("user_id", userId)
         .maybeSingle();
@@ -164,8 +185,9 @@ Deno.serve(async (req) => {
         intentExpiresAt: String(intent.expires_at),
         transactionCreatedAt: createdAt,
         consumedAt: intent.consumed_at ? String(intent.consumed_at) : null,
+        releasedAt: intent.released_at ? String(intent.released_at) : null,
       });
-      if (!evidenceValid) {
+      if (!evidenceValid && !intent.released_at) {
         const { data: racedApplication, error: racedApplicationError } = await admin
           .from("paystack_applied_charges")
           .select("reference, user_id")
@@ -179,6 +201,12 @@ Deno.serve(async (req) => {
             headers: { ...corsHeaders, "Content-Type": "application/json" },
           });
         }
+        return new Response(JSON.stringify({ error: "Verified transaction does not match checkout" }), {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      if (String(verified.reference ?? "") !== reference) {
         return new Response(JSON.stringify({ error: "Verified transaction does not match checkout" }), {
           status: 409,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -213,6 +241,23 @@ Deno.serve(async (req) => {
         .maybeSingle();
       if (appliedError) throw new Error(`Applied charge lookup failed: ${appliedError.message}`);
       if (!appliedChargeBelongsToUser(applied, reference, userId)) {
+        const { data: reconciliation, error: reconciliationError } = await admin
+          .from("paystack_charge_reconciliation")
+          .select("status")
+          .eq("reference", reference)
+          .eq("user_id", userId)
+          .maybeSingle();
+        if (reconciliationError) throw new Error(`Charge reconciliation lookup failed: ${reconciliationError.message}`);
+        if (reconciliation) {
+          return new Response(JSON.stringify({
+            outcome: "reconciliation_required",
+            reference,
+            retryable: false,
+          }), {
+            status: 200,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
         return new Response(JSON.stringify({ outcome: "pending", reference, retryable: true }), {
           status: 200,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -276,24 +321,44 @@ Deno.serve(async (req) => {
       const verifiedCurrency = String(data.currency ?? "").toUpperCase();
       const rawAmount = data.amount;
       const paidPesewas = typeof rawAmount === "number"
-        ? Math.round(rawAmount)
-        : typeof rawAmount === "string"
-        ? parseInt(rawAmount, 10)
+        ? Number.isSafeInteger(rawAmount) ? rawAmount : 0
+        : typeof rawAmount === "string" && /^\d+$/.test(rawAmount)
+        ? Number(rawAmount)
         : 0;
+      if (!tier || !plan || verifiedReference !== reference || !Number.isSafeInteger(paidPesewas) ||
+        paidPesewas <= 0 || verifiedCurrency !== "GHS") {
+        return new Response(JSON.stringify({ error: "Verified transaction does not match charge" }), {
+          status: 409,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      // Legacy attempts may predate amount snapshots. Bind only the exact
+      // successful Paystack verification amount; never infer it from the catalog.
+      const verifiedAttemptAmount = verifiedMomoAttemptAmount(attempt.amount_pesewas, paidPesewas, verifiedCurrency);
+      let expectedPesewas = attempt.amount_pesewas;
+      if (attempt.amount_pesewas == null && verifiedAttemptAmount !== null) {
+        const { error: bindError } = await admin.from("momo_charge_attempts")
+          .update({ amount_pesewas: verifiedAttemptAmount, updated_at: new Date().toISOString() })
+          .eq("user_id", userId).eq("paystack_reference", reference).is("amount_pesewas", null);
+        if (bindError) throw new Error(`Legacy MoMo amount binding failed: ${bindError.message}`);
+        const { data: boundAttempt, error: boundError } = await admin.from("momo_charge_attempts")
+          .select("amount_pesewas").eq("user_id", userId).eq("paystack_reference", reference).maybeSingle();
+        if (boundError) throw new Error(`Legacy MoMo amount verification failed: ${boundError.message}`);
+        expectedPesewas = boundAttempt?.amount_pesewas === verifiedAttemptAmount ? verifiedAttemptAmount : null;
+      }
 
       if (
-        !tier || !plan ||
-        verifiedReference !== reference ||
-        !Number.isFinite(paidPesewas) ||
-        !isPaystackPlanChargeValid(planKey, verifiedCurrency, paidPesewas) ||
-        paidPesewas !== plan.amount_pesewas
+        !Number.isSafeInteger(expectedPesewas) ||
+        (expectedPesewas as number) <= 0 ||
+        paidPesewas !== expectedPesewas
       ) {
         console.warn("[paystack-momo-status] verified transaction mismatch", {
           reference,
           hasKnownPlan: !!plan,
           referenceMatches: verifiedReference === reference,
           currency: verifiedCurrency,
-          amountMatches: paidPesewas === plan?.amount_pesewas,
+          amountMatches: paidPesewas === expectedPesewas,
         });
         return new Response(JSON.stringify({ error: "Verified transaction does not match charge" }), {
           status: 409,
@@ -378,6 +443,8 @@ Deno.serve(async (req) => {
               billing_cycle: cadence,
               period_start: period.startIso,
               period_end: period.endIso,
+              amount_pesewas: paidPesewas,
+              currency: "GHS",
               source: "momo_status",
             },
             checkout_reservation_reference: attempt.idempotency_key,

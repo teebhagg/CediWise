@@ -4,8 +4,9 @@
  */
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { PLAN_KEY_TO_TIER } from "../_shared/plans.ts";
+import { PLAN_AMOUNT_PESEWAS, PLAN_KEY_TO_TIER } from "../_shared/plans.ts";
 import { planKeyToCadence, tierRank } from "../_shared/proration.ts";
+import { resolveContractedPrice } from "../_shared/contractedPrice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -73,6 +74,13 @@ Deno.serve(async (req) => {
 
     const targetTier = PLAN_KEY_TO_TIER[targetPlanKey];
     const targetCadence = planKeyToCadence(targetPlanKey);
+    const targetPrice = PLAN_AMOUNT_PESEWAS[targetPlanKey];
+    const quotedTargetAmount = Number(body?.target_amount_pesewas);
+    if (!Number.isSafeInteger(quotedTargetAmount) || quotedTargetAmount !== targetPrice) {
+      return new Response(JSON.stringify({ error: "cadence_price_changed", target_amount_pesewas: targetPrice }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
@@ -80,7 +88,7 @@ Deno.serve(async (req) => {
 
     const { data: sub, error: subErr } = await admin
       .from("subscriptions")
-      .select("plan, status, billing_cycle, pending_billing_cycle")
+      .select("plan, status, updated_at, current_period_start, current_period_end, billing_cycle, pending_billing_cycle, payment_preference, paystack_subscription_code")
       .eq("user_id", userId)
       .maybeSingle();
 
@@ -95,6 +103,12 @@ Deno.serve(async (req) => {
       return new Response(JSON.stringify({ error: "not_active" }), {
         status: 400,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (sub.payment_preference !== "momo" || sub.paystack_subscription_code) {
+      return new Response(JSON.stringify({ error: "card_cadence_change_requires_provider" }), {
+        status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
 
@@ -122,26 +136,38 @@ Deno.serve(async (req) => {
       });
     }
 
-    const { error: upErr } = await admin
-      .from("subscriptions")
-      .update({
-        pending_billing_cycle: targetCadence,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", userId);
-
-    if (upErr) {
-      console.error("[billing-schedule-cadence]", upErr);
-      return new Response(JSON.stringify({ error: upErr.message }), {
-        status: 500,
-        headers: { ...corsHeaders, "Content-Type": "application/json" },
+    const currentPlanKey = `${currentTier}_${currentCadence}`;
+    const currentPrice = await resolveContractedPrice(admin, {
+      userId, planKey: currentPlanKey,
+      periodStart: sub.current_period_start, periodEnd: sub.current_period_end,
+    });
+    if (!currentPrice || !targetPrice) return new Response(JSON.stringify({ error: "payment_requires_reconciliation" }), {
+      status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+    const { data: result, error: scheduleError } = await admin.rpc("schedule_subscription_cadence", {
+      p_user_id: userId,
+      p_expected_updated_at: sub.updated_at,
+      p_current_plan_key: currentPlanKey,
+      p_current_amount_pesewas: currentPrice.amount_pesewas,
+      p_current_reference: currentPrice.reference,
+      p_target_plan_key: targetPlanKey,
+      p_target_amount_pesewas: targetPrice,
+    });
+    if (scheduleError) {
+      console.error("[billing-schedule-cadence]", scheduleError.message);
+      return new Response(JSON.stringify({ error: "Could not schedule cadence" }), {
+        status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
+    if (result !== "scheduled") return new Response(JSON.stringify({ error: result }), {
+      status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
 
     return new Response(
       JSON.stringify({
         ok: true,
         pending_billing_cycle: targetCadence,
+        next_amount_pesewas: targetPrice,
       }),
       { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } }
     );

@@ -47,6 +47,7 @@ export type SubscriptionMetrics = {
   paidActiveCount: number;
   mrr: number;
   projectedArr: number;
+  mrrIncomplete: boolean;
 };
 
 export type TierDistribution = { name: string; value: number; fill: string }[];

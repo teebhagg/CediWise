@@ -1,0 +1,12 @@
+diff --git a/node_modules/react-native-paystack-webview/production/lib/utils.js b/node_modules/react-native-paystack-webview/production/lib/utils.js
+index 0000000..0000000 100644
+--- a/node_modules/react-native-paystack-webview/production/lib/utils.js
++++ b/node_modules/react-native-paystack-webview/production/lib/utils.js
+@@ -79,6 +79,6 @@ const generatePaystackParams = (config) => {
+         `key: '${config.publicKey}'`,
+         `email: '${config.email}'`,
+-        `amount: ${config.amount * 100}`,
++        `amount: ${Math.round(config.amount * 100)}`,
+         config.currency ? `currency: '${config.currency}'` : '',
+         `reference: '${config.reference}'`,
+         config.metadata ? `metadata: ${JSON.stringify(config.metadata)}` : '',

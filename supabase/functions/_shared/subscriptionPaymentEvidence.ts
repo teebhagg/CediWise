@@ -12,7 +12,7 @@ export function findVerifiedTrialStackPayment(input: {
   payments: SubscriptionPaymentEvidence[];
 }): SubscriptionPaymentEvidence | null {
   if ((input.pendingTier !== "budget" && input.pendingTier !== "sme") ||
-    (input.billingCycle !== "monthly" && input.billingCycle !== "quarterly") ||
+    (input.billingCycle !== "monthly" && input.billingCycle !== "quarterly" && input.billingCycle !== "yearly") ||
     !input.trialEndsAt || !Number.isFinite(Date.parse(input.trialEndsAt))) return null;
 
   const expectedPlanKey = `${input.pendingTier}_${input.billingCycle}`;
@@ -27,11 +27,11 @@ export function findVerifiedTrialStackPayment(input: {
       const end = Date.parse(payment.period_end);
       const cycle = payment.billing_cycle;
       if (!Number.isFinite(start) || start !== cursor || !Number.isFinite(end) || end <= start) return false;
-      if (cycle !== "monthly" && cycle !== "quarterly") return false;
+      if (cycle !== "monthly" && cycle !== "quarterly" && cycle !== "yearly") return false;
       const paymentTier = payment.plan_key.split("_")[0];
       if (paymentTier !== "budget" && paymentTier !== "sme") return false;
       const paymentAnchor = new Date(payment.period_start);
-      const months = cycle === "quarterly" ? 3 : 1;
+      const months = cycle === "yearly" ? 12 : cycle === "quarterly" ? 3 : 1;
       const minEnd = new Date(Date.UTC(paymentAnchor.getUTCFullYear(), paymentAnchor.getUTCMonth() + months, 1,
         paymentAnchor.getUTCHours(), paymentAnchor.getUTCMinutes(), paymentAnchor.getUTCSeconds(), paymentAnchor.getUTCMilliseconds()));
       minEnd.setUTCDate(Math.min(paymentAnchor.getUTCDate(), new Date(Date.UTC(minEnd.getUTCFullYear(), minEnd.getUTCMonth() + 1, 0)).getUTCDate()));

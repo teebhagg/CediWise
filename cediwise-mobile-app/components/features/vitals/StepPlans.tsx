@@ -50,7 +50,7 @@ function PlanRow({ name, summary, price, priceNote, badge, highlight, last }: Pl
 /** Last onboarding step: the trial, then the plans it leads to. */
 export const StepPlans = memo(function StepPlans() {
   const { tier, effectiveTier, isOnTrial, trialEndsAt } = useTierContext();
-  const catalog = useMobilePlanCatalog();
+  const { catalog } = useMobilePlanCatalog();
 
   const daysLeft = useMemo(() => trialDaysLeft(trialEndsAt), [trialEndsAt]);
   const inTrial = isOnTrial && !!trialEndsAt && daysLeft !== null;

@@ -171,7 +171,7 @@ async function SubscriptionRevenueSummary() {
       <StatCard
         title="MRR"
         value={`GHS ${metrics.mrr.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`}
-        description="Monthly Recurring Revenue"
+        description={metrics.mrrIncomplete ? "Incomplete or estimated: revenue data could not be fully verified" : "Monthly Recurring Revenue"}
         variant="primary"
       />
       <StatCard

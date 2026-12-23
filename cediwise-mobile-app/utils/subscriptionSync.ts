@@ -28,7 +28,7 @@ export type SubscriptionRow = SubscriptionReconcileRow & {
 export function subscriptionMatchesPayment(
   row: SubscriptionRow | null,
   targetTier: "budget" | "sme",
-  options?: { expectedPendingBillingCycleAfter?: "monthly" | "quarterly" }
+  options?: { expectedPendingBillingCycleAfter?: "monthly" | "quarterly" | "yearly" }
 ): boolean {
   return subscriptionReflectsPayment(row, {
     targetTier,
@@ -43,7 +43,7 @@ export async function waitForSubscriptionAfterPayment(
   options?: {
     timeoutMs?: number;
     onTick?: () => void;
-    expectedPendingBillingCycleAfter?: "monthly" | "quarterly";
+    expectedPendingBillingCycleAfter?: "monthly" | "quarterly" | "yearly";
   }
 ): Promise<{ ok: boolean; row: SubscriptionRow | null }> {
   const timeoutMs = options?.timeoutMs ?? 120_000;

@@ -6,8 +6,10 @@
 export const PAID_PLAN_KEYS = [
   "budget_monthly",
   "budget_quarterly",
+  "budget_yearly",
   "sme_monthly",
   "sme_quarterly",
+  "sme_yearly",
 ] as const;
 
 export type PaidPlanKey = (typeof PAID_PLAN_KEYS)[number];

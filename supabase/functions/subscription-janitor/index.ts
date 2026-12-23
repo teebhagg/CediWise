@@ -5,6 +5,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { findVerifiedTrialStackPayment, type SubscriptionPaymentEvidence } from "../_shared/subscriptionPaymentEvidence.ts";
+import { resolveContractedPrice } from "../_shared/contractedPrice.ts";
 
 const CANDIDATE_LIMIT = 1000;
 
@@ -173,6 +174,8 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
         .from("subscriptions")
         .select("user_id, pending_billing_cycle, current_period_end")
         .eq("status", "active")
+        .eq("payment_preference", "momo")
+        .is("paystack_subscription_code", null)
         .eq("cancel_at_period_end", false)
         .neq("plan", "free")
         .not("pending_billing_cycle", "is", null)
@@ -304,11 +307,37 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
       for (const row of cadenceDue ?? []) {
         const nextCycle = row.pending_billing_cycle;
         if (!nextCycle) continue;
+        const { data: currentSubscriptionRow, error: cadenceReadError } = await admin.from("subscriptions")
+          .select("plan,updated_at").eq("user_id", row.user_id).maybeSingle();
+        const currentSubscription = currentSubscriptionRow as { plan: string; updated_at: string } | null;
+        if (cadenceReadError || !currentSubscription) {
+          failureCounts.cadence++;
+          continue;
+        }
+        const targetPlanKey = `${currentSubscription.plan}_${nextCycle}`;
+        const pendingContract = await resolveContractedPrice(admin, { userId: row.user_id, planKey: targetPlanKey });
+        // Historical pending cadence rows may lack a user-confirmed target price.
+        // Leave them pending for the renewal checkout to quote and reconfirm.
+        const { data: scheduledContractData, error: contractReadError } = await admin.from("subscription_contract_prices")
+          .select("pending_plan_key, pending_effective_at").eq("user_id", row.user_id).maybeSingle();
+        const scheduledContractRow = scheduledContractData as { pending_plan_key: string | null; pending_effective_at: string | null } | null;
+        if (contractReadError) {
+          failureCounts.cadence++;
+          continue;
+        }
+        if (!pendingContract || pendingContract.source !== "scheduled_contract" ||
+          scheduledContractRow?.pending_plan_key !== targetPlanKey ||
+          !scheduledContractRow.pending_effective_at ||
+          Date.parse(String(scheduledContractRow.pending_effective_at)) !== Date.parse(String(row.current_period_end))) continue;
         const { data: updatedCadence, error: cUp } = await admin
           .from("subscriptions")
           .update({ billing_cycle: nextCycle, pending_billing_cycle: null, updated_at: now })
           .eq("user_id", row.user_id)
+          .eq("plan", currentSubscription.plan)
+          .eq("updated_at", currentSubscription.updated_at)
           .eq("status", "active")
+          .eq("payment_preference", "momo")
+          .is("paystack_subscription_code", null)
           .eq("pending_billing_cycle", nextCycle)
           .eq("current_period_end", row.current_period_end)
           .select("user_id");
@@ -429,7 +458,7 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
         const paidStackIsValid =
           (row.pending_tier === "budget" || row.pending_tier === "sme") &&
           (row.payment_preference === "card" || row.payment_preference === "momo") &&
-          (row.billing_cycle === "monthly" || row.billing_cycle === "quarterly") &&
+          (row.billing_cycle === "monthly" || row.billing_cycle === "quarterly" || row.billing_cycle === "yearly") &&
           !!paidPeriodEvidence;
         const needsPaymentReview =
           (row.pending_tier === "budget" || row.pending_tier === "sme") && !paidStackIsValid;
@@ -438,7 +467,7 @@ export function createSubscriptionJanitorHandler(deps: RuntimeDependencies) {
             user_id: row.user_id,
             trial_ends_at: row.trial_ends_at,
             pending_tier: row.pending_tier,
-            billing_cycle: row.billing_cycle === "quarterly" || row.billing_cycle === "monthly"
+            billing_cycle: row.billing_cycle === "quarterly" || row.billing_cycle === "monthly" || row.billing_cycle === "yearly"
               ? row.billing_cycle
               : null,
             reason: "missing_or_non_contiguous_payment_evidence",

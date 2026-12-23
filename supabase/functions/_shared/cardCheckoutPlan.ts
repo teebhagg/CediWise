@@ -23,6 +23,17 @@ export type CardCheckoutDecision =
   | { ok: true; planCode: string | null }
   | { ok: false; error: string };
 
+export function resolveRecurringCardPlanForAmount(input: {
+  planCode: string | null;
+  quotedAmountPesewas: number;
+  configuredAmountPesewas: number;
+}): { ok: true; planCode: string } | { ok: false; error: "card_renewal_price_mismatch" } {
+  if (!input.planCode || input.quotedAmountPesewas !== input.configuredAmountPesewas) {
+    return { ok: false, error: "card_renewal_price_mismatch" };
+  }
+  return { ok: true, planCode: input.planCode };
+}
+
 export function resolveCardCheckoutPlan(input: CardCheckoutInput): CardCheckoutDecision {
   if (input.paymentMethod !== "card") return { ok: true, planCode: null };
   if (input.onTrial) return { ok: true, planCode: null };

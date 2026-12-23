@@ -17,6 +17,26 @@ export function chargePlanCode(data: Json | null | undefined): string | undefine
   return typeof code === "string" && code.startsWith("PLN_") ? code : undefined;
 }
 
+/** Verify the amount and plan on the provider subscription bound to this user. */
+export async function fetchBoundSubscriptionAmount(
+  secretKey: string,
+  subscriptionCode: string,
+  planCode: string,
+  expectedCadence: "monthly" | "quarterly" | "yearly",
+  fetchImpl: Fetch = fetch,
+): Promise<number | null> {
+  const response = await api(`/subscription/${encodeURIComponent(subscriptionCode)}`, secretKey, fetchImpl);
+  if (!response.ok) throw new Error(`Paystack subscription lookup failed: ${response.status}`);
+  const body = await response.json();
+  const subscription = body?.data;
+  const amount = subscription?.amount;
+  if (body?.status !== true || subscription?.subscription_code !== subscriptionCode ||
+    subscription?.plan?.plan_code !== planCode || subscription?.plan?.currency !== "GHS" ||
+    subscription?.plan?.interval !== (expectedCadence === "yearly" ? "annually" : expectedCadence) ||
+    !Number.isSafeInteger(amount) || amount <= 0) return null;
+  return amount;
+}
+
 /** The customer's live subscriptions that match this charge, newest first. */
 export async function findChargeSubscriptions(
   secretKey: string,
@@ -43,7 +63,7 @@ export async function findChargeSubscriptions(
     .sort((a, b) => b.createdAt - a.createdAt);
 }
 
-/** True only when Paystack says no money can still arrive; any doubt keeps the checkout reserved. */
+/** True only when Paystack returns a terminal failed/abandoned status; any doubt keeps the checkout reserved. */
 export async function isCheckoutAbandoned(
   secretKey: string,
   reference: string,
@@ -52,7 +72,9 @@ export async function isCheckoutAbandoned(
   try {
     const response = await api(`/transaction/verify/${encodeURIComponent(reference)}`, secretKey, fetchImpl);
     const body = await response.json();
-    if (!response.ok) return body?.code === "transaction_not_found";
+    // The transaction can be between quote creation and Paystack initialization.
+    // A not-found response is therefore not proof that the reference cannot still be used.
+    if (!response.ok) return false;
     return body?.data?.status === "abandoned" || body?.data?.status === "failed";
   } catch {
     return false;

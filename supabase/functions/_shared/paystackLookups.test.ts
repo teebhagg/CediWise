@@ -1,5 +1,5 @@
 import { assertEquals, assertRejects } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { chargePlanCode, findChargeSubscriptions, isCheckoutAbandoned, cancelSubscriptions, liveSubscriptionCodes, blockedByLiveCard } from "./paystackLookups.ts";
+import { fetchBoundSubscriptionAmount, chargePlanCode, findChargeSubscriptions, isCheckoutAbandoned, cancelSubscriptions, liveSubscriptionCodes, blockedByLiveCard } from "./paystackLookups.ts";
 
 const reply = (status: number, body: unknown) => () => Promise.resolve(new Response(JSON.stringify(body), { status }));
 const charge = { plan: { plan_code: "PLN_a" }, customer: { id: 7 }, authorization: { authorization_code: "AUTH_1" } };
@@ -35,7 +35,7 @@ Deno.test("a checkout is released only when no money can arrive", async () => {
   const check = (status: number, body: unknown) => isCheckoutAbandoned("k", "r", reply(status, body));
   assertEquals(await check(200, { data: { status: "abandoned" } }), true);
   assertEquals(await check(200, { data: { status: "failed" } }), true);
-  assertEquals(await check(400, { code: "transaction_not_found" }), true);
+  assertEquals(await check(400, { code: "transaction_not_found" }), false);
   for (const status of ["success", "pending", "ongoing", "processing", "queued"]) {
     assertEquals(await check(200, { data: { status } }), false);
   }
@@ -87,4 +87,15 @@ Deno.test("cancelling disables only chargeable subscriptions and reports any fai
   assertEquals(await run("non-renewing"), [true, []]);
   assertEquals((await run("active", false))[0], false);
   assertEquals(await cancelSubscriptions("k", ["SUB_a"], reply(500, {})), false);
+});
+
+Deno.test("bound subscription amount requires matching code, currency and purchased cadence", async () => {
+  const response = (interval: string, code = "PLN_a", amount = 1500) => reply(200, {
+    status: true, data: { subscription_code: "SUB_a", amount, plan: { plan_code: code, currency: "GHS", interval } },
+  });
+  assertEquals(await fetchBoundSubscriptionAmount("key", "SUB_a", "PLN_a", "monthly", response("monthly")), 1500);
+  assertEquals(await fetchBoundSubscriptionAmount("key", "SUB_a", "PLN_a", "yearly", response("monthly")), null);
+  assertEquals(await fetchBoundSubscriptionAmount("key", "SUB_a", "PLN_a", "yearly", response("annually", "PLN_a", 19000)), 19000);
+  assertEquals(await fetchBoundSubscriptionAmount("key", "SUB_a", "PLN_a", "monthly", response("monthly", "PLN_other")), null);
+  await assertRejects(() => fetchBoundSubscriptionAmount("key", "SUB_a", "PLN_a", "monthly", reply(500, {})));
 });

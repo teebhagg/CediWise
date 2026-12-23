@@ -9,6 +9,24 @@ import {
 const periodStartIso = "2026-12-01T00:00:00.000Z";
 const periodEndIso = "2027-01-01T00:00:00.000Z";
 
+Deno.test("a positive sub-pesewa remainder charges the minimum instead of creating a zero quote", () => {
+  const result = computeProratedTierUpgrade({
+    fromTier: "budget", toTier: "sme", periodCadence: "monthly",
+    periodStartIso, periodEndIso, now: new Date("2026-12-31T23:59:59.999Z"),
+    paidAmountPesewas: 1500,
+  });
+  assertEquals(result?.amountPesewas, 100);
+});
+
+Deno.test("proration credits the verified historical payment", () => {
+  const result = computeProratedTierUpgrade({
+    fromTier: "budget", toTier: "sme", periodCadence: "monthly",
+    periodStartIso, periodEndIso, now: new Date(periodStartIso), paidAmountPesewas: 1500,
+  });
+  assertEquals(result?.deltaFullPeriodPesewas, 1400);
+  assertEquals(result?.amountPesewas, 1400);
+});
+
 Deno.test("proration rejects non-upgrades and invalid or exhausted periods", () => {
   const common = {
     fromTier: "budget" as const,
@@ -48,7 +66,7 @@ Deno.test("proration computes monthly midpoint and rounds upward to whole GHS", 
 });
 
 Deno.test("an upgrade charges the difference at the current period's cadence", () => {
-  const charge = (periodCadence: "monthly" | "quarterly") =>
+  const charge = (periodCadence: "monthly" | "quarterly" | "yearly") =>
     computeProratedTierUpgrade({
       fromTier: "budget",
       toTier: "sme",
@@ -59,6 +77,14 @@ Deno.test("an upgrade charges the difference at the current period's cadence", (
     })?.amountPesewas;
   assertEquals(charge("monthly"), 1000);
   assertEquals(charge("quarterly"), 2600);
+  assertEquals(computeProratedTierUpgrade({
+    fromTier: "budget",
+    toTier: "sme",
+    periodCadence: "yearly",
+    periodStartIso: "2026-12-01T00:00:00.000Z",
+    periodEndIso: "2027-12-01T00:00:00.000Z",
+    now: new Date("2027-05-31T12:00:00.000Z"),
+  })?.amountPesewas, 5100);
 });
 
 Deno.test("positive sub-cedi proration rounds up to the minimum whole GHS", () => {
@@ -97,7 +123,8 @@ Deno.test("98 percent boundary snaps the full delta while below it rounds normal
 
 Deno.test("plan cadence and checkout conversion retain existing whole-GHS behavior", () => {
   assertEquals(planKeyToCadence("sme_quarterly"), "quarterly");
+  assertEquals(planKeyToCadence("sme_yearly"), "yearly");
   assertEquals(planKeyToCadence("unknown"), "monthly");
   assertEquals(pesewasToGhsMajor(155), 1.55);
-  assertEquals(pesewasToCheckoutGhs(155), 2);
+  assertEquals(pesewasToCheckoutGhs(155), 1.55);
 });

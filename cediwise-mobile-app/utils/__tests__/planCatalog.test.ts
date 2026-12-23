@@ -12,16 +12,18 @@ const catalog: MobilePlanCatalog = {
       name: "Smart Budget",
       description: "Budgeting, debt & insights",
       features: ["Everything in Free"],
-      monthly: { plan_key: "budget_monthly", amount_pesewas: 1500 },
-      quarterly: { plan_key: "budget_quarterly", amount_pesewas: 3900 },
+      monthly: { plan_key: "budget_monthly", amount_pesewas: 1900 },
+      quarterly: { plan_key: "budget_quarterly", amount_pesewas: 4900 },
+      yearly: { plan_key: "budget_yearly", amount_pesewas: 19000 },
     },
     {
       tier: "sme",
       name: "SME Ledger",
       description: "Business finance suite",
       features: ["Everything in Smart Budget"],
-      monthly: { plan_key: "sme_monthly", amount_pesewas: 2500 },
-      quarterly: { plan_key: "sme_quarterly", amount_pesewas: 6500 },
+      monthly: { plan_key: "sme_monthly", amount_pesewas: 2900 },
+      quarterly: { plan_key: "sme_quarterly", amount_pesewas: 7500 },
+      yearly: { plan_key: "sme_yearly", amount_pesewas: 29000 },
     },
   ],
 };
@@ -74,8 +76,18 @@ describe("mobile plan catalog contract", () => {
       ok: true,
       kind: "immediate_proration",
       plan_key: "sme_monthly",
-      amount_pesewas: 1050,
+      amount_pesewas: 1100,
       amount_ghs: 11,
+    }, "sme_monthly")).toBe(true);
+  });
+
+  it("preserves exact fractional grandfathered renewal amounts", () => {
+    expect(isChargeQuoteCompatible({
+      ok: true,
+      kind: "immediate_full",
+      plan_key: "sme_monthly",
+      amount_pesewas: 1950,
+      amount_ghs: 19.5,
     }, "sme_monthly")).toBe(true);
   });
 });

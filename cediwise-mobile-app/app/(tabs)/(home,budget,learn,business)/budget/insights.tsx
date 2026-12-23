@@ -39,7 +39,7 @@ import { Receipt } from 'lucide-react-native';
 import { Platform, Text, View } from 'react-native';
 import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
 import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
-import { SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED } from '@/constants/featureFlags';
+import { useMobileFeatureFlag } from '@/hooks/useMobileFeatureFlag';
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Animated from 'react-native-reanimated';
@@ -60,6 +60,7 @@ export default function BudgetInsightsScreen() {
   const budgetInsights = useFeatureIntro("budget-insights", useAuth().user?.id);
   const headerScrollIndicator = useHeaderScrollIndicator();
   const { user } = useAuth();
+  const { enabled: cashFlowEnabled } = useMobileFeatureFlag('survive_the_month_cash_flow_v1', user?.id);
   const insets = useSafeAreaInsets();
   const finance = useFinanceSuggestion("budget");
   const { canAccessBudget } = useTierContext();
@@ -368,7 +369,7 @@ export default function BudgetInsightsScreen() {
               </Text>
             </View> : null}
 
-            {SURVIVE_THE_MONTH_CASH_FLOW_UI_ENABLED ? (
+            {cashFlowEnabled ? (
               <Pressable onPress={() => router.push('/budget/cash-flow')} accessibilityRole="button" className="mt-4 py-3">
                 <Text className="text-emerald-400 text-sm font-semibold">Will your money last until payday? Check cash flow</Text>
               </Pressable>

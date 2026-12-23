@@ -21,6 +21,16 @@ Deno.test("creates MoMo reminders at T-3, T-1 and T0 with current cycle plan", (
   assertEquals(dueToday.map((item) => item.reminderType), ["momo_renewal_t0"]);
 });
 
+Deno.test("MoMo renewal reminders target a valid scheduled cadence", () => {
+  const monthlyToQuarterly = { ...base, billing_cycle: "monthly", pending_billing_cycle: "quarterly" };
+  const quarterlyToYearly = { ...base, billing_cycle: "quarterly", pending_billing_cycle: "yearly" };
+  const invalidPending = { ...base, billing_cycle: "monthly", pending_billing_cycle: "unknown" };
+  const cardSchedule = { ...monthlyToQuarterly, payment_preference: "card" };
+  assertEquals(findCandidates([monthlyToQuarterly], "2026-12-01").map((item) => item.planKey), ["sme_quarterly"]);
+  assertEquals(findCandidates([quarterlyToYearly], "2026-12-01").map((item) => item.planKey), ["sme_yearly"]);
+  assertEquals(findCandidates([invalidPending, cardSchedule], "2026-12-01").map((item) => item.planKey), ["sme_monthly"]);
+});
+
 Deno.test("creates trial-end reminders at T-3 and T-1", () => {
   const trial = { ...base, status: "trial", payment_preference: null, trial_ends_at: "2026-12-04T00:00:00.000Z" };
   assertEquals(findCandidates([trial], "2026-12-01").map((item) => item.reminderType), ["trial_end_t3"]);

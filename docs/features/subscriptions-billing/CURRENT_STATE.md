@@ -1,7 +1,27 @@
 # CW-MOB-15 — Subscription and billing
 
-**Last reviewed:** 2026-12-02  
+**Last reviewed:** 2026-12-22
 **Evidence status:** Source remains local and undeployed. On 2026-12-02, the isolated Docker database passed the 47-assertion Paystack atomicity pgTAP suite; the focused billing Deno set passed 36/36, including the protocol, recovery and signature helper tests; the mobile app TypeScript check, focused ESLint, and checkout-recovery Jest tests passed. A synthetic signed webhook returned 200 and a bad signature returned 401 in a local Deno container. No Paystack API call, test charge, hosted function/policy, live provider, price, or scheduled renewal was exercised.
+
+### 2026-12-21 PR review response — local source only
+
+- Legacy MoMo settlement can bind an absent historical attempt amount only to a successful Paystack transaction amount in GHS, and only when the attempt reference/user match. A stored amount must still match exactly. The amount then becomes evidence for the paid period and future contract; current catalog values are not substituted into historical records.
+- Older paid proration intents without a saved renewal-price quote can apply the already verified upgrade without creating a renewal contract. Renewal checkout shows a new server catalog quote and records the price only after that payment succeeds. Legacy MoMo cadence schedules without valid target-price evidence remain pending in the janitor and use an explicit renewal checkout quote when due.
+- Legacy MoMo cadence reconfirmation remains available after grace expiry only when the retained tier and current paid contract are verified and no contradictory target-price evidence exists. Retained plan checks require the exact tier and effective cadence.
+- Card cadence changes require provider confirmation; local pending cadence state is cleared only when Paystack still reports the recorded provider plan. The app tells subscribers to manage or cancel the card subscription with Paystack before selecting another cadence.
+- Annual trial-stack entitlements accept yearly cadence. Dashboard MRR uses verified contracted renewal amounts when present; missing contract evidence uses the server catalog as an estimate and marks MRR incomplete. Catalog failure without contract evidence does not fabricate a price.
+- Mobile cadence/credit confirmations use an in-app modal. Credit confirmation references are saved per account and retained until apply or release is confirmed, allowing the same idempotent reference to be retried.
+- The mobile plan catalog single-flight invalidation now queues a fresh server request behind any stale in-flight request and writes cache only after the current generation is accepted.
+- A stale pending cadence on a card subscription is not applied locally: cadence scheduling still requires a verified MoMo plan and card changes remain provider-managed. The subscriber must use Paystack management to reconcile the provider subscription before a card cadence change can be supported.
+- Local source review does not prove migration application, Edge Function deployment, Paystack provider configuration, device/web runtime behavior, or production payment transitions. These remain release gates.
+
+### 2026-12-22 CodeRabbit follow-up — local source only
+
+- Dashboard MRR status copy now describes incomplete revenue evidence without assuming that contract lookup was the failure source.
+- Price and credit confirmations persist their references per account. Offline dismissal hides the modal without applying or releasing the server intent; a dismissed confirmation stays available from an in-app review action and is not automatically reopened.
+- `billing-release-checkout` is present in local source, requires the authenticated owner, verifies Paystack abandonment before releasing an active intent, uses a conditional intent update, retries reservation release idempotently, and verifies terminal reservation state.
+- The direct MoMo charge and quote paths retire only pending attempts with a valid reference-first request fingerprint, null amount and no Paystack reference. They CAS the attempt to failed before releasing its reservation. Attempts without fingerprint evidence or with a provider reference remain blocked for reconciliation; no historical amount is inferred.
+- The coordinated deployment runbook includes the cadence scheduler and credit-upgrade handler. These source changes remain local and undeployed; provider and device behavior is unverified.
 
 ## 1. Purpose and problem solved
 

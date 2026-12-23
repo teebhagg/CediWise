@@ -31,6 +31,7 @@ const evidence = {
   intentExpiresAt: "2026-12-01T10:15:00.000Z",
   transactionCreatedAt: "2026-12-01T10:05:00.000Z",
   consumedAt: null,
+  releasedAt: null,
 };
 
 Deno.test("checkout recovery requires exact reference, amount, currency, and valid time window", () => {
@@ -39,6 +40,7 @@ Deno.test("checkout recovery requires exact reference, amount, currency, and val
   if (verifiedCheckoutMatchesIntent({ ...evidence, verifiedAmountPesewas: 1500 })) throw new Error("wrong amount should fail");
   if (verifiedCheckoutMatchesIntent({ ...evidence, verifiedCurrency: "USD" })) throw new Error("wrong currency should fail");
   if (verifiedCheckoutMatchesIntent({ ...evidence, consumedAt: "2026-12-01T10:06:00.000Z" })) throw new Error("consumed intent should fail");
+  if (verifiedCheckoutMatchesIntent({ ...evidence, releasedAt: "2026-12-01T10:06:00.000Z" })) throw new Error("released intent should fail");
 });
 
 Deno.test("checkout recovery HMAC signature can be checked by webhook implementation", async () => {

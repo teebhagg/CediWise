@@ -10,6 +10,7 @@ import {
 } from "../_shared/customerDisplayName.ts";
 import { PLAN_CARD_INIT } from "../_shared/plans.ts";
 import { subscriptionChargeSnapshot } from "../_shared/subscriptionTransitions.ts";
+import { hasRetainedPlanIdentity } from "../_shared/contractedPrice.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -98,7 +99,7 @@ Deno.serve(async (req) => {
     if (!planKey || !PLAN_CARD_INIT[planKey]) {
       console.error("[paystack-initiate] Invalid plan key:", planKey);
       return new Response(
-        JSON.stringify({ error: "Invalid plan. Must be one of: budget_monthly, budget_quarterly, sme_monthly, sme_quarterly" }),
+        JSON.stringify({ error: "Invalid plan. Must be one of the configured monthly, quarterly, or yearly budget/SME plans" }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } }
       );
     }
@@ -150,13 +151,26 @@ Deno.serve(async (req) => {
     const checkoutReference = `cedi_${crypto.randomUUID()}`;
     const { data: currentSubscription } = await admin
       .from("subscriptions")
-      .select("plan, status, pending_tier, updated_at, current_period_start, current_period_end, billing_cycle, pending_billing_cycle, trial_ends_at, grace_period_end, cancel_at_period_end")
+      .select("plan, status, pending_tier, updated_at, current_period_start, current_period_end, billing_cycle, pending_billing_cycle, trial_ends_at, grace_period_end, cancel_at_period_end, payment_preference")
       .eq("user_id", userId)
       .maybeSingle();
     if (currentSubscription?.status === "trial" &&
       (currentSubscription.pending_tier === "budget" || currentSubscription.pending_tier === "sme")) {
       return new Response(JSON.stringify({ error: "trial_payment_already_scheduled" }), {
         status: 409, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (currentSubscription && ["budget", "sme"].includes(currentSubscription.plan) &&
+      ["active", "grace_period", "expired"].includes(currentSubscription.status)) {
+      return new Response(JSON.stringify({ error: "app_update_required" }), {
+        status: 426, headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    if (currentSubscription?.status === "expired" && currentSubscription.plan === "free" &&
+      currentSubscription.payment_preference === "momo" &&
+      await hasRetainedPlanIdentity(admin, userId, planKey, currentSubscription.pending_billing_cycle ?? currentSubscription.billing_cycle)) {
+      return new Response(JSON.stringify({ error: "app_update_required" }), {
+        status: 426, headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }
     const issuedAt = new Date();

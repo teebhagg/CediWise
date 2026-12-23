@@ -3,11 +3,12 @@ import { groqChatCompletion } from "./groqClient.ts";
 Deno.test("Groq requests are aborted at the configured timeout", async () => {
   const originalFetch = globalThis.fetch;
   const keepAlive = setTimeout(() => {}, 20);
-  let observedSignal: AbortSignal | null = null;
+  const observedSignals: AbortSignal[] = [];
   globalThis.fetch = (_input, init) => {
-    observedSignal = init?.signal as AbortSignal;
+    const observedSignal = init?.signal as AbortSignal;
+    observedSignals.push(observedSignal);
     return new Promise<Response>((_resolve, reject) => {
-      observedSignal?.addEventListener("abort", () => reject(new DOMException("Timed out", "AbortError")), { once: true });
+      observedSignal.addEventListener("abort", () => reject(new DOMException("Timed out", "AbortError")), { once: true });
     });
   };
 
@@ -25,7 +26,7 @@ Deno.test("Groq requests are aborted at the configured timeout", async () => {
     } catch (error) {
       aborted = error instanceof DOMException && error.name === "AbortError";
     }
-    if (!aborted || !observedSignal?.aborted) throw new Error("Provider call did not abort at the configured timeout");
+    if (!aborted || !observedSignals[0]?.aborted) throw new Error("Provider call did not abort at the configured timeout");
   } finally {
     clearTimeout(keepAlive);
     globalThis.fetch = originalFetch;

@@ -55,8 +55,8 @@ type TierContextValue = {
   subscriptionStatus: string | null;
   isInGracePeriod: boolean;
   gracePeriodEnd: string | null;
-  billingCycle: "monthly" | "quarterly" | null;
-  pendingBillingCycle: "monthly" | "quarterly" | null;
+  billingCycle: "monthly" | "quarterly" | "yearly" | null;
+  pendingBillingCycle: "monthly" | "quarterly" | "yearly" | null;
   isLoading: boolean;
   isUsingCachedTier: boolean;
   subscriptionRefreshUnavailable: boolean;
@@ -69,8 +69,8 @@ const TierContext = createContext<TierContextValue | null>(null);
 
 function withBilling(
   info: TierInfo,
-  billingCycle: "monthly" | "quarterly" | null = "monthly",
-  pendingBillingCycle: "monthly" | "quarterly" | null = null
+  billingCycle: "monthly" | "quarterly" | "yearly" | null = "monthly",
+  pendingBillingCycle: "monthly" | "quarterly" | "yearly" | null = null
 ): TierInfo {
   return { ...info, billingCycle, pendingBillingCycle };
 }
@@ -364,8 +364,8 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         const isTrialOver = !trialExpiry || isNaN(trialExpiry.getTime()) || trialExpiry <= now;
 
         if (isAtActivationTime && isTrialOver) {
-          const jbc = sub.billing_cycle === "quarterly" || sub.billing_cycle === "monthly" ? sub.billing_cycle : "monthly";
-          const jpbc = sub.pending_billing_cycle === "quarterly" || sub.pending_billing_cycle === "monthly" ? sub.pending_billing_cycle : null;
+          const jbc = sub.billing_cycle === "yearly" || sub.billing_cycle === "quarterly" || sub.billing_cycle === "monthly" ? sub.billing_cycle : "monthly";
+          const jpbc = sub.pending_billing_cycle === "yearly" || sub.pending_billing_cycle === "quarterly" || sub.pending_billing_cycle === "monthly" ? sub.pending_billing_cycle : null;
           await commitServerTierInfo(withBilling(getTierInfo(pendingTier, trialEndsAt, null, null, false, pendingTier === "free" ? "expired" : "active", null), jbc, jpbc), sub.current_period_end ?? null);
           return;
         }
@@ -384,10 +384,11 @@ export function TierProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
-      const bc = sub?.billing_cycle === "quarterly" || sub?.billing_cycle === "monthly"
+      const bc = sub?.billing_cycle === "yearly" || sub?.billing_cycle === "quarterly" || sub?.billing_cycle === "monthly"
         ? sub.billing_cycle
         : "monthly";
       const pbc =
+        sub?.pending_billing_cycle === "yearly" ||
         sub?.pending_billing_cycle === "quarterly" ||
         sub?.pending_billing_cycle === "monthly"
           ? sub.pending_billing_cycle

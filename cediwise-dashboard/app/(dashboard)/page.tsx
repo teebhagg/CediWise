@@ -411,13 +411,13 @@ async function RevenueCards() {
       <StatCard
         title="MRR"
         value={`GHS ${metrics.mrr.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`}
-        description="Monthly Recurring Revenue"
+        description={metrics.mrrIncomplete ? "Incomplete or estimated: revenue data could not be fully verified" : "Monthly Recurring Revenue"}
         variant="primary"
       />
       <StatCard
         title="Projected ARR"
         value={`GHS ${metrics.projectedArr.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`}
-        description="Annual projection (MRR × 12)"
+        description={metrics.mrrIncomplete ? "Incomplete or estimated: projected from partially verified revenue data" : "Annual projection (MRR × 12)"}
         variant="primary"
       />
     </div>

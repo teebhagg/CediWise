@@ -38,8 +38,8 @@ function isTierInfo(value: unknown): value is TierInfo {
     isNullableString(value.subscriptionStatus) &&
     typeof value.isInGracePeriod === "boolean" &&
     isNullableString(value.gracePeriodEnd) &&
-    (value.billingCycle === undefined || value.billingCycle === null || value.billingCycle === "monthly" || value.billingCycle === "quarterly") &&
-    (value.pendingBillingCycle === undefined || value.pendingBillingCycle === null || value.pendingBillingCycle === "monthly" || value.pendingBillingCycle === "quarterly")
+    (value.billingCycle === undefined || value.billingCycle === null || value.billingCycle === "monthly" || value.billingCycle === "quarterly" || value.billingCycle === "yearly") &&
+    (value.pendingBillingCycle === undefined || value.pendingBillingCycle === null || value.pendingBillingCycle === "monthly" || value.pendingBillingCycle === "quarterly" || value.pendingBillingCycle === "yearly")
   );
 }
 

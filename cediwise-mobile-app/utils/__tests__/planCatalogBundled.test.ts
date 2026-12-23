@@ -28,9 +28,9 @@ describe("bundled plan price fallback", () => {
   });
 
   it("formats the display strings the screens use", () => {
-    expect(bundledPlanPrice("budget", "monthly")).toBe("GHS 15");
-    expect(bundledPlanPrice("budget", "quarterly")).toBe("GHS 39");
-    expect(bundledPlanPrice("sme", "monthly")).toBe("GHS 25");
-    expect(bundledPlanPrice("sme", "quarterly")).toBe("GHS 65");
+    expect(bundledPlanPrice("budget", "monthly")).toBe("GHS 19");
+    expect(bundledPlanPrice("budget", "quarterly")).toBe("GHS 49");
+    expect(bundledPlanPrice("sme", "monthly")).toBe("GHS 29");
+    expect(bundledPlanPrice("sme", "quarterly")).toBe("GHS 75");
   });
 });

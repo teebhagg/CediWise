@@ -638,12 +638,22 @@ select ok(not has_schema_privilege(current_user,'budget_history_private','usage'
 
 reset role;
 create temp table retryable_raise as select
-  $re$(errcode\s*:?=\s*|raise\s+((exception|sqlstate)\s+)*)'?(40001|40P01|serialization_failure|deadlock_detected)$re$ as pattern;
+  -- The last branch rejects a variable or expression as ERRCODE, which could hold any code.
+  $re$(errcode\s*:?=\s*|raise\s+((exception|sqlstate)\s+)*)'?(40001|40P01|serialization_failure|deadlock_detected)|errcode\s*:?=\s*[^'[:space:]]$re$ as pattern;
 select ok((select bool_and(sample ~* pattern) from retryable_raise, unnest(array[
     $s$errcode = '40001'$s$, $s$errcode='40P01'$s$, $s$errcode := 'serialization_failure'$s$,
-    $s$raise sqlstate '40001'$s$, 'raise serialization_failure', $s$raise exception sqlstate '40P01'$s$]) sample),
+    $s$raise sqlstate '40001'$s$, 'raise serialization_failure', $s$raise exception sqlstate '40P01'$s$,
+    'raise exception using errcode = v_code']) sample),
   'the retryable-raise pattern catches each spelling');
 select is((select count(*)::int from pg_proc, retryable_raise where prosrc ~* pattern), 0,
   'no function raises a SQLSTATE that PostgREST retries forever');
+-- PostgREST takes the HTTP status from DETAIL, which throws_ok cannot read.
+select is(
+  (select string_agg(format('%s %s %s', p.proname,
+      regexp_count(p.prosrc, $re$raise sqlstate 'PGRST'$re$),
+      regexp_count(p.prosrc, $re$detail = '\{"status":409,"headers":\{\}\}'$re$)), ', ' order by p.proname)
+    from pg_proc p where p.prosrc like '%raise sqlstate ''PGRST''%'),
+  'insert_budget_rollover_deposit 4 4, read_budget_history_revision 1 1',
+  'every revision conflict answers HTTP 409');
 select * from finish();
 rollback;

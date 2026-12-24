@@ -1,6 +1,7 @@
 'use client'
 
 import { Button } from '@/components/ui/button'
+import { screenshotSrcSet } from '@/lib/heroAssets'
 import { cn } from '@/lib/utils'
 import {
   ArrowUpRight01Icon,
@@ -205,6 +206,8 @@ export function FeatureSwitcher() {
               >
                 <div className="relative h-full w-full overflow-hidden rounded-2xl">
                   <img
+                    sizes="272px"
+                    srcSet={screenshotSrcSet(feature.image)}
                     src={feature.image}
                     alt={`CediWise ${feature.title} feature screenshot`}
                     className="h-full mx-auto object-cover"
@@ -337,6 +340,8 @@ function FeatureMobileScreenshot({
         )}
       >
         <img
+          sizes="(min-width: 500px) 220px, 42vw"
+          srcSet={screenshotSrcSet(image)}
           src={image}
           alt={`CediWise ${title} feature screenshot`}
           className="h-full w-full object-cover object-top"

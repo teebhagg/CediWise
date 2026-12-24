@@ -1,5 +1,4 @@
 import aboutMd from './content/about.md?raw'
-import announcementsMd from './content/announcements.md?raw'
 import budgetingToolMd from './content/budgeting-tool.md?raw'
 import contactMd from './content/contact.md?raw'
 import debtDashboardMd from './content/debt-dashboard.md?raw'
@@ -49,8 +48,8 @@ CediWise is a finance app for Ghana. Use the free web calculator to estimate PAY
 ## Pricing
 
 - **Free (GH¢ 0):** Web salary calculator and the financial literacy lessons.
-- **Smart Budget (GH¢ 15 per month or GH¢ 39 per quarter):** Budgeting, debt tracking, and spending insights in the app. Eligible new subscribers get a 30-day trial through 19 December 2026, then 15 days from 20 December.
-- **SME Ledger (GH¢ 25 per month or GH¢ 65 per quarter):** Smart Budget plus business records, VAT estimates, and monthly profit and loss. Eligible new subscribers get a 30-day trial through 19 December 2026, then 15 days from 20 December.
+- **Smart Budget (GH¢ 19 per month, GH¢ 49 per quarter, or GH¢ 190 per year):** Budgeting, debt tracking, and spending insights in the app. Eligible new subscribers get a 15-day free trial.
+- **SME Ledger (GH¢ 29 per month, GH¢ 75 per quarter, or GH¢ 290 per year):** Smart Budget plus business records, VAT estimates, and monthly profit and loss. Eligible new subscribers get a 15-day free trial.
 
 Full details, as Markdown: [Pricing (Markdown)](${link('/pricing.md')})
 
@@ -75,19 +74,19 @@ ${AGENT_RESOURCES.join('\n')}
 function pricingMarkdown(): string {
   return `# CediWise pricing
 
-Prices are in Ghana cedis (GH¢). Eligible new subscribers receive a 30-day trial through 19 December 2026. The trial changes to 15 days on 20 December 2026. Quarterly billing costs less than three monthly payments.
+Prices are in Ghana cedis (GH¢). Eligible new subscribers receive a 15-day free trial. Quarterly and yearly billing cost less than paying monthly.
 
 ## Plans
 
-| Plan | Monthly | Quarterly | Includes |
-| --- | --- | --- | --- |
-| Free | GH¢ 0 | — | 2026 PAYE and SSNIT calculator, financial literacy lessons, GRA rate updates |
-| Smart Budget | GH¢ 15 | GH¢ 39 | Budgeting, debt tracking, recurring bills, spending charts, and offline access |
-| SME Ledger | GH¢ 25 | GH¢ 65 | Smart Budget features, sales and expense records, VAT estimates, turnover tracking, CSV export, and monthly profit summary |
+| Plan | Monthly | Quarterly | Yearly | Includes |
+| --- | --- | --- | --- | --- |
+| Free | GH¢ 0 | — | — | 2026 PAYE and SSNIT calculator, financial literacy lessons, GRA rate updates |
+| Smart Budget | GH¢ 19 | GH¢ 49 | GH¢ 190 | Budgeting, debt tracking, recurring bills, spending charts, and offline access |
+| SME Ledger | GH¢ 29 | GH¢ 75 | GH¢ 290 | Smart Budget features, sales and expense records, VAT estimates, turnover tracking, CSV export, and monthly profit summary |
 
 ## Notes
 
-- Eligible new subscribers get a 30-day trial through 19 December 2026. The trial changes to 15 days on 20 December 2026.
+- Eligible new subscribers get a 15-day free trial.
 - The free calculator allows 3 checks per day on the website. Resets at midnight Ghana time.
 - Prices are shown in GH¢ only.
 
@@ -141,7 +140,6 @@ Budgeting, debt tracking, and the SME ledger need an account in the CediWise app
 const MARKDOWN_PAGES: Record<string, () => string> = {
   '/': homeMarkdown,
   '/pricing': pricingMarkdown,
-  '/announcements': () => announcementsMd,
   '/about': () => aboutMd,
   '/contact': () => contactMd,
   '/privacy': () => privacyMd,

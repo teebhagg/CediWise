@@ -37,10 +37,9 @@ describe('sitemap', () => {
 })
 
 describe('sitemap coverage', () => {
-  it('lists the feature pages, the announcement and the changelog', () => {
+  it('lists the feature pages and the changelog', () => {
     const paths = SITEMAP_ENTRIES.map((e) => e.path)
     for (const path of [
-      '/announcements',
       '/debt-dashboard',
       '/spending-insights',
       '/changelog',

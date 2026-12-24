@@ -6,7 +6,7 @@ import { PricingPass } from '@/components/landing/PricingPass'
 import { createPageHead } from '@/lib/seo'
 import { cn } from '@/lib/utils'
 import { usePlanPrices } from '@/hooks/usePlanPrices'
-import { formatPlanPrice, quarterlySavingPercent } from '@/lib/planCatalog'
+import { formatPlanPrice, savingPercent } from '@/lib/planCatalog'
 import {
   ArrowRight01Icon,
   Cancel01Icon,
@@ -24,7 +24,7 @@ export const Route = createFileRoute('/pricing')({
       path: '/pricing',
       title: 'App pricing and plans',
       description:
-        'Compare Smart Budget and SME Ledger plans. Eligible new subscribers get a 30-day trial through 19 December 2026, then 15 days from 20 December.',
+        'Compare Smart Budget and SME Ledger plans, billed monthly, quarterly, or yearly. Eligible new subscribers get a 15-day free trial.',
       extraLinks: [{ rel: 'alternate', type: 'text/markdown', href: '/pricing.md' }],
     }),
 })
@@ -58,25 +58,37 @@ const comparisonFeatures = [
   }
 ]
 
+const CYCLES = [
+  { key: 'monthly', label: 'Monthly', unit: '/month', months: 1 },
+  { key: 'quarterly', label: 'Quarterly', unit: '/quarter', months: 3 },
+  { key: 'yearly', label: 'Yearly', unit: '/year', months: 12 },
+] as const
+
 function PricingPage() {
-  const [billingCycle, setBillingCycle] = useState<'monthly' | 'quarterly'>('monthly')
+  const [cycleIndex, setCycleIndex] = useState(0)
   const [downloadPickerOpen, setDownloadPickerOpen] = useState(false)
   const prices = usePlanPrices()
-  const budgetSaving = quarterlySavingPercent(
-    prices.budget.monthlyPesewas,
-    prices.budget.quarterlyPesewas,
-  )
-  const smeSaving = quarterlySavingPercent(
-    prices.sme.monthlyPesewas,
-    prices.sme.quarterlyPesewas,
-  )
+  const cycle = CYCLES[cycleIndex]!
+  const priceKey = `${cycle.key}Pesewas` as const
+  const saving = (tier: 'budget' | 'sme', months: 3 | 12) =>
+    savingPercent(
+      prices[tier].monthlyPesewas,
+      months === 3 ? prices[tier].quarterlyPesewas : prices[tier].yearlyPesewas,
+      months,
+    )
+  const priceNote = (tier: 'budget' | 'sme') =>
+    cycle.key === 'monthly' ? (
+      <>or <span className="font-medium text-emerald-300">{formatPlanPrice(prices[tier].yearlyPesewas)}/year</span> (save {saving(tier, 12)}%)</>
+    ) : (
+      <>Billed every {cycle.months} months, save {saving(tier, cycle.months)}%</>
+    )
 
   return (
     <div data-pricing-page className="min-h-screen bg-zinc-950 text-zinc-50">
       <main className="relative pb-24 pt-32">
         <div className="mx-auto max-w-[1120px] px-6 md:px-0">
           <motion.div
-            initial={{ opacity: 0, y: 16 }}
+            initial={false}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45 }}
             className="mb-10 flex flex-col gap-7 text-left md:flex-row md:items-end md:justify-between"
@@ -88,36 +100,33 @@ function PricingPage() {
               <p className="max-w-[520px] text-base leading-relaxed text-zinc-400">
                 Use the salary calculator free on the web.
                 <br />
-                Smart Budget and SME Ledger include a <span className="font-semibold text-emerald-400">30-day free trial</span> for eligible new subscribers. The trial changes to 15 days on 20 December 2026.
+                Smart Budget and SME Ledger include a <span className="font-semibold text-emerald-400">15-day free trial</span> for eligible new subscribers.
               </p>
             </div>
 
             <div className="flex shrink-0 md:pb-1">
-              <div className="relative flex items-center rounded-full border border-white/10 bg-white/5 p-1">
-                <button
-                  onClick={() => setBillingCycle('monthly')}
-                  className={cn(
-                    'relative z-10 w-32 py-2.5 text-sm font-medium transition-colors duration-200',
-                    billingCycle === 'monthly' ? 'text-white' : 'text-zinc-400 hover:text-white'
-                  )}
-                >
-                  Monthly
-                </button>
-                <button
-                  onClick={() => setBillingCycle('quarterly')}
-                  className={cn(
-                    'relative z-10 w-32 py-2.5 text-sm font-medium transition-colors duration-200',
-                    billingCycle === 'quarterly' ? 'text-white' : 'text-zinc-400 hover:text-white'
-                  )}
-                >
-                  Quarterly
-                  <span className="absolute right-1 -top-3 rounded-full border border-emerald-400/25 bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300">Save 13%</span>
-                </button>
-                <motion.div
-                  className="absolute bottom-1 top-1 w-32 rounded-full bg-white/10 shadow-[0_1px_3px_rgba(0,0,0,0.24)]"
-                  animate={{ left: billingCycle === 'monthly' ? 4 : 132 }}
-                  transition={{ type: 'spring', stiffness: 400, damping: 30 }}
-                />
+              <div role="group" aria-label="Billing cycle" className="relative flex items-center rounded-full border border-white/10 bg-white/5 p-1">
+                {CYCLES.map((option, index) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    aria-pressed={index === cycleIndex}
+                    onClick={() => setCycleIndex(index)}
+                    className={cn(
+                      'relative z-10 w-24 py-2.5 text-sm font-medium transition-colors duration-200 sm:w-28',
+                      index === cycleIndex ? 'text-white' : 'text-zinc-400 hover:text-white'
+                    )}
+                  >
+                    {index === cycleIndex ? (
+                      <motion.span
+                        layoutId="billing-cycle-pill"
+                        className="absolute inset-0 -z-10 rounded-full bg-white/10 shadow-[0_1px_3px_rgba(0,0,0,0.24)]"
+                        transition={{ type: 'spring', stiffness: 400, damping: 30 }}
+                      />
+                    ) : null}
+                    {option.label}
+                  </button>
+                ))}
               </div>
             </div>
           </motion.div>
@@ -125,7 +134,7 @@ function PricingPage() {
           <div className="mx-auto grid max-w-[1120px] gap-6 md:grid-cols-2 lg:grid-cols-3">
             {/* FREE TIER */}
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.1 }}
               className="flex min-h-[760px] flex-col rounded-[28px] border border-white/10 bg-[#101613] p-[30px] pt-9 text-white shadow-[0_16px_40px_rgba(0,0,0,0.25)]"
@@ -156,7 +165,7 @@ function PricingPage() {
 
             {/* BUDGET TIER */}
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.2 }}
                   className="flex min-h-[760px] flex-col rounded-[28px] border border-emerald-500/25 bg-[#0b2118] p-[30px] pt-9 text-white shadow-[0_14px_44px_rgba(5,150,105,0.16)]"
@@ -168,18 +177,14 @@ function PricingPage() {
                 </div>
                 <div className="mt-5 flex items-baseline gap-1">
                   <span className="text-5xl font-medium leading-none tracking-[-0.065em]">
-                    {formatPlanPrice(billingCycle === 'monthly' ? prices.budget.monthlyPesewas : prices.budget.quarterlyPesewas)}
+                    {formatPlanPrice(prices.budget[priceKey])}
                   </span>
                   <span className="text-sm font-medium text-zinc-400">
-                    {billingCycle === 'monthly' ? '/month' : '/quarter'}
+                    {cycle.unit}
                   </span>
                 </div>
                 <div className="mt-2 min-h-[20px] text-sm text-zinc-400">
-                  {billingCycle === 'monthly' ? (
-                    <>or <span className="font-medium text-emerald-800">{formatPlanPrice(prices.budget.quarterlyPesewas)}/quarter</span> (save {budgetSaving}%)</>
-                  ) : (
-                    <>Billed every 3 months</>
-                  )}
+                  {priceNote('budget')}
                 </div>
                 <p className="mt-3 text-sm text-zinc-300">Budget, debt, charts, offline</p>
                 <p className="mt-1 text-xs text-emerald-200/75">Includes budgeting, debt tracking, recurring bills, and spending charts.</p>
@@ -206,7 +211,7 @@ function PricingPage() {
 
             {/* SME TIER */}
             <motion.div
-              initial={{ opacity: 0, y: 30 }}
+              initial={false}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.5, delay: 0.3 }}
               className="flex min-h-[760px] flex-col rounded-[28px] border border-white/10 bg-[#101613] p-[30px] pt-9 text-white shadow-[0_16px_40px_rgba(0,0,0,0.25)] md:col-span-2 md:mx-auto md:w-1/2 lg:col-span-1 lg:mx-0 lg:w-full"
@@ -216,18 +221,14 @@ function PricingPage() {
                 <h2 className="text-[22px] font-medium tracking-[-0.035em]">SME Ledger</h2>
                 <div className="mt-5 flex items-baseline gap-1">
                   <span className="text-5xl font-medium leading-none tracking-[-0.065em]">
-                    {formatPlanPrice(billingCycle === 'monthly' ? prices.sme.monthlyPesewas : prices.sme.quarterlyPesewas)}
+                    {formatPlanPrice(prices.sme[priceKey])}
                   </span>
                   <span className="text-sm font-medium text-zinc-400">
-                    {billingCycle === 'monthly' ? '/month' : '/quarter'}
+                    {cycle.unit}
                   </span>
                 </div>
                 <div className="mt-2 min-h-[20px] text-sm text-zinc-400">
-                  {billingCycle === 'monthly' ? (
-                    <>or <span className="font-medium text-emerald-800">{formatPlanPrice(prices.sme.quarterlyPesewas)}/quarter</span> (save {smeSaving}%)</>
-                  ) : (
-                    <>Billed every 3 months</>
-                  )}
+                  {priceNote('sme')}
                 </div>
                 <p className="mt-3 text-sm text-zinc-300">Business ledger + everything above</p>
                 <p className="mt-1 text-xs text-emerald-200/75">Record sales and expenses, review VAT estimates, and export your records.</p>
@@ -257,7 +258,7 @@ function PricingPage() {
           <div className="mx-auto mt-5 flex max-w-[1120px] flex-col gap-2 text-sm leading-relaxed text-zinc-400 md:flex-row md:justify-between">
             <p>Cancel anytime · Prices are shown in GH¢</p>
             <p>
-              Quarterly billing costs less than three monthly payments. The exact amount is shown above.
+              Already subscribed? Your price stays the same while you keep the same plan and billing cycle.
             </p>
           </div>
 
@@ -339,7 +340,7 @@ function PricingPage() {
             </div>
             <div className="relative flex justify-center">
               <span className="max-w-xl bg-zinc-950 px-4 text-center text-sm text-zinc-400">
-                Smart Budget and SME Ledger include a <strong className="text-emerald-400">30-day free trial</strong> for eligible new subscribers through 19 December 2026. From 20 December 2026, eligible new subscribers will receive a 15-day trial.
+                Smart Budget and SME Ledger include a <strong className="text-emerald-400">15-day free trial</strong> for eligible new subscribers.
                 <br />
                 After that, pay only if you want to keep premium tools. Cancel anytime.
               </span>

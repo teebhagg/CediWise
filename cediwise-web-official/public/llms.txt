@@ -55,17 +55,16 @@ Four tabs: **Home**, **Budget**, **Learn**, **Business**.
 
 **Free (GHS 0):** 2026 PAYE & SSNIT salary calculator, payslip verification, all 41 financial literacy lessons, searchable glossary (75+ Ghana-specific terms).
 
-**Smart Budget (GHS 15/mo or GHS 39/quarter):** Vitals budget wizard, Needs/Wants/Savings cycles, expense logging, recurring bills, debt dashboard with payoff plans, spending insights and charts, Savings Vault, offline sync, Budget AI chat. Eligible new subscribers get a 30-day trial through 19 December 2026. It changes to 15 days on 20 December.
+**Smart Budget (GHS 19/mo, GHS 49/quarter, or GHS 190/year):** Vitals budget wizard, Needs/Wants/Savings cycles, expense logging, recurring bills, debt dashboard with payoff plans, spending insights and charts, Savings Vault, offline sync, Budget AI chat. Eligible new subscribers get a 15-day free trial.
 
-**SME Ledger (GHS 25/mo or GHS 65/quarter):** Everything in Smart Budget plus business sales and expenses ledger, 20% VAT estimates (Act 1151), GHS 750,000 turnover alerts, monthly profit and loss, and CSV export. Pay via Paystack card or MoMo. Eligible new subscribers get a 30-day trial through 19 December 2026. It changes to 15 days on 20 December.
+**SME Ledger (GHS 29/mo, GHS 75/quarter, or GHS 290/year):** Everything in Smart Budget plus business sales and expenses ledger, 20% VAT estimates (Act 1151), GHS 750,000 turnover alerts, monthly profit and loss, and CSV export. Pay via Paystack card or MoMo. Eligible new subscribers get a 15-day free trial.
 
 **Ghana-specific:** GRA 2026 PAYE bands, SSNIT cap GHS 69,000, unified VAT, MoMo billing, contextual lesson nudges, weekly expense reminders (Mondays 8 PM).
 
 ## Key Pages
 
 - [Home](https://www.cediwise.app/): Check your pay before payday, then explore budgeting, debt tracking, business records, and money lessons.
-- [Pricing](https://www.cediwise.app/pricing): Compare the current Smart Budget and SME Ledger prices. Eligible new subscribers get a 30-day trial through 19 December 2026, then 15 days from 20 December.
-- [Announcement](https://www.cediwise.app/announcements): New Smart Budget and SME Ledger prices, a yearly plan, app updates, and the trial change (30 days through 19 December 2026, 15 days from 20 December).
+- [Pricing](https://www.cediwise.app/pricing): Compare the current Smart Budget and SME Ledger prices. Eligible new subscribers get a 15-day free trial.
 - [About](https://www.cediwise.app/about): Why Joshua Ansah built CediWise for Ghana.
 - [Contact](https://www.cediwise.app/contact): Email and support channels.
 - [Salary Calculator](https://www.cediwise.app/salary-calculator): Estimate PAYE, SSNIT, and take-home pay using the 2026 GRA tables.

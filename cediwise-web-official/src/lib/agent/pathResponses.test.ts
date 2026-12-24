@@ -31,7 +31,7 @@ describe('decidePathResponse', () => {
       isKnownRoute: KNOWN,
     })
     expect(pricing).toMatchObject({ kind: 'markdown', status: 200 })
-    if (pricing.kind === 'markdown') expect(pricing.body).toContain('GH¢ 39')
+    if (pricing.kind === 'markdown') expect(pricing.body).toContain('GH¢ 49')
   })
 
   it('returns a Markdown 404 for a .md twin of an unknown path', () => {

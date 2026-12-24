@@ -1,10 +1,11 @@
 import { HeadContent, Scripts, createRootRoute } from '@tanstack/react-router'
 
+import figtreeLatin from '@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2?url'
 import appCss from '../styles.css?url'
 import { WebMcpRegistrar } from '@/components/agent/WebMcpRegistrar'
 import { Header } from '@/components/layout/Header'
 import { BrandIntroAnimation } from '@/components/layout/BrandIntroAnimation'
-import { PricingAnnouncementBanner } from '@/components/layout/PricingAnnouncementBanner'
+import { SignInNoticeBanner } from '@/components/layout/SignInNoticeBanner'
 import { TidioChatPosition } from '@/components/layout/TidioChatPosition'
 import { OG_IMAGE, SITE_URL, getOrganizationSchema } from '@/lib/seo'
 
@@ -74,6 +75,13 @@ export const Route = createRootRoute({
     // add a second one.
     links: [
       {
+        rel: 'preload',
+        as: 'font',
+        type: 'font/woff2',
+        href: figtreeLatin,
+        crossOrigin: 'anonymous',
+      },
+      {
         rel: 'stylesheet',
         href: appCss,
       },
@@ -94,9 +102,18 @@ export const Route = createRootRoute({
 
 const ORGANIZATION_JSON_LD = getOrganizationSchema()
 
+const CHAT_LOADER = `addEventListener('load', function () {
+  setTimeout(function () {
+    var s = document.createElement('script')
+    s.src = 'https://code.tidio.co/m4zgi8lwubbj3tbwxk6ketesara9be0m.js'
+    s.async = true
+    document.body.appendChild(s)
+  }, 2500)
+})`
+
 function RootDocument({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className="dark">
+    <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <HeadContent />
         <script
@@ -114,7 +131,7 @@ function RootDocument({ children }: { children: React.ReactNode }) {
           Skip to main content
         </a>
         <WebMcpRegistrar />
-        <PricingAnnouncementBanner />
+        <SignInNoticeBanner />
         <Header />
         <BrandIntroAnimation />
         <div
@@ -126,10 +143,8 @@ function RootDocument({ children }: { children: React.ReactNode }) {
         </div>
         <Scripts />
         <TidioChatPosition />
-        <script
-          src="//code.tidio.co/m4zgi8lwubbj3tbwxk6ketesara9be0m.js"
-          async
-        ></script>
+        {/* Chat loads after the page is usable so it never competes with it. */}
+        <script dangerouslySetInnerHTML={{ __html: CHAT_LOADER }} />
       </body>
     </html>
   )

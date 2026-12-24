@@ -1,11 +1,11 @@
 export type PublishedPlanPrices = {
-  budget: { monthlyPesewas: number; quarterlyPesewas: number };
-  sme: { monthlyPesewas: number; quarterlyPesewas: number };
+  budget: { monthlyPesewas: number; quarterlyPesewas: number; yearlyPesewas: number };
+  sme: { monthlyPesewas: number; quarterlyPesewas: number; yearlyPesewas: number };
 };
 
 export const BUNDLED_PLAN_PRICES: PublishedPlanPrices = {
-  budget: { monthlyPesewas: 1500, quarterlyPesewas: 3900 },
-  sme: { monthlyPesewas: 2500, quarterlyPesewas: 6500 },
+  budget: { monthlyPesewas: 1900, quarterlyPesewas: 4900, yearlyPesewas: 19000 },
+  sme: { monthlyPesewas: 2900, quarterlyPesewas: 7500, yearlyPesewas: 29000 },
 };
 
 type CatalogPrice = { plan_key: string; amount_pesewas: number };
@@ -13,6 +13,7 @@ type CatalogEntry = {
   tier: "budget" | "sme";
   monthly: CatalogPrice;
   quarterly: CatalogPrice;
+  yearly: CatalogPrice;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -34,7 +35,8 @@ function isCatalogEntry(value: unknown): value is CatalogEntry {
   }
   return (
     isCatalogPrice(value.monthly, `${value.tier}_monthly`) &&
-    isCatalogPrice(value.quarterly, `${value.tier}_quarterly`)
+    isCatalogPrice(value.quarterly, `${value.tier}_quarterly`) &&
+    isCatalogPrice(value.yearly, `${value.tier}_yearly`)
   );
 }
 
@@ -52,10 +54,12 @@ export function parsePublishedPlanPrices(value: unknown): PublishedPlanPrices | 
     budget: {
       monthlyPesewas: budget.monthly.amount_pesewas,
       quarterlyPesewas: budget.quarterly.amount_pesewas,
+      yearlyPesewas: budget.yearly.amount_pesewas,
     },
     sme: {
       monthlyPesewas: sme.monthly.amount_pesewas,
       quarterlyPesewas: sme.quarterly.amount_pesewas,
+      yearlyPesewas: sme.yearly.amount_pesewas,
     },
   };
 }
@@ -67,7 +71,7 @@ export function formatPlanPrice(amountPesewas: number): string {
   }).format(amountPesewas / 100)}`;
 }
 
-export function quarterlySavingPercent(monthlyPesewas: number, quarterlyPesewas: number): number {
-  if (monthlyPesewas <= 0 || quarterlyPesewas <= 0) return 0;
-  return Math.max(0, Math.round((1 - quarterlyPesewas / (monthlyPesewas * 3)) * 100));
+export function savingPercent(monthlyPesewas: number, totalPesewas: number, months: number): number {
+  if (monthlyPesewas <= 0 || totalPesewas <= 0) return 0;
+  return Math.max(0, Math.round((1 - totalPesewas / (monthlyPesewas * months)) * 100));
 }

@@ -353,13 +353,11 @@ html[data-brand-intro='fly'] [data-brand-logo] {
 @keyframes hero-phone-reveal {
   from {
     opacity: 0;
-    filter: blur(18px);
     transform: translateY(28px) scale(0.96);
   }
 
   to {
     opacity: 1;
-    filter: blur(0);
     transform: translateY(0) scale(1);
   }
 }
@@ -367,13 +365,11 @@ html[data-brand-intro='fly'] [data-brand-logo] {
 @keyframes hero-phone-reveal-primary {
   from {
     opacity: 0.01;
-    filter: blur(18px);
     transform: translateY(28px) scale(0.96);
   }
 
   to {
     opacity: 1;
-    filter: blur(0);
     transform: translateY(0) scale(1);
   }
 }
@@ -419,118 +415,5 @@ html[data-brand-intro='fly'] [data-brand-logo] {
     ):not(a[class*='flex'][class*='px-'][class*='py-']):not([class*='blur-']) {
     border-radius: 60px;
     corner-shape: squircle;
-  }
-}
-
-.announcement-page {
-  background: #080b09;
-}
-
-.announcement-page__glow::before,
-.announcement-page__glow::after {
-  position: absolute;
-  inset: 0;
-  content: '';
-  pointer-events: none;
-}
-
-.announcement-page__glow::before {
-  background:
-    radial-gradient(
-      ellipse at 78% 5%,
-      rgb(16 185 129 / 13%),
-      transparent 34rem
-    ),
-    radial-gradient(ellipse at 8% 42%, rgb(16 185 129 / 6%), transparent 30rem);
-}
-
-.announcement-page__glow::after {
-  background-image:
-    linear-gradient(rgb(255 255 255 / 2.5%) 1px, transparent 1px),
-    linear-gradient(90deg, rgb(255 255 255 / 2.5%) 1px, transparent 1px);
-  background-size: 56px 56px;
-  mask-image: linear-gradient(to bottom, black, transparent 72%);
-  opacity: 0.24;
-}
-
-.announcement-hero {
-  background-image: radial-gradient(
-    ellipse at 88% 6%,
-    rgb(16 185 129 / 13%),
-    transparent 28rem
-  );
-}
-
-.announcement-hero__grid {
-  background-image: linear-gradient(
-    135deg,
-    transparent 68%,
-    rgb(110 231 183 / 4%) 68.1%,
-    transparent 68.3%
-  );
-  mask-image: linear-gradient(to right, transparent 30%, black 100%);
-}
-
-.announcement-reveal {
-  animation: announcement-rise-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
-
-.announcement-reveal--later {
-  animation-delay: 90ms;
-}
-
-.announcement-plan-card {
-  transition:
-    transform 260ms cubic-bezier(0.22, 1, 0.36, 1),
-    border-color 220ms ease,
-    box-shadow 260ms ease;
-}
-
-.announcement-plan-card__shine {
-  background: radial-gradient(
-    ellipse at 85% 0%,
-    rgb(110 231 183 / 9%),
-    transparent 58%
-  );
-}
-
-.announcement-date-card {
-  background-image: radial-gradient(
-    ellipse at 100% 0%,
-    rgb(110 231 183 / 9%),
-    transparent 60%
-  );
-}
-
-@keyframes announcement-rise-in {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 16px, 0);
-  }
-
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .announcement-plan-card:hover {
-    border-color: rgb(110 231 183 / 28%);
-    box-shadow: 0 20px 48px rgb(0 0 0 / 22%);
-    transform: translate3d(0, -3px, 0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .announcement-reveal {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-
-  .announcement-plan-card,
-  .announcement-plan-card__shine {
-    transition: none;
   }
 }

@@ -15,34 +15,12 @@ import {
   CEDIWISE_IOS_APP_STORE_URL,
 } from '@/lib/storeLinks'
 import { cn } from '~/lib/utils'
-import { HERO_LCP_IMAGE_SRC } from '@/lib/heroAssets'
+import { HERO_LCP_IMAGE_SRC, screenshotSrcSet } from '@/lib/heroAssets'
 
 const MOBILE_CARD_CYCLE_MS = 3000
 const MOBILE_LG_QUERY = '(max-width: 1023px)'
 const NARROW_MOBILE_QUERY = '(max-width: 599px)'
 const CARD_COUNT = 5
-const VISIBLE_CARD_WINDOW = 3
-
-/** Distinct anchor points around the phone cluster (mobile) */
-const MOBILE_SLOT_CLASSES = [
-  'left-0 right-auto top-[2%]',
-  'right-0 left-auto top-[18%]',
-  'left-0 right-auto bottom-[16%]',
-  'right-0 left-auto bottom-[4%]',
-  'left-[10%] right-auto top-[44%]',
-] as const
-
-function getVisibleCardIndices(step: number): number[] {
-  const activeIndex = step % CARD_COUNT
-  const visibleCount = Math.min(VISIBLE_CARD_WINDOW, step + 1)
-  const indices: number[] = []
-
-  for (let offset = visibleCount - 1; offset >= 0; offset -= 1) {
-    indices.push((activeIndex - offset + CARD_COUNT * 10) % CARD_COUNT)
-  }
-
-  return indices
-}
 
 type HeroFloatingCardConfig = {
   id: string
@@ -179,9 +157,6 @@ function HeroFloatingCards() {
   const prefersReducedMotion = useReducedMotion()
   const [step, setStep] = useState(0)
 
-  const activeIndex = step % CARD_COUNT
-  const visibleIndices = getVisibleCardIndices(step)
-
   useEffect(() => {
     if (!isMobile || isNarrowMobile || prefersReducedMotion) return
 
@@ -195,53 +170,30 @@ function HeroFloatingCards() {
   if (isNarrowMobile) return null
 
   if (isMobile) {
-    const mobileVisible = prefersReducedMotion ? [0, 1, 2] : visibleIndices
-    const mobileActive = prefersReducedMotion ? 0 : activeIndex
+    const card = HERO_FLOATING_CARDS[prefersReducedMotion ? 0 : step % CARD_COUNT]!
 
+    // Tablets: one card at a time under the phones, so it never covers them.
     return (
-      <div className="pointer-events-none absolute inset-x-4 top-2 z-20 max-lg:bottom-4 lg:inset-0">
-        <AnimatePresence mode="popLayout">
-          {mobileVisible.map((cardIndex) => {
-            const card = HERO_FLOATING_CARDS[cardIndex]
-            if (!card) return null
-            const slotClass = MOBILE_SLOT_CLASSES[cardIndex % MOBILE_SLOT_CLASSES.length]
-
-            return (
-              <motion.div
-                key={card.id}
-                layout
-                initial={
-                  prefersReducedMotion
-                    ? false
-                    : { opacity: 0, y: 10, scale: 0.98 }
-                }
-                animate={{
-                  opacity: 1,
-                  y: 0,
-                  scale: 1,
-                  transition: floatingCardEnterTransition,
-                }}
-                exit={{
-                  opacity: 0,
-                  y: -6,
-                  scale: 0.98,
-                  transition: floatingCardExitTransition,
-                }}
-                className={cn('absolute w-[min(17.5rem,calc(100%-0px))]', slotClass)}
-              >
-                <GlassCard
-                  label={card.label}
-                  value={card.value}
-                  insight={card.insight}
-                  iconBgColor={card.iconBgColor}
-                  iconColor={card.iconColor}
-                  icon={card.icon}
-                  expanded={cardIndex === mobileActive}
-                  enableHoverExpand={false}
-                />
-              </motion.div>
-            )
-          })}
+      <div className="relative z-20 flex h-36 w-full max-w-sm items-start justify-center">
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={card.id}
+            className="w-full"
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0, transition: floatingCardEnterTransition }}
+            exit={{ opacity: 0, y: -6, transition: floatingCardExitTransition }}
+          >
+            <GlassCard
+              label={card.label}
+              value={card.value}
+              insight={card.insight}
+              iconBgColor={card.iconBgColor}
+              iconColor={card.iconColor}
+              icon={card.icon}
+              expanded
+              enableHoverExpand={false}
+            />
+          </motion.div>
         </AnimatePresence>
       </div>
     )
@@ -305,6 +257,12 @@ function HeroPhone({
           )}
         >
           <img
+            sizes={
+              revealVariant === 'primary'
+                ? '(min-width: 1536px) clamp(255px, 29vh, 401px), (min-width: 1024px) 17vw, 35vw'
+                : '(min-width: 1536px) clamp(188px, 21vh, 296px), (min-width: 1024px) 12vw, 26vw'
+            }
+            srcSet={screenshotSrcSet(src)}
             src={src}
             alt={alt}
             className="h-full w-full object-cover"
@@ -323,22 +281,22 @@ export function Hero() {
     <section className="relative min-h-screen overflow-hidden bg-[#0A0A0A]">
       {/* Background Gradients */}
       <div className="absolute inset-0 z-0">
-        <div className="absolute top-0 right-0 h-[600px] w-[50dvw] rounded-full bg-primary/20 blur-[120px]" />
-        <div className="block md:hidden absolute bottom-0 left-0 h-[400px] w-[400px] rounded-full bg-primary/10 blur-[100px]" />
+        <div className="absolute top-0 right-0 h-[600px] w-[50dvw] bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--primary)_20%,transparent),transparent)]" />
+        <div className="block md:hidden absolute bottom-0 left-0 h-[400px] w-[400px] bg-[radial-gradient(closest-side,color-mix(in_oklab,var(--primary)_10%,transparent),transparent)]" />
       </div>
 
       <div className="relative z-10 flex min-h-screen flex-col lg:flex-row">
         {/* Left Side: Content (Dark) */}
-        <div className="flex flex-1 flex-col justify-center px-6 py-16 pt-40 lg:px-12 lg:py-0">
-          <div className="max-w-xl">
-            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl">
+        <div className="flex flex-1 flex-col justify-center px-6 py-16 pt-40 lg:px-12 lg:py-0 min-[137.5rem]:items-end min-[137.5rem]:pr-40">
+          <div className="max-w-xl min-[137.5rem]:max-w-5xl">
+            <h1 className="text-3xl font-bold tracking-tight text-white sm:text-5xl min-[137.5rem]:text-8xl">
               <HeroRotatingTitle />
             </h1>
-            <p className="mt-8 text-lg leading-relaxed text-zinc-400">
+            <p className="mt-8 text-lg leading-relaxed text-zinc-400 min-[137.5rem]:text-3xl min-[137.5rem]:leading-relaxed">
               Check your take-home pay against Ghana&apos;s 2026 PAYE and SSNIT rules. Then use that
               figure to plan this month&apos;s spending.
             </p>
-            <p className="mt-4 text-sm text-zinc-500">
+            <p className="mt-4 text-sm text-zinc-500 min-[137.5rem]:text-xl">
               The web calculator is free. Figures in the app screens are samples.
             </p>
             <div className="mt-10 flex flex-col gap-4 sm:flex-row">
@@ -347,7 +305,7 @@ export function Hero() {
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(
-                  'inline-flex cursor-pointer items-center justify-center gap-2 h-14 rounded-full border border-white/20 bg-white/10 px-8 text-base font-semibold text-white backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-white/[0.14] focus:outline-none focus:ring-2 focus:ring-white/40 motion-safe:hover:scale-[1.02] motion-reduce:hover:scale-100',
+                  'inline-flex cursor-pointer items-center justify-center gap-2 h-14 min-[137.5rem]:h-18 min-[137.5rem]:px-10 min-[137.5rem]:text-xl rounded-full border border-white/20 bg-white/10 px-8 text-base font-semibold text-white backdrop-blur-md transition-colors duration-200 hover:border-white/30 hover:bg-white/[0.14] focus:outline-none focus:ring-2 focus:ring-white/40 motion-safe:hover:scale-[1.02] motion-reduce:hover:scale-100',
                 )}
               >
                 <GooglePlayIcon className="size-5 shrink-0" />
@@ -358,7 +316,7 @@ export function Hero() {
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(
-                  'inline-flex cursor-pointer items-center justify-center gap-2 h-14 rounded-full border border-emerald-300/60 bg-emerald-600/70 px-8 text-base font-semibold text-white backdrop-blur-md shadow-sm transition-colors duration-200 hover:border-emerald-400/60 hover:bg-emerald-600/80 focus:outline-none focus:ring-2 focus:ring-emerald-300/40 motion-safe:hover:scale-[1.02] motion-reduce:hover:scale-100',
+                  'inline-flex cursor-pointer items-center justify-center gap-2 h-14 min-[137.5rem]:h-18 min-[137.5rem]:px-10 min-[137.5rem]:text-xl rounded-full border border-emerald-300/60 bg-emerald-600/70 px-8 text-base font-semibold text-white backdrop-blur-md shadow-sm transition-colors duration-200 hover:border-emerald-400/60 hover:bg-emerald-600/80 focus:outline-none focus:ring-2 focus:ring-emerald-300/40 motion-safe:hover:scale-[1.02] motion-reduce:hover:scale-100',
                 )}
               >
                 <AppleIcon className="size-[1.15rem] shrink-0" />
@@ -369,8 +327,8 @@ export function Hero() {
         </div>
 
         {/* Right Side: Showcase (Primary Accent) */}
-        <div className="relative flex flex-1 items-center justify-center overflow-hidden px-4 pb-8 pt-6 sm:px-6 lg:bg-primary/5 lg:p-12 lg:pt-40">
-          <div className="relative flex min-h-[24rem] w-full max-w-2xl items-center justify-center sm:min-h-[28rem] lg:min-h-0 lg:h-full">
+        <div className="relative flex flex-1 flex-col items-center justify-center gap-6 overflow-hidden px-4 pb-8 pt-6 sm:px-6 lg:bg-primary/5 lg:p-12 lg:pt-40">
+          <div className="relative flex min-h-[24rem] w-full max-w-2xl items-center justify-center sm:min-h-[28rem] lg:min-h-0 lg:flex-1 lg:max-w-[clamp(42rem,75vh,66rem)]">
             <HeroPhone
               src="/assets/ios/img-4.webp"
               alt="CediWise SME Ledger and expense tracking screenshot"
@@ -398,7 +356,10 @@ export function Hero() {
             />
           </div>
 
-          <HeroFloatingCards />
+          {/* Keeps the desktop cards beside the phones on very wide screens. */}
+          <div className="contents lg:pointer-events-none lg:absolute lg:inset-y-0 lg:left-1/2 lg:block lg:w-full lg:max-w-[clamp(48rem,85vh,74rem)] lg:-translate-x-1/2">
+            <HeroFloatingCards />
+          </div>
         </div>
       </div>
     </section>

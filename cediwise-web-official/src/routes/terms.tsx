@@ -21,7 +21,7 @@ function TermsPage() {
     <>
       <ContentPageLayout
         title="Terms of Service"
-        subtitle="Effective July 5, 2026"
+        subtitle="Effective December 24, 2026"
       >
         <section className="space-y-6">
           <p>
@@ -103,24 +103,24 @@ function TermsPage() {
               <strong>Free:</strong> GHS 0 — salary and tax calculator tools.
             </li>
             <li>
-              <strong>Smart Budget:</strong> GHS 15/month or GHS 39/quarter — budgeting,
+              <strong>Smart Budget:</strong> GHS 19/month, GHS 49/quarter, or GHS 190/year — budgeting,
               debt tracking, and spending insights.
             </li>
             <li>
-              <strong>SME Ledger:</strong> GHS 25/month or GHS 65/quarter — business ledger,
+              <strong>SME Ledger:</strong> GHS 29/month, GHS 75/quarter, or GHS 290/year — business ledger,
               VAT tracking, and related tools.
             </li>
           </ul>
           <p>
-            We may offer promotional or annual pricing from time to time. Current prices are
+            We may offer promotional pricing from time to time. Current prices are
             shown in the app and on our{' '}
             <a href="/pricing">pricing page</a> at checkout.
           </p>
 
           <h3>Free trial</h3>
           <p>
-            Eligible new Smart Budget and SME Ledger subscribers get a <strong>30-day free trial</strong>
-            through 19 December 2026. The trial changes to 15 days on 20 December 2026. During
+            Eligible new Smart Budget and SME Ledger subscribers get a <strong>15-day free trial</strong>.
+            During
             the trial you can use paid features without charge. Subscribe to keep premium access
             after it ends, or cancel or downgrade before then. Trial end dates already issued remain unchanged.
           </p>

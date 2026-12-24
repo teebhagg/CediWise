@@ -65,7 +65,7 @@ function AnnouncementsPage() {
   const ended = useAuthSunsetPhase(Route.useLoaderData().phase) === 'otp-retired'
   // Linking steps stay hidden until the app release that offers them is verified.
   const released = isAuthSunsetReleaseEnabled()
-  const title = released && ended ? 'Phone sign-in has ended' : TITLE
+  const title = ended ? 'Phone sign-in has ended' : TITLE
 
   return (
     <>

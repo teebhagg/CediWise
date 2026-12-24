@@ -638,20 +638,26 @@ select ok(not has_schema_privilege(current_user,'budget_history_private','usage'
 
 reset role;
 create temp table retryable_raise as select
-  -- The last branch rejects a variable or expression as ERRCODE, which could hold any code.
-  $re$(errcode\s*:?=\s*|raise\s+((exception|sqlstate)\s+)*)'?(40001|40P01|serialization_failure|deadlock_detected)|errcode\s*:?=\s*[^'[:space:]]$re$ as pattern;
+  -- The last branch rejects any ERRCODE that is not one plain literal: it could build any code.
+  $re$(errcode\s*:?=\s*|raise\s+((exception|sqlstate)\s+)*)'?(40001|40P01|serialization_failure|deadlock_detected)|errcode\s*:?=(?!\s*'[^']*'\s*[;,])$re$ as pattern;
 select ok((select bool_and(sample ~* pattern) from retryable_raise, unnest(array[
     $s$errcode = '40001'$s$, $s$errcode='40P01'$s$, $s$errcode := 'serialization_failure'$s$,
     $s$raise sqlstate '40001'$s$, 'raise serialization_failure', $s$raise exception sqlstate '40P01'$s$,
-    'raise exception using errcode = v_code']) sample),
+    'raise exception using errcode = v_code',
+    $s$raise exception using errcode = '40' || '001';$s$]) sample),
   'the retryable-raise pattern catches each spelling');
+select ok((select bool_and(sample !~* pattern) from retryable_raise, unnest(array[
+    $s$using errcode = '42501';$s$, $s$using errcode = '22023', detail = 'x';$s$,
+    $s$raise sqlstate 'PGRST' using message = '{"code":"40001"}'$s$]) sample),
+  'the pattern accepts literal codes and the PGRST envelope');
 select is((select count(*)::int from pg_proc, retryable_raise where prosrc ~* pattern), 0,
   'no function raises a SQLSTATE that PostgREST retries forever');
 -- PostgREST takes the HTTP status from DETAIL, which throws_ok cannot read.
 select is(
   (select string_agg(format('%s %s %s', p.proname,
       regexp_count(p.prosrc, $re$raise sqlstate 'PGRST'$re$),
-      regexp_count(p.prosrc, $re$detail = '\{"status":409,"headers":\{\}\}'$re$)), ', ' order by p.proname)
+      -- One whole statement per match, so each raise is checked against its own DETAIL.
+      regexp_count(p.prosrc, $re$raise sqlstate 'PGRST' using\s+message = '[^']*',\s+detail = '\{"status":409,"headers":\{\}\}';$re$)), ', ' order by p.proname)
     from pg_proc p where p.prosrc like '%raise sqlstate ''PGRST''%'),
   'insert_budget_rollover_deposit 4 4, read_budget_history_revision 1 1',
   'every revision conflict answers HTTP 409');

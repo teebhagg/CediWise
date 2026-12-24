@@ -7,7 +7,11 @@
     "icon": "./assets/images/logo/cediwise-smooth-light-logo.png",
     "scheme": "cediwisemobileapp",
     "updates": {
-      "enabled": false
+      "enabled": true,
+      "url": "https://u.expo.dev/a250eaa5-7771-45ab-8dd4-43d9613a1971"
+    },
+    "runtimeVersion": {
+      "policy": "appVersion"
     },
     "userInterfaceStyle": "dark",
     "ios": {

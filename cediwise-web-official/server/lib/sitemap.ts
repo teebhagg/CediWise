@@ -30,7 +30,7 @@ export const SITEMAP_ENTRIES: ReadonlyArray<SitemapEntry> = [
   { path: '/about', lastmod: '2026-06-16', priority: '0.8' },
   { path: '/contact', lastmod: '2026-06-16', priority: '0.8' },
   { path: '/pricing', lastmod: '2026-12-24', priority: '0.8' },
-  { path: '/sign-in-changes', lastmod: '2026-12-24', priority: '0.5' },
+  { path: '/announcements', lastmod: '2026-12-24', priority: '0.8' },
   { path: '/privacy', lastmod: '2026-11-24', priority: '0.8' },
   { path: '/terms', lastmod: '2026-12-24', priority: '0.8' },
   { path: '/salary-calculator', lastmod: '2026-11-24', priority: '0.8' },

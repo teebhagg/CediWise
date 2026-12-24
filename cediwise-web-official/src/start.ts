@@ -27,9 +27,9 @@ const agentNegotiation = createMiddleware({ type: 'request' }).server(
     }
 
     const url = new URL(request.url)
-    // Retired page: redirect before negotiation can answer 404 or 406.
-    if (/^\/announcements(\.md)?\/?$/.test(url.pathname)) {
-      return new Response(null, { status: 301, headers: { Location: '/pricing' } })
+    // Moved page: redirect before negotiation can answer 404 or 406.
+    if (/^\/sign-in-changes\/?$/.test(url.pathname)) {
+      return new Response(null, { status: 301, headers: { Location: '/announcements' } })
     }
     const pathDecision = decidePathResponse({
       pathname: url.pathname,

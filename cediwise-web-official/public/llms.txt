@@ -65,6 +65,7 @@ Four tabs: **Home**, **Budget**, **Learn**, **Business**.
 
 - [Home](https://www.cediwise.app/): Check your pay before payday, then explore budgeting, debt tracking, business records, and money lessons.
 - [Pricing](https://www.cediwise.app/pricing): Compare the current Smart Budget and SME Ledger prices. Eligible new subscribers get a 15-day free trial.
+- [Announcement](https://www.cediwise.app/announcements): Phone sign-in ends on 1 February 2027. After that, only Google and Apple will work.
 - [About](https://www.cediwise.app/about): Why Joshua Ansah built CediWise for Ghana.
 - [Contact](https://www.cediwise.app/contact): Email and support channels.
 - [Salary Calculator](https://www.cediwise.app/salary-calculator): Estimate PAYE, SSNIT, and take-home pay using the 2026 GRA tables.

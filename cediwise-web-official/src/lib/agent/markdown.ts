@@ -1,4 +1,5 @@
 import aboutMd from './content/about.md?raw'
+import announcementsMd from './content/announcements.md?raw'
 import budgetingToolMd from './content/budgeting-tool.md?raw'
 import contactMd from './content/contact.md?raw'
 import debtDashboardMd from './content/debt-dashboard.md?raw'
@@ -140,6 +141,7 @@ Budgeting, debt tracking, and the SME ledger need an account in the CediWise app
 const MARKDOWN_PAGES: Record<string, () => string> = {
   '/': homeMarkdown,
   '/pricing': pricingMarkdown,
+  '/announcements': () => announcementsMd,
   '/about': () => aboutMd,
   '/contact': () => contactMd,
   '/privacy': () => privacyMd,

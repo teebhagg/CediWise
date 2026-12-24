@@ -123,16 +123,6 @@ export function Pricing() {
           transition={{ duration: 0.6, delay: 0.3 }}
           className="flex flex-col items-start gap-4"
         >
-          <p className="max-w-xl text-sm leading-6 text-zinc-400">
-            Smart Budget and SME Ledger prices change on 20 December 2026.{' '}
-            <Link
-              to="/announcements"
-              className="font-medium text-white underline decoration-emerald-400/70 underline-offset-2 hover:text-emerald-100"
-            >
-              See the new prices
-            </Link>
-            .
-          </p>
           <Link
             to="/pricing"
             className="inline-flex items-center gap-3 rounded-full border border-emerald-400/25 bg-white/5 px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-emerald-500/15"

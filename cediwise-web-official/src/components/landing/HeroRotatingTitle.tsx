@@ -14,7 +14,7 @@ const HERO_HEADLINES = [
 const ROTATE_MS = 4500
 
 export function HeroRotatingTitle({ className }: { className?: string }) {
-  const [index, setIndex] = useState(0)
+  const [tick, setTick] = useState(0)
   const [reduceMotion, setReduceMotion] = useState(false)
 
   useEffect(() => {
@@ -28,15 +28,20 @@ export function HeroRotatingTitle({ className }: { className?: string }) {
   useEffect(() => {
     if (reduceMotion) return
     const id = window.setInterval(() => {
-      setIndex((i) => (i + 1) % HERO_HEADLINES.length)
+      setTick((t) => t + 1)
     }, ROTATE_MS)
     return () => clearInterval(id)
   }, [reduceMotion])
 
-  const headline = HERO_HEADLINES[index] ?? HERO_HEADLINES[0]
+  const headline = HERO_HEADLINES[tick % HERO_HEADLINES.length] ?? HERO_HEADLINES[0]
 
-  if (reduceMotion) {
-    return <span className={className}>{HERO_HEADLINES[0]}</span>
+  // The first headline is plain text so it is readable before JavaScript loads.
+  if (reduceMotion || tick === 0) {
+    return (
+      <span className={cn('relative block min-h-[2.6em] sm:min-h-[2.2em]', className)}>
+        {HERO_HEADLINES[0]}
+      </span>
+    )
   }
 
   return (

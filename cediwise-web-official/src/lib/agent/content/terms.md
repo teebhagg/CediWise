@@ -1,6 +1,6 @@
 # Terms of Service
 
-Effective July 5, 2026
+Effective December 24, 2026
 
 These terms apply when you use the CediWise website or mobile app. Read them before you rely on salary, budget, or business tools for important decisions.
 
@@ -37,14 +37,14 @@ CediWise offers a free tier and paid subscriptions processed through Paystack. A
 ### Plans and pricing
 
 - Free: GHS 0. Salary and tax calculator tools.
-- Smart Budget: GHS 15 per month or GHS 39 per quarter. Budgeting, debt tracking, and spending insights.
-- SME Ledger: GHS 25 per month or GHS 65 per quarter. Business ledger, VAT tracking, and related tools.
+- Smart Budget: GHS 19 per month, GHS 49 per quarter, or GHS 190 per year. Budgeting, debt tracking, and spending insights.
+- SME Ledger: GHS 29 per month, GHS 75 per quarter, or GHS 290 per year. Business ledger, VAT tracking, and related tools.
 
-We may offer promotional or annual pricing from time to time. Current prices are shown in the app and on the pricing page at checkout: https://www.cediwise.app/pricing
+We may offer promotional pricing from time to time. Current prices are shown in the app and on the pricing page at checkout: https://www.cediwise.app/pricing
 
 ### Free trial
 
-Eligible new Smart Budget and SME Ledger subscribers get a 30-day free trial through 19 December 2026. The trial changes to 15 days on 20 December 2026. During the trial you can use paid features without charge. Subscribe to keep premium access after it ends, or cancel or downgrade before then. Trial end dates already issued remain unchanged.
+Eligible new Smart Budget and SME Ledger subscribers get a 15-day free trial. During the trial you can use paid features without charge. Subscribe to keep premium access after it ends, or cancel or downgrade before then. Trial end dates already issued remain unchanged.
 
 ### Billing and payment methods
 

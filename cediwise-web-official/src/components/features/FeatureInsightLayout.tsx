@@ -1,5 +1,6 @@
 'use client'
 
+import { screenshotSrcSet } from '@/lib/heroAssets'
 import { Footer } from '@/components/layout/Footer'
 import { cn } from '@/lib/utils'
 import { ArrowLeft01Icon } from '@hugeicons/core-free-icons'
@@ -79,6 +80,8 @@ export function FeatureInsightLayout({
                 {image ? (
                   <div className="relative mx-auto max-w-sm">
                     <img
+                      sizes="(min-width: 1024px) 330px, 254px"
+                      srcSet={screenshotSrcSet(image)}
                       src={image}
                       alt={title}
                       className="mx-auto max-h-[500px] w-auto max-w-full object-contain lg:max-h-[650px] lg:object-cover"

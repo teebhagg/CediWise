@@ -3,7 +3,7 @@ import {
   BUNDLED_PLAN_PRICES,
   formatPlanPrice,
   parsePublishedPlanPrices,
-  quarterlySavingPercent,
+  savingPercent,
 } from "@/lib/planCatalog";
 
 const catalog = {
@@ -11,13 +11,15 @@ const catalog = {
   plans: [
     {
       tier: "budget",
-      monthly: { plan_key: "budget_monthly", amount_pesewas: 1500 },
-      quarterly: { plan_key: "budget_quarterly", amount_pesewas: 3900 },
+      monthly: { plan_key: "budget_monthly", amount_pesewas: 1900 },
+      quarterly: { plan_key: "budget_quarterly", amount_pesewas: 4900 },
+      yearly: { plan_key: "budget_yearly", amount_pesewas: 19000 },
     },
     {
       tier: "sme",
-      monthly: { plan_key: "sme_monthly", amount_pesewas: 2500 },
-      quarterly: { plan_key: "sme_quarterly", amount_pesewas: 6500 },
+      monthly: { plan_key: "sme_monthly", amount_pesewas: 2900 },
+      quarterly: { plan_key: "sme_quarterly", amount_pesewas: 7500 },
+      yearly: { plan_key: "sme_yearly", amount_pesewas: 29000 },
     },
   ],
 } as const;
@@ -46,10 +48,11 @@ describe("public plan price catalog", () => {
     })).toBeNull();
   });
 
-  it("formats GHS and recomputes quarterly savings from the published values", () => {
+  it("formats GHS and recomputes savings from the published values", () => {
     expect(formatPlanPrice(3900)).toBe("GH¢ 39");
     expect(formatPlanPrice(1050)).toBe("GH¢ 10.5");
-    expect(quarterlySavingPercent(1500, 3900)).toBe(13);
-    expect(quarterlySavingPercent(0, 3900)).toBe(0);
+    expect(savingPercent(1900, 4900, 3)).toBe(14);
+    expect(savingPercent(1900, 19000, 12)).toBe(17);
+    expect(savingPercent(0, 4900, 3)).toBe(0);
   });
 });

@@ -4,7 +4,7 @@ import { DAILY_CALCULATOR_LIMIT } from '@/lib/salaryCalculatorUsage'
 export const HOME_FAQ = [
   {
     question: 'Is the salary calculator free?',
-    answer: `Yes. The web salary calculator is free, with ${DAILY_CALCULATOR_LIMIT} checks a day that reset at midnight Ghana time. Smart Budget and SME Ledger are paid app plans. Eligible new subscribers get a free trial: 30 days through 19 December 2026, then 15 days from 20 December.`,
+    answer: `Yes. The web salary calculator is free, with ${DAILY_CALCULATOR_LIMIT} checks a day that reset at midnight Ghana time. Smart Budget and SME Ledger are paid app plans. Eligible new subscribers get a 15-day free trial. After it ends, you pay only if you want to keep the paid tools, and you can cancel anytime.`,
   },
   {
     question: 'Does CediWise use the 2026 GRA tax bands?',

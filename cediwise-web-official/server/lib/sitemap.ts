@@ -26,13 +26,13 @@ const SALARY_AMOUNT_ENTRIES: ReadonlyArray<SitemapEntry> =
  * (last commit that changed its route or the components it renders).
  */
 export const SITEMAP_ENTRIES: ReadonlyArray<SitemapEntry> = [
-  { path: '/', lastmod: '2026-11-24', priority: '1.0' },
+  { path: '/', lastmod: '2026-12-24', priority: '1.0' },
   { path: '/about', lastmod: '2026-06-16', priority: '0.8' },
   { path: '/contact', lastmod: '2026-06-16', priority: '0.8' },
-  { path: '/pricing', lastmod: '2026-11-24', priority: '0.8' },
-  { path: '/announcements', lastmod: '2026-12-02', priority: '0.8' },
+  { path: '/pricing', lastmod: '2026-12-24', priority: '0.8' },
+  { path: '/sign-in-changes', lastmod: '2026-12-24', priority: '0.5' },
   { path: '/privacy', lastmod: '2026-11-24', priority: '0.8' },
-  { path: '/terms', lastmod: '2026-07-07', priority: '0.8' },
+  { path: '/terms', lastmod: '2026-12-24', priority: '0.8' },
   { path: '/salary-calculator', lastmod: '2026-11-24', priority: '0.8' },
   { path: '/try-salary-calculator', lastmod: '2026-11-24', priority: '0.8' },
   { path: '/budgeting-tool', lastmod: '2026-06-16', priority: '0.8' },

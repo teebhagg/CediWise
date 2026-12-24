@@ -1733,6 +1733,7 @@ const styles = StyleSheet.create({
     marginBottom: 24,
   },
   price: {
+    flexShrink: 1,
     color: "white",
     fontSize: 42,
     fontWeight: "800",

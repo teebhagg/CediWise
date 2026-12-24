@@ -1,4 +1,3 @@
-import { BrandGlow } from '@/components/launch/BrandGlow';
 import { DoodleBackdrop } from '@/components/launch/DoodleBackdrop';
 import PhonenNumberInput from '@/components/common/PhonenNumberInput';
 import { Apple } from '@/components/icons/AppleIcon';
@@ -19,14 +18,12 @@ import { routeAfterAuth } from '@/utils/authRouting';
 import { log } from '@/utils/logger';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Image, KeyboardAvoidingView, Linking as NativeLinking, Platform, ScrollView, StatusBar, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Linking as NativeLinking, Platform, ScrollView, StatusBar, Text, View } from 'react-native';
 import { Pressable } from "@/components/PlatformPressable";
 import Animated, { FadeInDown } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AUTH_PROVIDER_LINKING_RELEASED } from '@/utils/authSunset';
 import { useAuthSunsetPhase } from '@/hooks/useAuthSunsetPhase';
-
-const LOGO = require('../../assets/images/logo/cediwise-transparent-emerald-logo.png');
 
 /** Staggered entrance; Reanimated skips layout animations when the OS reduce-motion setting is on. */
 const enter = (index: number) => FadeInDown.duration(360).delay(60 + index * 70);
@@ -132,16 +129,6 @@ export default function AuthLandingScreen() {
                 >
                     <View style={{ width: '100%', maxWidth: 440, alignSelf: 'center' }}>
                         <Animated.View entering={enter(0)} className="items-center mb-10">
-                            <View className="items-center justify-center mb-6" style={{ width: 72, height: 72 }}>
-                                <BrandGlow size={136} />
-                                <Image
-                                    source={LOGO}
-                                    resizeMode="contain"
-                                    style={{ width: 72, height: 72 }}
-                                    accessibilityIgnoresInvertColors
-                                    accessible={false}
-                                />
-                            </View>
                             <Text
                                 accessibilityRole="header"
                                 className="text-center"

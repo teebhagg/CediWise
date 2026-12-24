@@ -15,9 +15,10 @@ export default async function DashboardLayout({
     redirect("/login");
   }
 
-  const admin = await isAdmin(user.id, user.email ?? undefined);
+  // null means the lookup failed: deny, but say so instead of "not an admin".
+  const admin = await isAdmin(user.id, user.email ?? undefined).catch(() => null);
   if (!admin) {
-    redirect("/login?error=unauthorized");
+    redirect(`/login?error=${admin === null ? "unavailable" : "unauthorized"}`);
   }
 
   const meta = user.user_metadata as Record<string, unknown> | undefined;

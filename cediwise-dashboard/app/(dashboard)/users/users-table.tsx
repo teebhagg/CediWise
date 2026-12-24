@@ -72,17 +72,17 @@ export function UsersTable({
     router.push(`/users?${params.toString()}`);
   }, [router, searchParams]);
 
-  function onPageChange(newPage: number) {
-    if (newPage > page && hasNext && nextCursor) {
+  function onPageChange(direction: "next" | "previous") {
+    if (direction === "next" && hasNext && nextCursor) {
       updateParams({
-        page: String(newPage),
+        page: String(page + 1),
         cursorCreatedAt: nextCursor.createdAt,
         cursorId: nextCursor.id,
         direction: "next",
       }, { resetPage: false });
-    } else if (newPage < page && hasPrevious && previousCursor) {
+    } else if (direction === "previous" && hasPrevious && previousCursor) {
       updateParams({
-        page: String(newPage),
+        page: String(Math.max(1, page - 1)),
         cursorCreatedAt: previousCursor.createdAt,
         cursorId: previousCursor.id,
         direction: "previous",
@@ -593,7 +593,7 @@ export function UsersTable({
         <div className="flex items-center justify-between gap-4 border-t px-4 py-3">
           <div className="flex items-center gap-4">
             <p className="whitespace-nowrap text-sm text-muted-foreground">
-              Showing {total === 0 ? 0 : (page - 1) * perPage + 1}–{Math.min(page * perPage, total)} of {total}
+              Showing {users.length} of {total} users
             </p>
             <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-sm text-muted-foreground">Lines:</span>
@@ -608,11 +608,10 @@ export function UsersTable({
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <Button variant="outline" size="sm" disabled={!hasPrevious || page <= 1} onClick={() => onPageChange(page - 1)}>
+            <Button variant="outline" size="sm" disabled={!hasPrevious || !previousCursor} onClick={() => onPageChange("previous")}>
               <HugeiconsIcon icon={ArrowLeft01Icon} strokeWidth={2} className="size-4" /> Previous
             </Button>
-            <span className="whitespace-nowrap text-sm text-muted-foreground">Page {page} of {Math.max(1, Math.ceil(total / perPage))}</span>
-            <Button variant="outline" size="sm" disabled={!hasNext} onClick={() => onPageChange(page + 1)}>
+            <Button variant="outline" size="sm" disabled={!hasNext || !nextCursor} onClick={() => onPageChange("next")}>
               Next <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="size-4" />
             </Button>
           </div>

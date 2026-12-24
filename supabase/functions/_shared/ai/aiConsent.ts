@@ -42,12 +42,15 @@ export async function getAIConsentUserIds(
   supabase: SupabaseClient,
   afterUserId: string | null,
   pageSize = 500,
+  filters: { requireReminders?: boolean; requireActiveDevice?: boolean } = {},
 ): Promise<{ userIds: string[]; nextCursor: string | null; unavailable: boolean }> {
   const boundedPageSize = Math.max(1, Math.min(pageSize, 500));
   const { data, error } = await supabase.rpc("list_ai_consent_user_ids", {
     p_policy_version: AI_CONSENT_POLICY_VERSION,
     p_after_user_id: afterUserId,
     p_limit: boundedPageSize,
+    p_require_reminders: filters.requireReminders ?? false,
+    p_require_active_device: filters.requireActiveDevice ?? false,
   });
 
   if (error) return { userIds: [], nextCursor: null, unavailable: true };

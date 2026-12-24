@@ -25,6 +25,8 @@ export default function LoginPage() {
   useEffect(() => {
     if (searchParams.get("error") === "unauthorized") {
       setError("You do not have admin access.");
+    } else if (searchParams.get("error") === "unavailable") {
+      setError("Admin access check is temporarily unavailable. Please try again.");
     }
   }, [searchParams]);
 

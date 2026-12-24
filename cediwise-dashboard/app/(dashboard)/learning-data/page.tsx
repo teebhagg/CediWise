@@ -1,8 +1,10 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import Link from "next/link";
 
 export default async function LearningDataPage() {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   let lessonsCount = 0,
     quizCount = 0,

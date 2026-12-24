@@ -24,7 +24,7 @@ const CASE_ID = "00000000-0000-0000-0000-000000000333";
 
 function queryBuilder(result: { data: unknown; error: unknown; count?: number }) {
   const builder: Record<string, unknown> = {};
-  for (const method of ["select", "eq", "order", "range"]) {
+  for (const method of ["select", "eq", "order", "range", "or"]) {
     builder[method] = vi.fn(() => builder);
   }
   builder.then = (resolve: (value: unknown) => unknown) => Promise.resolve(result).then(resolve);
@@ -86,23 +86,26 @@ describe("support case server actions", () => {
   it("updates only changed case fields and sends the required actor and reason", async () => {
     await expect(updateSupportCase({
       caseId: CASE_ID,
+      requestKey: "00000000-0000-0000-0000-000000000555",
       changes: { status: "resolved", assigneeUserId: null },
       reasonCode: "support_request",
     })).resolves.toEqual({ success: true });
     expect(rpc).toHaveBeenCalledWith("admin_update_support_case", {
       p_case_id: CASE_ID,
-      p_changes: { status: "resolved", assigneeUserId: null },
+      p_changes: { status: "resolved", assigneeUserId: null, requestKey: "00000000-0000-0000-0000-000000000555" },
       p_reason_code: "support_request",
       p_actor_user_id: ADMIN_ID,
     });
   });
 
   it.each([
-    ["empty changes", { caseId: CASE_ID, changes: {}, reasonCode: "other" }],
-    ["invalid case ID", { caseId: "bad", changes: { status: "closed" }, reasonCode: "other" }],
-    ["invalid status", { caseId: CASE_ID, changes: { status: "deleted" }, reasonCode: "other" }],
-    ["invalid assignee ID", { caseId: CASE_ID, changes: { assigneeUserId: "bad" }, reasonCode: "other" }],
-    ["invalid reason", { caseId: CASE_ID, changes: { status: "closed" }, reasonCode: "notes" }],
+    ["empty changes", { caseId: CASE_ID, requestKey: "00000000-0000-0000-0000-000000000555", changes: {}, reasonCode: "other" }],
+    ["invalid case ID", { caseId: "bad", requestKey: "00000000-0000-0000-0000-000000000555", changes: { status: "closed" }, reasonCode: "other" }],
+    ["missing update key", { caseId: CASE_ID, changes: { status: "closed" }, reasonCode: "other" }],
+    ["invalid update key", { caseId: CASE_ID, requestKey: "bad", changes: { status: "closed" }, reasonCode: "other" }],
+    ["invalid status", { caseId: CASE_ID, requestKey: "00000000-0000-0000-0000-000000000555", changes: { status: "deleted" }, reasonCode: "other" }],
+    ["invalid assignee ID", { caseId: CASE_ID, requestKey: "00000000-0000-0000-0000-000000000555", changes: { assigneeUserId: "bad" }, reasonCode: "other" }],
+    ["invalid reason", { caseId: CASE_ID, requestKey: "00000000-0000-0000-0000-000000000555", changes: { status: "closed" }, reasonCode: "notes" }],
   ])("rejects %s before the database call", async (_label, input) => {
     await expect(updateSupportCase(input as Parameters<typeof updateSupportCase>[0])).rejects.toThrow();
     expect(rpc).not.toHaveBeenCalled();
@@ -142,7 +145,7 @@ describe("support case server actions", () => {
     ]);
   });
 
-  it("loads append-only history with actor identity", async () => {
+  it("loads a bounded append-only history page with actor identity", async () => {
     from.mockImplementation((table: string) => table === "support_case_events"
       ? queryBuilder({ data: [{
         id: "00000000-0000-0000-0000-000000000444",
@@ -156,8 +159,36 @@ describe("support case server actions", () => {
       }], error: null })
       : queryBuilder({ data: [], error: null }));
 
-    await expect(listSupportCaseEvents(CASE_ID)).resolves.toMatchObject([
-      { case_id: CASE_ID, actor: { name: "Founder" }, new_values: { status: "open" } },
-    ]);
+    await expect(listSupportCaseEvents(CASE_ID)).resolves.toMatchObject({
+      data: [{ case_id: CASE_ID, actor: { name: "Founder" }, new_values: { status: "open" } }],
+      hasMore: false,
+    });
+  });
+
+  it("requests only one bounded cursor page and signals older events", async () => {
+    const events = Array.from({ length: 51 }, (_, index) => ({
+      id: `00000000-0000-0000-0000-${String(index + 1000).padStart(12, "0")}`,
+      case_id: CASE_ID,
+      actor_user_id: null,
+      event_type: "updated",
+      reason_code: "other",
+      old_values: null,
+      new_values: {},
+      created_at: "2026-01-01T00:00:00Z",
+    }));
+    const builder = queryBuilder({ data: events, error: null });
+    from.mockReturnValue(builder);
+
+    const cursor = { createdAt: "2026-01-01T00:00:00.123456+00:00", id: "00000000-0000-0000-0000-000000000999" };
+    const result = await listSupportCaseEvents(CASE_ID, cursor);
+    expect(result.data).toHaveLength(50);
+    expect(result.hasMore).toBe(true);
+    expect(builder.range).toHaveBeenCalledWith(0, 50);
+    expect(builder.or).toHaveBeenCalledWith("created_at.lt.2026-01-01T00:00:00.123456+00:00,and(created_at.eq.2026-01-01T00:00:00.123456+00:00,id.lt.00000000-0000-0000-0000-000000000999)");
+  });
+
+  it("rejects malformed history cursors before querying", async () => {
+    await expect(listSupportCaseEvents(CASE_ID, { createdAt: "not-a-date", id: "bad" })).rejects.toThrow("Invalid support case history cursor.");
+    expect(from).not.toHaveBeenCalled();
   });
 });

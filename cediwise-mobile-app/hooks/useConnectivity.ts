@@ -1,9 +1,6 @@
 import { combineConnectivity } from "@/utils/connectivityState";
-import { isOnline } from "@/utils/connectivity";
+import { probeBackend, subscribeBackendReachable } from "@/utils/connectivityProbe";
 import { useEffect, useRef, useState } from "react";
-
-/** Backend probe cadence. Short enough that a dropped server is noticed quickly. */
-const PROBE_INTERVAL_MS = 10_000;
 
 /**
  * Subscribe to connectivity. `isConnected` is true only when the device has a
@@ -18,26 +15,19 @@ export function useConnectivity(): { isConnected: boolean | null } {
   useEffect(() => {
     mountedRef.current = true;
     let sub: { remove: () => void } | undefined;
-    let probeTimer: ReturnType<typeof setInterval> | undefined;
-
-    const probe = async () => {
-      try {
-        const reachable = await isOnline();
-        if (mountedRef.current) setBackendReachable(reachable);
-      } catch {
-        if (mountedRef.current) setBackendReachable(false);
-      }
-    };
-
-    const startProbing = () => {
-      void probe();
-      probeTimer = setInterval(probe, PROBE_INTERVAL_MS);
-    };
+    const unsubscribe = subscribeBackendReachable((reachable) => {
+      if (mountedRef.current) setBackendReachable(reachable);
+    });
 
     try {
       const NetInfo = require("@react-native-community/netinfo").default;
+      let wasOffline = false;
       sub = NetInfo.addEventListener((s: { isConnected?: boolean }) => {
-        if (mountedRef.current) setDeviceOnline(s?.isConnected ?? false);
+        const connected = s?.isConnected ?? false;
+        if (mountedRef.current) setDeviceOnline(connected);
+        // Recheck the backend as soon as the network returns.
+        if (connected && wasOffline) void probeBackend();
+        wasOffline = !connected;
       });
       NetInfo.fetch()
         .then((s: { isConnected?: boolean }) => {
@@ -50,12 +40,10 @@ export function useConnectivity(): { isConnected: boolean | null } {
       // NetInfo unavailable (e.g. Expo Go): the backend probe alone decides.
       if (mountedRef.current) setDeviceOnline(null);
     }
-    startProbing();
-
     return () => {
       mountedRef.current = false;
       sub?.remove?.();
-      if (probeTimer) clearInterval(probeTimer);
+      unsubscribe();
     };
   }, []);
 

@@ -9,6 +9,7 @@ import {
   updateSupportCase,
   type SupportCaseAssignee,
   type SupportCaseEvent,
+  type SupportCaseHistoryCursor,
   type SupportCaseRecord,
   type SupportCaseStatus,
 } from "@/lib/actions/support-cases";
@@ -35,12 +36,16 @@ type Props = {
 
 const selectClass = "h-9 rounded-md border bg-background px-2 text-sm";
 
-function valueSummary(values: Record<string, unknown> | null) {
+function valueSummary(values: Record<string, unknown> | null, assignees: SupportCaseAssignee[]) {
   if (!values) return "";
   return [
     typeof values.status === "string" ? `Status: ${values.status}` : null,
     typeof values.priority === "string" ? `Priority: ${values.priority}` : null,
-    Object.hasOwn(values, "assigneeUserId") ? `Assignee: ${values.assigneeUserId ? "set" : "unassigned"}` : null,
+    Object.hasOwn(values, "assigneeUserId") ? `Assignee: ${typeof values.assigneeUserId === "string"
+      ? assignees.find((assignee) => assignee.id === values.assigneeUserId)?.name
+        || assignees.find((assignee) => assignee.id === values.assigneeUserId)?.email
+        || values.assigneeUserId.slice(0, 8)
+      : "unassigned"}` : null,
   ].filter(Boolean).join(" · ");
 }
 
@@ -209,8 +214,13 @@ function SupportCaseRow({
   const [assigneeUserId, setAssigneeUserId] = useState(item.assignee_user_id ?? "");
   const [reasonCode, setReasonCode] = useState("support_request");
   const [events, setEvents] = useState<SupportCaseEvent[] | null>(null);
+  const [updateRequestKeys, setUpdateRequestKeys] = useState<Record<string, string>>({});
+  const [hasMoreEvents, setHasMoreEvents] = useState(false);
+  const [historyCursor, setHistoryCursor] = useState<SupportCaseHistoryCursor | null>(null);
   const [loadingEvents, setLoadingEvents] = useState(false);
+  const [loadingOlderEvents, setLoadingOlderEvents] = useState(false);
   const [isPending, startTransition] = useTransition();
+  const historyId = `support-case-history-${item.id}`;
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,12 +233,34 @@ function SupportCaseRow({
       onError("Choose a case value to change.");
       return;
     }
+    const requestIdentity = JSON.stringify({ caseId: item.id, updatedAt: item.updated_at, changes, reasonCode });
     startTransition(async () => {
+      let storageKey: string | null = null;
+      let requestKey = updateRequestKeys[requestIdentity] ?? crypto.randomUUID();
       try {
+        try {
+          const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(requestIdentity));
+          const digestHex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+          storageKey = `cediwise-support-update:${digestHex}`;
+          requestKey = sessionStorage.getItem(storageKey) ?? requestKey;
+          sessionStorage.setItem(storageKey, requestKey);
+        } catch {
+          // Keep the retry key in memory if Web Crypto or session storage is unavailable.
+        }
+        setUpdateRequestKeys((current) => ({ ...current, [requestIdentity]: requestKey }));
         await updateSupportCase({
           caseId: item.id,
+          requestKey,
           changes,
           reasonCode,
+        });
+        if (storageKey) {
+          try { sessionStorage.removeItem(storageKey); } catch { /* Browser storage may be unavailable. */ }
+        }
+        setUpdateRequestKeys((current) => {
+          const next = { ...current };
+          delete next[requestIdentity];
+          return next;
         });
         onRefresh();
       } catch (cause) {
@@ -238,14 +270,41 @@ function SupportCaseRow({
   }
 
   async function loadHistory() {
-    if (events) return;
+    onError(null);
+    if (events) {
+      setEvents(null);
+      setHasMoreEvents(false);
+      setHistoryCursor(null);
+      return;
+    }
     setLoadingEvents(true);
     try {
-      setEvents(await listSupportCaseEvents(item.id));
+      const result = await listSupportCaseEvents(item.id);
+      setEvents(result.data);
+      setHasMoreEvents(result.hasMore);
+      const lastEvent = result.data.at(-1);
+      setHistoryCursor(result.hasMore && lastEvent ? { createdAt: lastEvent.created_at, id: lastEvent.id } : null);
     } catch (cause) {
       onError(cause instanceof Error ? cause.message : "Could not load case history.");
     } finally {
       setLoadingEvents(false);
+    }
+  }
+
+  async function loadOlderHistory() {
+    if (loadingOlderEvents) return;
+    onError(null);
+    setLoadingOlderEvents(true);
+    try {
+      const result = await listSupportCaseEvents(item.id, historyCursor ?? undefined);
+      setEvents((current) => current ? [...current, ...result.data] : result.data);
+      setHasMoreEvents(result.hasMore);
+      const lastEvent = result.data.at(-1);
+      setHistoryCursor(result.hasMore && lastEvent ? { createdAt: lastEvent.created_at, id: lastEvent.id } : null);
+    } catch (cause) {
+      onError(cause instanceof Error ? cause.message : "Could not load older case history.");
+    } finally {
+      setLoadingOlderEvents(false);
     }
   }
 
@@ -270,32 +329,37 @@ function SupportCaseRow({
       <td className="px-3 py-3">{SUPPORT_CASE_REASON_LABELS[item.reason_code]}</td>
       <td className="min-w-72 px-3 py-3">
         <form onSubmit={save} className="flex flex-wrap gap-2">
-          <select className={selectClass} aria-label="Case status" value={status} onChange={(event) => setStatus(event.target.value as SupportCaseStatus)}>
+          <select className={selectClass} aria-label={`Case ${item.id.slice(0, 8)} status`} value={status} onChange={(event) => setStatus(event.target.value as SupportCaseStatus)}>
             {SUPPORT_CASE_STATUSES.map((value) => <option key={value} value={value}>{value.replaceAll("_", " ")}</option>)}
           </select>
-          <select className={selectClass} aria-label="Case priority" value={priority} onChange={(event) => setPriority(event.target.value)}>
+          <select className={selectClass} aria-label={`Case ${item.id.slice(0, 8)} priority`} value={priority} onChange={(event) => setPriority(event.target.value)}>
             {SUPPORT_CASE_PRIORITIES.map((value) => <option key={value} value={value}>{value}</option>)}
           </select>
-          <select className={selectClass} aria-label="Case assignee" value={assigneeUserId} onChange={(event) => setAssigneeUserId(event.target.value)}>
+          <select className={selectClass} aria-label={`Case ${item.id.slice(0, 8)} assignee`} value={assigneeUserId} onChange={(event) => setAssigneeUserId(event.target.value)}>
             <option value="">Unassigned</option>
             {assignees.map((assignee) => <option key={assignee.id} value={assignee.id}>{assignee.name || assignee.email || assignee.id.slice(0, 8)}</option>)}
           </select>
-          <select className={selectClass} aria-label="Change reason" value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}>
+          <select className={selectClass} aria-label={`Case ${item.id.slice(0, 8)} change reason`} value={reasonCode} onChange={(event) => setReasonCode(event.target.value)}>
             {SUPPORT_CASE_REASON_CODES.map((value) => <option key={value} value={value}>{SUPPORT_CASE_REASON_LABELS[value]}</option>)}
           </select>
           <Button type="submit" size="sm" variant="outline" disabled={isPending}>{isPending ? "Saving…" : "Save change"}</Button>
         </form>
         <div className="mt-2">
-          <button type="button" className="text-xs underline underline-offset-4" onClick={loadHistory}>
-            {loadingEvents ? "Loading history…" : events ? `History (${events.length})` : "Load history"}
+          <button type="button" className="text-xs underline underline-offset-4" onClick={loadHistory} disabled={loadingEvents || loadingOlderEvents} aria-expanded={Boolean(events)} aria-controls={historyId}>
+            {loadingEvents ? "Loading history…" : events ? `Hide history (${events.length})` : "Load history"}
           </button>
+          <div id={historyId} hidden={!events} role="region" aria-label={`History for case ${item.id.slice(0, 8)}`}>
           {events ? <ol className="mt-2 space-y-2 text-xs text-muted-foreground">
             {events.map((event) => <li key={event.id} className="border-l pl-2">
-              <div>{event.event_type === "created" ? "Case opened" : valueSummary(event.new_values)}</div>
+              <div>{event.event_type === "created" ? "Case opened" : valueSummary(event.new_values, assignees)}</div>
               <div>{SUPPORT_CASE_REASON_LABELS[event.reason_code]} · {event.actor?.name || event.actor?.email || "Former admin"} · {new Date(event.created_at).toLocaleString("en-GB", { timeZone: "Africa/Accra" })}</div>
-              {event.event_type === "updated" ? <div>Before: {valueSummary(event.old_values)}</div> : null}
+              {event.event_type === "updated" ? <div>Before: {valueSummary(event.old_values, assignees)}</div> : null}
             </li>)}
           </ol> : null}
+          {events && hasMoreEvents ? <button type="button" className="mt-2 text-xs underline underline-offset-4" onClick={loadOlderHistory} disabled={loadingOlderEvents}>
+            {loadingOlderEvents ? "Loading older history…" : "Load older history"}
+          </button> : null}
+          </div>
         </div>
       </td>
     </tr>

@@ -1,5 +1,6 @@
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import type { User } from "@supabase/supabase-js";
 
 /**
@@ -24,6 +25,7 @@ export async function listAllAuthUsersWithAdmin(
 
 /** One paginated scan per request for dashboard metrics that need every user. */
 export const getCachedAuthUsers = cache(async (): Promise<User[]> => {
+  await requireAdminActionUser();
   const admin = createAdminClient();
   return listAllAuthUsersWithAdmin(admin);
 });

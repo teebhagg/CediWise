@@ -11,8 +11,11 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 vi.mock("@/lib/auth", () => ({ isAdmin }));
 vi.mock("@/lib/admin-action-auth", () => ({ requireAdminActionUser }));
-vi.mock("@/lib/data/auth-users", () => ({ getCachedAuthUsers: vi.fn() }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("@/lib/data/auth-users", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/data/auth-users")>()),
+  getCachedAuthUsers: vi.fn(),
+}));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn(), unstable_cache: (fn: unknown) => fn }));
 
 import {
   fetchCompletionsByDay,

@@ -1,6 +1,6 @@
 "use server";
 
-import { getCachedAuthUsers } from "@/lib/data/auth-users";
+import { getDashboardUserStats } from "@/lib/data/dashboard-user-stats";
 import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type {
@@ -17,11 +17,12 @@ export async function fetchDashboardKpis(): Promise<DashboardKpis> {
   await requireAdminActionUser();
   try {
     const admin = createAdminClient();
-    const users = await getCachedAuthUsers();
     const weekAgo = new Date();
     weekAgo.setDate(weekAgo.getDate() - 7);
 
-    const [lessonsRes, progressRes, feedbackRes] = await Promise.all([
+    const [stats, lessonsRes, progressRes, feedbackRes] = await Promise.all([
+      // A failed stats read must not take the other counts down with it.
+      getDashboardUserStats().catch(() => null),
       admin.from("lessons").select("id", { count: "exact", head: true }),
       admin
         .from("user_lesson_progress")
@@ -37,7 +38,7 @@ export async function fetchDashboardKpis(): Promise<DashboardKpis> {
     const completionsThisWeek = progressRes.count ?? 0;
 
     return {
-      usersCount: users.length,
+      usersCount: stats?.totalUsers ?? 0,
       lessonsCount: lessonsRes.count ?? 0,
       completionsThisWeek,
       pendingFeedback: feedbackRes.count ?? 0,
@@ -163,45 +164,14 @@ export async function fetchCompletionsByModule(): Promise<CompletionsByModule> {
 export async function fetchUserMetrics(): Promise<UserMetrics> {
   await requireAdminActionUser();
   try {
-    const admin = createAdminClient();
-    const now = new Date();
-    const weekAgo = new Date(now);
-    weekAgo.setDate(weekAgo.getDate() - 7);
-    const monthAgo = new Date(now);
-    monthAgo.setDate(monthAgo.getDate() - 30);
-
-    const users = await getCachedAuthUsers();
-    const userIds = users.map((u) => u.id);
-    const totalUsers = userIds.length;
-
-    const { data: profiles } = await admin
-      .from("profiles")
-      .select("id, setup_completed")
-      .in("id", userIds);
-
-    const profileRows = profiles ?? [];
-    const profileIds = new Set(profileRows.map((p) => p.id));
-    const setupCompletedIds = new Set(
-      profileRows
-        .filter((p) => (p as { setup_completed?: boolean }).setup_completed)
-        .map((p) => p.id)
-    );
-
-    let newUsersThisWeek = 0;
-    let newUsersThisMonth = 0;
-    for (const u of users) {
-      const created = new Date(u.created_at);
-      if (created >= weekAgo) newUsersThisWeek++;
-      if (created >= monthAgo) newUsersThisMonth++;
-    }
-
+    const stats = await getDashboardUserStats();
     return {
-      totalUsers,
-      usersWithProfiles: profileIds.size,
-      usersWithoutProfiles: totalUsers - profileIds.size,
-      newUsersThisWeek,
-      newUsersThisMonth,
-      setupCompletedCount: setupCompletedIds.size,
+      totalUsers: stats.totalUsers,
+      usersWithProfiles: stats.usersWithProfiles,
+      usersWithoutProfiles: stats.totalUsers - stats.usersWithProfiles,
+      newUsersThisWeek: stats.newUsersThisWeek,
+      newUsersThisMonth: stats.newUsersThisMonth,
+      setupCompletedCount: stats.setupCompletedCount,
     };
   } catch {
     return {
@@ -220,26 +190,17 @@ export async function fetchRegistrationsByDay(
 ): Promise<RegistrationsByDay> {
   await requireAdminActionUser();
   try {
-    const users = await getCachedAuthUsers();
+    const { signupsByDay } = await getDashboardUserStats();
     const start = new Date();
     start.setDate(start.getDate() - days);
     start.setHours(0, 0, 0, 0);
 
-    const byDate = new Map<string, number>();
-    for (let i = 0; i < days; i++) {
+    return Array.from({ length: days }, (_, i) => {
       const d = new Date(start);
       d.setDate(d.getDate() + i);
-      byDate.set(d.toISOString().slice(0, 10), 0);
-    }
-    for (const u of users) {
-      const date = u.created_at?.slice(0, 10);
-      if (date && byDate.has(date)) {
-        byDate.set(date, (byDate.get(date) ?? 0) + 1);
-      }
-    }
-    return Array.from(byDate.entries())
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([date, count]) => ({ date, count }));
+      const date = d.toISOString().slice(0, 10);
+      return { date, count: signupsByDay[date] ?? 0 };
+    });
   } catch {
     return [];
   }
@@ -284,44 +245,13 @@ export async function fetchProfileBreakdown(): Promise<ProfileBreakdown> {
 export async function fetchRecentUsers(limit = 10): Promise<RecentUser[]> {
   await requireAdminActionUser();
   try {
-    const admin = createAdminClient();
-    const allUsers = await getCachedAuthUsers();
-    const users = [...allUsers]
-      .sort(
-        (a, b) =>
-          new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-      )
-      .slice(0, limit);
-    const userIds = users.map((u) => u.id);
-    const { data: profiles } = await admin
-      .from("profiles")
-      .select("id, setup_completed")
-      .in("id", userIds);
-    const profileMap = new Map(
-      (profiles ?? []).map((p) => [
-        p.id,
-        {
-          setupCompleted: !!(p as { setup_completed?: boolean })
-            .setup_completed,
-        },
-      ])
+    // Personal data: never put this behind a cross-request cache.
+    const { data, error } = await createAdminClient().rpc(
+      "admin_dashboard_recent_users",
+      { p_limit: limit }
     );
-    return users.map((u) => {
-      const p = profileMap.get(u.id);
-      const meta = (u as { user_metadata?: Record<string, unknown> })
-        .user_metadata;
-      const name =
-        (meta?.full_name as string) ?? (meta?.name as string) ?? null;
-      return {
-        id: u.id,
-        email: u.email ?? null,
-        phone: u.phone ?? null,
-        name: name ?? null,
-        hasProfile: !!p,
-        setupCompleted: p?.setupCompleted ?? false,
-        createdAt: u.created_at,
-      };
-    });
+    if (error) throw error;
+    return (data ?? []) as RecentUser[];
   } catch {
     return [];
   }

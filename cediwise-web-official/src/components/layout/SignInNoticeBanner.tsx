@@ -3,7 +3,7 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { getAuthSunsetPhase } from '@/lib/authSunset'
+import { getAuthSunsetPhase, isAuthSunsetReleaseEnabled } from '@/lib/authSunset'
 
 const DISMISS_STORAGE_KEY = 'cediwise:sign-in-notice-dismissed'
 
@@ -59,7 +59,11 @@ export function SignInNoticeBanner() {
   return (
     <div ref={bannerRef} className="fixed inset-x-0 top-0 z-[60] border-b border-emerald-500/25 bg-emerald-950/95 backdrop-blur-md" role="region" aria-label="CediWise sign-in notice">
       <div className="mx-auto flex max-w-7xl items-center gap-3 px-4 py-2.5 text-center text-sm text-emerald-50 sm:px-6 sm:py-3">
-        <span className="min-w-0 flex-1">Phone sign-in ends 1 February 2027. Use Google or Apple.</span>
+        <span className="min-w-0 flex-1">
+          {isAuthSunsetReleaseEnabled()
+            ? 'Phone sign-in ends 1 February 2027. Use Google or Apple.'
+            : 'Phone sign-in is changing from 1 February 2027.'}
+        </span>
         <Link
           to="/sign-in-changes"
           className="shrink-0 font-medium text-white underline decoration-emerald-400/70 underline-offset-2 hover:text-emerald-100"

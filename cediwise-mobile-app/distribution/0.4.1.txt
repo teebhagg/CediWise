@@ -1,0 +1,4 @@
+CediWise 0.4.1
+
+• Cleaner sign-in screen.
+• Fixed the billing period being cut off on the upgrade screen when a price is unavailable.

@@ -1,7 +1,7 @@
 {
   "name": "cediwise-mobile-app",
   "main": "expo-router/entry",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "scripts": {
     "postinstall": "patch-package",
     "start": "expo start",
@@ -72,6 +72,7 @@
     "expo-store-review": "~57.0.3",
     "expo-symbols": "~57.0.3",
     "expo-system-ui": "~57.0.4",
+    "expo-updates": "~57.0.29",
     "expo-vector-icons": "^10.0.1",
     "expo-video": "~57.0.5",
     "expo-web-browser": "~57.0.3",

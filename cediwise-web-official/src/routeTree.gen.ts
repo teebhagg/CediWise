@@ -21,7 +21,6 @@ import { Route as FinancialLiteracyRouteImport } from './routes/financial-litera
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ReportRouteImport } from './routes/report'
-import { Route as SignInChangesRouteImport } from './routes/sign-in-changes'
 import { Route as SmeLedgerRouteImport } from './routes/sme-ledger'
 import { Route as SpendingInsightsRouteImport } from './routes/spending-insights'
 import { Route as TermsRouteImport } from './routes/terms'
@@ -91,11 +90,6 @@ const ReportRoute = ReportRouteImport.update({
   path: '/report',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SignInChangesRoute = SignInChangesRouteImport.update({
-  id: '/sign-in-changes',
-  path: '/sign-in-changes',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const SmeLedgerRoute = SmeLedgerRouteImport.update({
   id: '/sme-ledger',
   path: '/sme-ledger',
@@ -152,7 +146,6 @@ export interface FileRoutesByFullPath {
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
-  '/sign-in-changes': typeof SignInChangesRoute
   '/sme-ledger': typeof SmeLedgerRoute
   '/spending-insights': typeof SpendingInsightsRoute
   '/terms': typeof TermsRoute
@@ -175,7 +168,6 @@ export interface FileRoutesByTo {
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
-  '/sign-in-changes': typeof SignInChangesRoute
   '/sme-ledger': typeof SmeLedgerRoute
   '/spending-insights': typeof SpendingInsightsRoute
   '/terms': typeof TermsRoute
@@ -199,7 +191,6 @@ export interface FileRoutesById {
   '/pricing': typeof PricingRoute
   '/privacy': typeof PrivacyRoute
   '/report': typeof ReportRoute
-  '/sign-in-changes': typeof SignInChangesRoute
   '/sme-ledger': typeof SmeLedgerRoute
   '/spending-insights': typeof SpendingInsightsRoute
   '/terms': typeof TermsRoute
@@ -224,7 +215,6 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/privacy'
     | '/report'
-    | '/sign-in-changes'
     | '/sme-ledger'
     | '/spending-insights'
     | '/terms'
@@ -247,7 +237,6 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/privacy'
     | '/report'
-    | '/sign-in-changes'
     | '/sme-ledger'
     | '/spending-insights'
     | '/terms'
@@ -270,7 +259,6 @@ export interface FileRouteTypes {
     | '/pricing'
     | '/privacy'
     | '/report'
-    | '/sign-in-changes'
     | '/sme-ledger'
     | '/spending-insights'
     | '/terms'
@@ -294,7 +282,6 @@ export interface RootRouteChildren {
   PricingRoute: typeof PricingRoute
   PrivacyRoute: typeof PrivacyRoute
   ReportRoute: typeof ReportRoute
-  SignInChangesRoute: typeof SignInChangesRoute
   SmeLedgerRoute: typeof SmeLedgerRoute
   SpendingInsightsRoute: typeof SpendingInsightsRoute
   TermsRoute: typeof TermsRoute
@@ -391,13 +378,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ReportRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sign-in-changes': {
-      id: '/sign-in-changes'
-      path: '/sign-in-changes'
-      fullPath: '/sign-in-changes'
-      preLoaderRoute: typeof SignInChangesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/sme-ledger': {
       id: '/sme-ledger'
       path: '/sme-ledger'
@@ -470,7 +450,6 @@ const rootRouteChildren: RootRouteChildren = {
   PricingRoute: PricingRoute,
   PrivacyRoute: PrivacyRoute,
   ReportRoute: ReportRoute,
-  SignInChangesRoute: SignInChangesRoute,
   SmeLedgerRoute: SmeLedgerRoute,
   SpendingInsightsRoute: SpendingInsightsRoute,
   TermsRoute: TermsRoute,

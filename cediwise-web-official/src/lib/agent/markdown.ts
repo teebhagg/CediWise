@@ -1,4 +1,5 @@
 import aboutMd from './content/about.md?raw'
+import announcementsMd from './content/announcements.md?raw'
 import budgetingToolMd from './content/budgeting-tool.md?raw'
 import contactMd from './content/contact.md?raw'
 import debtDashboardMd from './content/debt-dashboard.md?raw'
@@ -10,6 +11,7 @@ import smeLedgerMd from './content/sme-ledger.md?raw'
 import spendingInsightsMd from './content/spending-insights.md?raw'
 import termsMd from './content/terms.md?raw'
 import tryCalculatorMd from './content/try-salary-calculator.md?raw'
+import { getAuthSunsetPhase } from '@/lib/authSunset'
 import { SITE_URL } from '@/lib/seo'
 import {
   CEDIWISE_ANDROID_PLAY_STORE_URL,
@@ -137,9 +139,22 @@ Budgeting, debt tracking, and the SME ledger need an account in the CediWise app
 `
 }
 
+function announcementsMarkdown(): string {
+  if (getAuthSunsetPhase() !== 'otp-retired') return announcementsMd
+  return `# Phone sign-in has ended
+
+Only Google and Apple sign-in work now.
+
+## If you sign in with your phone
+
+If Google or Apple is already connected to your account, sign in with it. Otherwise, email joshua.ansah@cediwise.app for help with your account.
+`
+}
+
 const MARKDOWN_PAGES: Record<string, () => string> = {
   '/': homeMarkdown,
   '/pricing': pricingMarkdown,
+  '/announcements': announcementsMarkdown,
   '/about': () => aboutMd,
   '/contact': () => contactMd,
   '/privacy': () => privacyMd,

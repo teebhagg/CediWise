@@ -30,3 +30,9 @@ export const getDashboardUserStats = cache(async () => {
   await requireAdminActionUser();
   return readStats();
 });
+
+/** For the home page: a failed read hides trends instead of failing the page. */
+export const getDashboardUserStatsOrNull = async () => {
+  await requireAdminActionUser();
+  return getDashboardUserStats().catch(() => null);
+};

@@ -16,6 +16,7 @@ import {
   fetchRegistrationsByDay,
   fetchUserMetrics,
 } from "@/lib/actions/dashboard";
+import { getDashboardUserStatsOrNull } from "@/lib/data/dashboard-user-stats";
 
 const today = new Date().toISOString().slice(0, 10);
 const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
@@ -69,5 +70,12 @@ describe("dashboard user numbers", () => {
     await expect(fetchRecentUsers(5)).resolves.toEqual([{ id: "u1" }]);
     expect(rpc).toHaveBeenCalledWith("admin_dashboard_recent_users", { p_limit: 5 });
     expect(listUsers).not.toHaveBeenCalled();
+  });
+
+  it("returns null when the stats RPC fails, but still denies non-admins", async () => {
+    rpc.mockResolvedValue({ data: null, error: new Error("function does not exist") });
+    await expect(getDashboardUserStatsOrNull()).resolves.toBeNull();
+    requireAdminActionUser.mockRejectedValue(new Error("Unauthorized"));
+    await expect(getDashboardUserStatsOrNull()).rejects.toThrow("Unauthorized");
   });
 });

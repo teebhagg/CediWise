@@ -22,7 +22,7 @@ import {
   fetchRecentUsers,
   fetchRegistrationsByDay,
 } from "@/lib/actions/dashboard";
-import { getDashboardUserStats } from "@/lib/data/dashboard-user-stats";
+import { getDashboardUserStatsOrNull } from "@/lib/data/dashboard-user-stats";
 import {
   fetchTierDistribution,
   fetchSubscriptionActivityByDay,
@@ -220,13 +220,15 @@ async function PrimaryKpisCards() {
   const [metrics, kpis, stats] = await Promise.all([
     getCachedUserMetrics(),
     getCachedDashboardKpis(),
-    getDashboardUserStats(),
+    getDashboardUserStatsOrNull(),
   ]);
-  const newWeekTrend = {
-    change: stats.newUsersThisWeek - stats.newUsersPreviousWeek,
-    periodLabel: "vs prior week",
-    polarity: "higher_is_better" as const,
-  };
+  const newWeekTrend = stats
+    ? {
+        change: stats.newUsersThisWeek - stats.newUsersPreviousWeek,
+        periodLabel: "vs prior week",
+        polarity: "higher_is_better" as const,
+      }
+    : undefined;
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
@@ -265,14 +267,16 @@ async function SecondaryMetricsCards() {
   const [metrics, kpis, stats, completionsWow] = await Promise.all([
     getCachedUserMetrics(),
     getCachedDashboardKpis(),
-    getDashboardUserStats(),
+    getDashboardUserStatsOrNull(),
     getCompletionsWeekOverWeek(),
   ]);
-  const monthTrend = {
-    change: stats.newUsersThisMonth - stats.newUsersPreviousMonth,
-    periodLabel: "vs prior 30 days",
-    polarity: "higher_is_better" as const,
-  };
+  const monthTrend = stats
+    ? {
+        change: stats.newUsersThisMonth - stats.newUsersPreviousMonth,
+        periodLabel: "vs prior 30 days",
+        polarity: "higher_is_better" as const,
+      }
+    : undefined;
   const completionsTrend = {
     change: completionsWow.current - completionsWow.previous,
     periodLabel: "vs prior week",

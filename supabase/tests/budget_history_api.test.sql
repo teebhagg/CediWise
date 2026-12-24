@@ -74,7 +74,7 @@ update public.income_sources set amount=200 where id=pg_temp.key('income-a');
 select throws_ok($$select public.insert_budget_rollover_deposit(public.read_budget_history_revision(),
   (select revision from pgtap_stale_income_revision),pg_temp.key('rollover-stale-income'),
   pg_temp.key('cycle-half-cent'),98,100)$$,
-  '40001','income changed while verifying the rollover','stale income revision is rejected even with fresh history revision');
+  'PGRST','{"code":"40001","message":"income changed while verifying the rollover","details":null,"hint":null}','stale income revision is rejected even with fresh history revision');
 select pg_temp.make_cycle('A','cycle-delete-rollover','2027-01-01');
 select is((public.insert_budget_rollover_deposit(public.read_budget_history_revision(),
   (select revision from public.read_budget_rollover_income_revision()),
@@ -85,10 +85,10 @@ select is((select source_cycle_id from public.vault_deposits where id=pg_temp.ke
   null::uuid,'foreign-key cycle deletion still preserves the vault entry');
 select throws_ok($$select public.insert_budget_rollover_deposit(5,(select revision from public.read_budget_rollover_income_revision()),
   pg_temp.key('rollover-stale'),pg_temp.key('cycle-a'),98,100)$$,
-  '40001','budget history revision changed','rollover rejects a stale history revision');
+  'PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','rollover rejects a stale history revision');
 select throws_ok($$select public.insert_budget_rollover_deposit(public.read_budget_history_revision(),(select revision from public.read_budget_rollover_income_revision()),
   pg_temp.key('rollover-wrong'),pg_temp.key('cycle-a'),99,100)$$,
-  '40001','rollover amount does not match current cycle spending','rollover rejects mismatched cycle totals');
+  'PGRST','{"code":"40001","message":"rollover amount does not match current cycle spending","details":null,"hint":null}','rollover rejects mismatched cycle totals');
 select is((select categories->0->>'name' from public.read_budget_history_setup(public.read_budget_history_revision())), 'Home Food & Drink', 'setup returns current category');
 select is((select cycles->0->>'id' from public.read_budget_history_setup(public.read_budget_history_revision())), pg_temp.key('cycle-a')::text, 'setup returns own cycle');
 
@@ -123,7 +123,7 @@ select throws_ok($$select public.read_budget_history_page(p_cursor_id=>pg_temp.k
 select throws_ok($$select public.read_budget_history_page(p_window_start=>now())$$,
   '22023','invalid budget history range','unpaired dates rejected');
 select throws_ok($$select public.read_budget_history_page(p_expected_revision=>5,p_search=>'absent')$$,
-  '40001','budget history revision changed','stale revision rejected even if no rows match');
+  'PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','stale revision rejected even if no rows match');
 
 create temporary table pgtap_before_category_delete as select public.read_budget_history_revision() as revision;
 delete from public.budget_categories where id=pg_temp.key('cat-a');
@@ -131,7 +131,7 @@ select is(public.read_budget_history_revision(),(select revision+2 from pgtap_be
 select ok(exists (select 1 from public.read_budget_history_page(p_search=>'uncategorized') page,
     lateral jsonb_array_elements(page.rows) row where row->>'id'=pg_temp.key('tx-a')::text),
   'deleted category searches as Uncategorized');
-select throws_ok('select public.read_budget_history_months(6)','40001','budget history revision changed','stale month metadata rejected');
+select throws_ok('select public.read_budget_history_months(6)','PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','stale month metadata rejected');
 create temporary table pgtap_before_transaction_delete as select public.read_budget_history_revision() as revision;
 delete from public.budget_transactions where id=pg_temp.key('tx-a');
 select is(public.read_budget_history_revision(),(select revision+1 from pgtap_before_transaction_delete),'transaction delete advances revision');
@@ -218,11 +218,11 @@ select is((select months from public.read_budget_history_months(p_search=>'union
 create temporary table captured_revision as select public.read_budget_history_revision() as value;
 update public.budget_cycles set payday_day=3 where id=pg_temp.key('cycle-a');
 select throws_ok('select public.read_budget_history_page(p_expected_revision=>(select value from captured_revision))',
-  '40001','budget history revision changed','cycle change invalidates setup before first page');
+  'PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','cycle change invalidates setup before first page');
 select throws_ok('select public.read_budget_history_rows((select value from captured_revision),array[]::uuid[])',
-  '40001','budget history revision changed','stale ID lookup cannot confirm an empty result');
+  'PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','stale ID lookup cannot confirm an empty result');
 select throws_ok('select public.read_budget_history_setup((select value from captured_revision))',
-  '40001','budget history revision changed','stale setup rejected');
+  'PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','stale setup rejected');
 
 insert into public.budget_categories(id,user_id,cycle_id,bucket,name)
 values(pg_temp.key('new-cat'),pg_temp.key('A'),pg_temp.key('cycle-a'),'needs','old-search-label');
@@ -261,7 +261,7 @@ update public.budget_transactions set category_id=pg_temp.key('new-cat') where i
 update captured_revision set value=public.read_budget_history_revision();
 update public.budget_categories set name='new-search-label' where id=pg_temp.key('new-cat');
 select throws_ok($$select public.read_budget_history_page(p_expected_revision=>(select value from captured_revision),
-  p_search=>'old-search-label')$$,'40001','budget history revision changed','renaming a category invalidates search pagination');
+  p_search=>'old-search-label')$$,'PGRST','{"code":"40001","message":"budget history revision changed","details":null,"hint":null}','renaming a category invalidates search pagination');
 
 -- Task 2 uses literal expected results from the independent mobile implementation.
 select is((select total from public.read_budget_month_totals('2026-11-01',null,'boundary/1000/')),1000::numeric,
@@ -338,9 +338,9 @@ select is((select cycles->0->>'total' from public.read_budget_cycle_totals(array
 select is((select cycles from public.read_budget_cycle_totals(array[]::uuid[])),'[]'::jsonb,'empty cycle scope is explicit');
 select throws_ok($$select public.read_budget_cycle_totals(array[pg_temp.key('cycle-a')])$$,'22023',null,
   'foreign cycle IDs cannot produce a successful zero total');
-select throws_ok($$select public.read_budget_cycle_totals(array[]::uuid[],0)$$,'40001',null,'stale empty cycle total rejected');
-select throws_ok($$select public.read_budget_month_totals('2001-01-01',0)$$,'40001',null,'stale empty month total rejected');
-select throws_ok($$select public.read_budget_insights('1W','auto',0)$$,'40001',null,'stale insights rejected');
+select throws_ok($$select public.read_budget_cycle_totals(array[]::uuid[],0)$$,'PGRST',null,'stale empty cycle total rejected');
+select throws_ok($$select public.read_budget_month_totals('2001-01-01',0)$$,'PGRST',null,'stale empty month total rejected');
+select throws_ok($$select public.read_budget_insights('1W','auto',0)$$,'PGRST',null,'stale insights rejected');
 select throws_ok($$select public.read_budget_insights('3M')$$,'22023',null,'unknown insights range rejected');
 select throws_ok($$select public.read_budget_insights('1Y','cycle')$$,'22023',null,'invalid granularity rejected');
 select is((select revision from public.read_budget_insights('1W')),public.read_budget_history_revision(),
@@ -637,5 +637,13 @@ select ok(not has_schema_privilege(current_user,'budget_history_private','usage'
   'anonymous role cannot read receipts or submit private commands');
 
 reset role;
+create temp table retryable_raise as select
+  $re$(errcode\s*:?=\s*|raise\s+((exception|sqlstate)\s+)*)'?(40001|40P01|serialization_failure|deadlock_detected)$re$ as pattern;
+select ok((select bool_and(sample ~* pattern) from retryable_raise, unnest(array[
+    $s$errcode = '40001'$s$, $s$errcode='40P01'$s$, $s$errcode := 'serialization_failure'$s$,
+    $s$raise sqlstate '40001'$s$, 'raise serialization_failure', $s$raise exception sqlstate '40P01'$s$]) sample),
+  'the retryable-raise pattern catches each spelling');
+select is((select count(*)::int from pg_proc, retryable_raise where prosrc ~* pattern), 0,
+  'no function raises a SQLSTATE that PostgREST retries forever');
 select * from finish();
 rollback;

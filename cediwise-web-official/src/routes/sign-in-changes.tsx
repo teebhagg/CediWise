@@ -1,10 +1,13 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { Footer } from '@/components/layout/Footer'
+import { useAuthSunsetPhase } from '@/hooks/useAuthSunsetPhase'
 import { getAuthSunsetPhase, isAuthSunsetReleaseEnabled } from '@/lib/authSunset'
 import { createPageHead } from '@/lib/seo'
 
 export const Route = createFileRoute('/sign-in-changes')({
   component: SignInChangesPage,
+  // Serialized with the page so server and browser first render the same phase.
+  loader: () => ({ phase: getAuthSunsetPhase() }),
   head: () =>
     createPageHead({
       path: '/sign-in-changes',
@@ -16,7 +19,7 @@ export const Route = createFileRoute('/sign-in-changes')({
 })
 
 function SignInChangesPage() {
-  const ended = getAuthSunsetPhase() === 'otp-retired'
+  const ended = useAuthSunsetPhase(Route.useLoaderData().phase) === 'otp-retired'
   // Linking steps stay hidden until the app release that offers them is verified.
   const released = isAuthSunsetReleaseEnabled()
 

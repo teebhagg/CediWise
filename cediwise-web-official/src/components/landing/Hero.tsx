@@ -15,7 +15,11 @@ import {
   CEDIWISE_IOS_APP_STORE_URL,
 } from '@/lib/storeLinks'
 import { cn } from '~/lib/utils'
-import { HERO_LCP_IMAGE_SRC, screenshotSrcSet } from '@/lib/heroAssets'
+import {
+  HERO_LCP_IMAGE_SRC,
+  HERO_PRIMARY_PHONE_SIZES,
+  screenshotSrcSet,
+} from '@/lib/heroAssets'
 
 const MOBILE_CARD_CYCLE_MS = 3000
 const MOBILE_LG_QUERY = '(max-width: 1023px)'
@@ -259,7 +263,7 @@ function HeroPhone({
           <img
             sizes={
               revealVariant === 'primary'
-                ? '(min-width: 1536px) clamp(255px, 29vh, 401px), (min-width: 1024px) 17vw, 35vw'
+                ? HERO_PRIMARY_PHONE_SIZES
                 : '(min-width: 1536px) clamp(188px, 21vh, 296px), (min-width: 1024px) 12vw, 26vw'
             }
             srcSet={screenshotSrcSet(src)}

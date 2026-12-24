@@ -16,3 +16,9 @@ export function getAuthSunsetPhase(now: number | Date = Date.now()): AuthSunsetP
   if (timestamp < PHONE_OTP_SUNSET_AT) return 'transition'
   return 'otp-retired'
 }
+
+/** Time until the phase next changes; undefined once nothing is left to change. */
+export function msUntilNextAuthSunsetPhase(now: number = Date.now()): number | undefined {
+  const next = [AUTH_TRANSITION_ANNOUNCEMENT_START, PHONE_OTP_SUNSET_AT].find((at) => at > now)
+  return next === undefined ? undefined : next - now
+}

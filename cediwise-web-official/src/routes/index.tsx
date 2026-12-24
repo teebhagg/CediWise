@@ -1,6 +1,10 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { LandingPage } from '@/components/landing/LandingPage'
-import { HERO_LCP_IMAGE_SRC } from '@/lib/heroAssets'
+import {
+  HERO_LCP_IMAGE_SRC,
+  HERO_PRIMARY_PHONE_SIZES,
+  screenshotSrcSet,
+} from '@/lib/heroAssets'
 import { createPageHead, getAppSchema, getFAQSchema } from '@/lib/seo'
 import { HOME_FAQ } from '@/components/landing/HomeFaq'
 
@@ -28,6 +32,8 @@ export const Route = createFileRoute('/')({
           href: HERO_LCP_IMAGE_SRC,
           as: 'image',
           type: 'image/webp',
+          imageSrcSet: screenshotSrcSet(HERO_LCP_IMAGE_SRC),
+          imageSizes: HERO_PRIMARY_PHONE_SIZES,
           fetchPriority: 'high',
         },
       ],

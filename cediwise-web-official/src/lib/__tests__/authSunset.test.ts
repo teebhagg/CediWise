@@ -3,6 +3,7 @@ import {
   AUTH_TRANSITION_ANNOUNCEMENT_START,
   PHONE_OTP_SUNSET_AT,
   getAuthSunsetPhase,
+  msUntilNextAuthSunsetPhase,
 } from '../authSunset'
 
 describe('auth sunset schedule (Africa/Accra / UTC)', () => {
@@ -21,5 +22,11 @@ describe('auth sunset schedule (Africa/Accra / UTC)', () => {
 
   it('does not let an invalid timestamp retire phone sign-in', () => {
     expect(getAuthSunsetPhase(Number.NaN)).toBe('before-announcement')
+  })
+
+  it('counts down to the next boundary, then stops', () => {
+    expect(msUntilNextAuthSunsetPhase(AUTH_TRANSITION_ANNOUNCEMENT_START - 5)).toBe(5)
+    expect(msUntilNextAuthSunsetPhase(PHONE_OTP_SUNSET_AT - 5)).toBe(5)
+    expect(msUntilNextAuthSunsetPhase(PHONE_OTP_SUNSET_AT)).toBeUndefined()
   })
 })

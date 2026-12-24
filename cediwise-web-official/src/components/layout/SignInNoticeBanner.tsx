@@ -3,18 +3,20 @@
 import { Link, useRouterState } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { getAuthSunsetPhase, isAuthSunsetReleaseEnabled } from '@/lib/authSunset'
+import { useAuthSunsetPhase } from '@/hooks/useAuthSunsetPhase'
+import { isAuthSunsetReleaseEnabled } from '@/lib/authSunset'
 
 const DISMISS_STORAGE_KEY = 'cediwise:sign-in-notice-dismissed'
 
 export function SignInNoticeBanner() {
   const bannerRef = useRef<HTMLDivElement>(null)
   // Hidden until mounted: the date and dismissal are only known in the browser.
-  const [dismissedVisible, setVisible] = useState(false)
+  const phase = useAuthSunsetPhase()
+  const [dismissed, setDismissed] = useState(true)
   const onNoticePage = useRouterState({
     select: (state) => state.location.pathname === '/sign-in-changes',
   })
-  const visible = dismissedVisible && !onNoticePage
+  const visible = !dismissed && phase === 'transition' && !onNoticePage
 
   useEffect(() => {
     try {
@@ -22,7 +24,7 @@ export function SignInNoticeBanner() {
     } catch {
       // Storage unavailable: show the notice.
     }
-    setVisible(getAuthSunsetPhase() === 'transition')
+    setDismissed(false)
   }, [])
 
   useEffect(() => {
@@ -51,7 +53,7 @@ export function SignInNoticeBanner() {
     } catch {
       // Keep dismissal available when browser storage is unavailable.
     }
-    setVisible(false)
+    setDismissed(true)
   }
 
   if (!visible) return null

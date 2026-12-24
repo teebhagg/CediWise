@@ -17,8 +17,9 @@ export function useAuthSunsetPhase(initial?: AuthSunsetPhase) {
     let timer: ReturnType<typeof setTimeout> | undefined
     const update = () => {
       clearTimeout(timer)
-      setPhase(getAuthSunsetPhase())
-      const delay = msUntilNextAuthSunsetPhase()
+      const now = Date.now()
+      setPhase(getAuthSunsetPhase(now))
+      const delay = msUntilNextAuthSunsetPhase(now)
       if (delay !== undefined) timer = setTimeout(update, Math.min(delay, MAX_TIMEOUT_MS))
     }
     update()

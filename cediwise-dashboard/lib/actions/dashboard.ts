@@ -17,11 +17,12 @@ export async function fetchDashboardKpis(): Promise<DashboardKpis> {
   await requireAdminActionUser();
   try {
     const admin = createAdminClient();
-    const stats = await getDashboardUserStats();
     const weekAgo = new Date();
     weekAgo.setDate(weekAgo.getDate() - 7);
 
-    const [lessonsRes, progressRes, feedbackRes] = await Promise.all([
+    const [stats, lessonsRes, progressRes, feedbackRes] = await Promise.all([
+      // A failed stats read must not take the other counts down with it.
+      getDashboardUserStats().catch(() => null),
       admin.from("lessons").select("id", { count: "exact", head: true }),
       admin
         .from("user_lesson_progress")
@@ -37,7 +38,7 @@ export async function fetchDashboardKpis(): Promise<DashboardKpis> {
     const completionsThisWeek = progressRes.count ?? 0;
 
     return {
-      usersCount: stats.totalUsers,
+      usersCount: stats?.totalUsers ?? 0,
       lessonsCount: lessonsRes.count ?? 0,
       completionsThisWeek,
       pendingFeedback: feedbackRes.count ?? 0,

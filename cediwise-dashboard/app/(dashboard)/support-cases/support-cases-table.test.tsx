@@ -81,6 +81,22 @@ describe("SupportCasesTable", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Load history" })).toHaveAttribute("aria-expanded", "false"));
   });
 
+  it("clears the history error after a successful retry", async () => {
+    listSupportCaseEvents
+      .mockResolvedValueOnce({ data: makeEvents(1, 50), hasMore: true })
+      .mockRejectedValueOnce(new Error("Connection interrupted"))
+      .mockResolvedValueOnce({ data: makeEvents(51, 1), hasMore: false });
+
+    render(<SupportCasesTable cases={[CASE]} total={1} page={1} perPage={20} assignees={[]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Load history" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Load older history" }));
+    await screen.findByRole("alert");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Load older history" }));
+    await screen.findByRole("button", { name: "Hide history (51)" });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("reuses an update request key when the first response is lost", async () => {
     updateSupportCase
       .mockRejectedValueOnce(new Error("Connection interrupted"))

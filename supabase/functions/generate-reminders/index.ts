@@ -330,14 +330,19 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "profile_fetch_failed" }), { status: 500 });
   }
 
-  const { data: existingReminders, error: eErr } = await fetchAllPages((from, to) =>
-    supabase
-      .from("scheduled_reminders")
-      .select("user_id, scheduled_day")
-      .eq("week_label", weekLabel)
-      .order("user_id")
-      .order("scheduled_day")
-      .range(from, to)
+  const { data: existingReminders, error: eErr } = await fetchAllPages<{ user_id: string; scheduled_day: string }>(
+    (last, limit) => {
+      const query = supabase
+        .from("scheduled_reminders")
+        .select("user_id, scheduled_day")
+        .eq("week_label", weekLabel)
+        .order("user_id")
+        .order("scheduled_day")
+        .limit(limit);
+      return last
+        ? query.or(`user_id.gt.${last.user_id},and(user_id.eq.${last.user_id},scheduled_day.gt.${last.scheduled_day})`)
+        : query;
+    },
   );
 
   if (eErr) {

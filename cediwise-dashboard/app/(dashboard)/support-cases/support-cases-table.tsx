@@ -270,6 +270,7 @@ function SupportCaseRow({
   }
 
   async function loadHistory() {
+    onError(null);
     if (events) {
       setEvents(null);
       setHasMoreEvents(false);
@@ -292,6 +293,7 @@ function SupportCaseRow({
 
   async function loadOlderHistory() {
     if (loadingOlderEvents) return;
+    onError(null);
     setLoadingOlderEvents(true);
     try {
       const result = await listSupportCaseEvents(item.id, historyCursor ?? undefined);

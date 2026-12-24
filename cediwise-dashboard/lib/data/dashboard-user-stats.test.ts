@@ -12,14 +12,12 @@ vi.mock("@/lib/supabase/admin", () => ({ createAdminClient }));
 vi.mock("next/cache", () => ({ unstable_cache: (fn: unknown) => fn }));
 
 import {
+  fetchDashboardKpis,
   fetchRecentUsers,
   fetchRegistrationsByDay,
   fetchUserMetrics,
 } from "@/lib/actions/dashboard";
 import { getDashboardUserStatsOrNull } from "@/lib/data/dashboard-user-stats";
-
-const today = new Date().toISOString().slice(0, 10);
-const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
 
 describe("dashboard user numbers", () => {
   beforeEach(() => {
@@ -58,11 +56,28 @@ describe("dashboard user numbers", () => {
   });
 
   it("fills empty registration days with zero", async () => {
-    rpc.mockResolvedValue({ data: { signupsByDay: { [yesterday]: 3, [today]: 9 } }, error: null });
+    // The helper keys days from local midnight, so pin both the zone and the clock.
+    vi.stubEnv("TZ", "UTC");
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-03-10T12:00:00Z") });
+    rpc.mockResolvedValue({ data: { signupsByDay: { "2026-03-09": 3, "2026-03-10": 9 } }, error: null });
     const days = await fetchRegistrationsByDay(3);
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
     expect(days).toHaveLength(3);
-    expect(days.at(-1)).toEqual({ date: yesterday, count: 3 });
+    expect(days.at(-1)).toEqual({ date: "2026-03-09", count: 3 });
     expect(days[0].count).toBe(0);
+  });
+
+  it("keeps the independent KPI counts when the stats RPC fails", async () => {
+    rpc.mockResolvedValue({ data: null, error: new Error("function does not exist") });
+    const query = { count: 4, not: () => query, gte: () => query, eq: () => query };
+    createAdminClient.mockReturnValue({ rpc, from: () => ({ select: () => query }) });
+    await expect(fetchDashboardKpis()).resolves.toEqual({
+      usersCount: 0,
+      lessonsCount: 4,
+      completionsThisWeek: 4,
+      pendingFeedback: 4,
+    });
   });
 
   it("reads recent users from their own RPC", async () => {

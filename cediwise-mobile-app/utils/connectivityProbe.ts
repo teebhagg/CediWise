@@ -17,6 +17,7 @@ let appStateSubscription: NativeEventSubscription | undefined;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let last: boolean | null = null;
 let inFlight = false;
+let rerun = false;
 let active = true;
 
 const clearTimer = () => {
@@ -24,18 +25,28 @@ const clearTimer = () => {
   timer = undefined;
 };
 
-/** Probe now and schedule the next one. A probe already running covers the call. */
+/** Probe now and schedule the next one. A call during a probe queues one recheck. */
 export async function probeBackend(): Promise<void> {
-  if (inFlight || !active || listeners.size === 0) return;
+  if (!active || listeners.size === 0) return;
+  if (inFlight) {
+    rerun = true;
+    return;
+  }
   inFlight = true;
+  rerun = false;
   clearTimer();
+  let result = false;
   try {
-    last = await isOnline();
+    result = await isOnline();
   } catch {
-    last = false;
+    // unreachable
   }
   inFlight = false;
-  listeners.forEach((listener) => listener(last as boolean));
+  if (listeners.size === 0) return;
+  // The running probe predates a resume or reconnect, so its answer is stale.
+  if (rerun && active) return probeBackend();
+  last = result;
+  listeners.forEach((listener) => listener(result));
   if (active && listeners.size > 0) {
     clearTimer();
     timer = setTimeout(() => void probeBackend(), last ? ONLINE_INTERVAL_MS : OFFLINE_INTERVAL_MS);

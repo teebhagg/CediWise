@@ -68,15 +68,32 @@ describe("shared backend probe", () => {
     stop();
   });
 
-  it("never runs two probes at once", async () => {
+  it("never runs two probes at once, and rechecks when asked mid-probe", async () => {
     let finish: (value: boolean) => void = () => {};
-    probe.mockReturnValue(new Promise<boolean>((resolve) => (finish = resolve)));
-    const stop = subscribeBackendReachable(() => {});
+    probe.mockReturnValueOnce(new Promise<boolean>((resolve) => (finish = resolve)));
+    const listener = jest.fn();
+    const stop = subscribeBackendReachable(listener);
+    appStateListener("background");
     appStateListener("active");
     expect(probe).toHaveBeenCalledTimes(1);
-    finish(true);
-    await jest.advanceTimersByTimeAsync(30_000);
+    finish(false); // stale: started before the app was backgrounded
+    await jest.advanceTimersByTimeAsync(0);
     expect(probe).toHaveBeenCalledTimes(2);
+    expect(listener.mock.calls).toEqual([[true]]);
     stop();
+  });
+
+  it("drops a result that arrives after every subscriber left", async () => {
+    let finish: (value: boolean) => void = () => {};
+    probe.mockReturnValueOnce(new Promise<boolean>((resolve) => (finish = resolve)));
+    subscribeBackendReachable(() => {})();
+    finish(false);
+    await jest.advanceTimersByTimeAsync(0);
+    probe.mockReturnValue(new Promise<boolean>(() => {}));
+    const first = jest.fn();
+    const second = jest.fn();
+    subscribeBackendReachable(first);
+    subscribeBackendReachable(second);
+    expect(second).not.toHaveBeenCalled();
   });
 });

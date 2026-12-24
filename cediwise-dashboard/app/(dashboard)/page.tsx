@@ -233,15 +233,13 @@ async function PrimaryKpisCards() {
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
         title="Total users"
-        value={metrics.totalUsers}
-        description="Registered accounts"
+        {...userStat(stats, metrics.totalUsers, "Registered accounts")}
         href="/users"
         variant="primary"
       />
       <StatCard
         title="New this week"
-        value={metrics.newUsersThisWeek}
-        description="Last 7 days"
+        {...userStat(stats, metrics.newUsersThisWeek, "Last 7 days")}
         variant="primary"
         trend={newWeekTrend}
       />
@@ -286,23 +284,19 @@ async function SecondaryMetricsCards() {
     <div className="grid gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5">
       <StatCard
         title="With profile"
-        value={metrics.usersWithProfiles}
-        description="Has profile record"
+        {...userStat(stats, metrics.usersWithProfiles, "Has profile record")}
       />
       <StatCard
         title="Setup completed"
-        value={metrics.setupCompletedCount}
-        description="Finished onboarding"
+        {...userStat(stats, metrics.setupCompletedCount, "Finished onboarding")}
       />
       <StatCard
         title="Without profile"
-        value={metrics.usersWithoutProfiles}
-        description="No profile yet"
+        {...userStat(stats, metrics.usersWithoutProfiles, "No profile yet")}
       />
       <StatCard
         title="New this month"
-        value={metrics.newUsersThisMonth}
-        description="Last 30 days"
+        {...userStat(stats, metrics.newUsersThisMonth, "Last 30 days")}
         trend={monthTrend}
       />
       <StatCard
@@ -311,6 +305,21 @@ async function SecondaryMetricsCards() {
         description="Lesson completions"
         trend={completionsTrend}
       />
+    </div>
+  );
+}
+
+const UNAVAILABLE = "Unavailable right now";
+
+/** A failed stats read must not look like a real zero. */
+function userStat(stats: object | null, value: number, description: string) {
+  return stats ? { value, description } : { value: "—", description: UNAVAILABLE };
+}
+
+function ChartUnavailable({ height }: { height: number }) {
+  return (
+    <div className="flex items-center justify-center text-sm text-muted-foreground" style={{ height }}>
+      {UNAVAILABLE}
     </div>
   );
 }
@@ -347,11 +356,17 @@ async function RegistrationsChartWrapper({
   const range = (params.range as "week" | "month" | "year") || "month";
   const days = RANGE_DAYS[range];
   const data = await getRegistrationsByDay(days);
+  // A successful read has one entry per day, so empty means the read failed.
+  if (data.length === 0) return <ChartUnavailable height={260} />;
   return <RegistrationsChart data={data} />;
 }
 
 async function ProfileBreakdownChartWrapper() {
-  const metrics = await getCachedUserMetrics();
+  const [metrics, stats] = await Promise.all([
+    getCachedUserMetrics(),
+    getDashboardUserStatsOrNull(),
+  ]);
+  if (!stats) return <ChartUnavailable height={220} />;
   const colors = [
     "var(--chart-1)",
     "var(--chart-2)",

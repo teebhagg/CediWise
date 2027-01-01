@@ -13,6 +13,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
 import {
+  checkPushReceipts,
   confirmAnnouncementCampaign,
   resumeAnnouncementCampaign,
   listAnnouncementCampaigns,
@@ -59,6 +60,7 @@ describe("announcement campaign actions", () => {
     ],
     ["campaign confirmation", () => confirmAnnouncementCampaign("33333333-3333-4333-8333-333333333333")],
     ["pending delivery resume", () => resumeAnnouncementCampaign("33333333-3333-4333-8333-333333333333")],
+    ["receipt check", () => checkPushReceipts()],
     ["delivery report", () => getAnnouncementDeliveryReport("33333333-3333-4333-8333-333333333333")],
     ["preview audience details", () => getAnnouncementPreviewAudience("33333333-3333-4333-8333-333333333333")],
   ])("checks admin identity before service-role access for %s", async (_label, action) => {
@@ -94,6 +96,10 @@ describe("announcement campaign actions", () => {
       select: vi.fn(() => deliveryQuery),
       eq: vi.fn(() => deliveryQuery),
       order: vi.fn(() => deliveryQuery),
+      is: vi.fn(() => deliveryQuery),
+      not: vi.fn(() => deliveryQuery),
+      gte: vi.fn(() => deliveryQuery),
+      lte: vi.fn(() => deliveryQuery),
       range: vi.fn(() => deliveryQuery),
       then: (resolve: (value: unknown) => unknown) =>
         Promise.resolve({ data: [], error: null, count: 0 }).then(resolve),

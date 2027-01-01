@@ -1,5 +1,7 @@
 "use server";
 
+import { targetedPushMinimumVersion } from "@/lib/announcements/targeting";
+import { RECEIPT_MAX_AGE_MS, RECEIPT_MIN_AGE_MS } from "../../../supabase/functions/_shared/announcement-delivery";
 import { createHash, createHmac } from "node:crypto";
 import { isAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -112,9 +114,14 @@ export type AnnouncementAudienceSearchResult = {
   total: number;
 };
 
+/** An update reminder sent in the last week, so people are not nagged twice. */
+export type RecentReminder = { campaignId: string; sentAt: string; attemptedCount: number; unfinished: boolean };
+
+type PreviewAudienceType = "all" | "selected_group" | "outdated_devices";
+
 export type AnnouncementPreview = {
   campaignId: string | null;
-  audienceType: "all" | "selected_group";
+  audienceType: PreviewAudienceType;
   candidateUserCount: number;
   recipientUserCount: number;
   eligibleDeviceCount: number;
@@ -124,6 +131,7 @@ export type AnnouncementPreview = {
   expiresAt: string | null;
   canConfirm: boolean;
   warning?: string;
+  recentReminder?: RecentReminder;
 };
 
 export type AnnouncementPreviewAudience = {
@@ -182,7 +190,8 @@ export async function previewAnnouncementCampaign(input: {
   const idempotencyKey = normalizeUuid(input.idempotencyKey, "Invalid preview key");
   const admin = createAdminClient();
 
-  let audienceType: "all" | "selected_group" = "all";
+  const audienceType: PreviewAudienceType =
+    audience.type === "all" ? "all" : audience.type === "outdated" ? "outdated_devices" : "selected_group";
   const targetUserId: string | null = null;
   let candidateUserIds: string[] | null = null;
   let deviceIds: string[] | null = null;
@@ -195,6 +204,7 @@ export async function previewAnnouncementCampaign(input: {
   let skippedDeviceCount = 0;
   let minimumAppVersion: string | null = null;
   let candidateUserCount = 0;
+  const recentReminder = audienceType === "outdated_devices" ? await findRecentReminder(admin) : undefined;
   const signingKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
   if (!signingKey) throw new Error("Missing server campaign signing configuration");
   const requestHash = createHmac("sha256", signingKey)
@@ -202,7 +212,7 @@ export async function previewAnnouncementCampaign(input: {
       title: message.title,
       body: message.body,
       deepLink: message.deepLink,
-      audienceType: audience.type === "all" ? "all" : "selected_group",
+      audienceType,
       selectedUserIds: audience.type === "selected" ? normalizeUserIds(audience.userIds) : null,
       audienceFilter,
     }))
@@ -238,24 +248,23 @@ export async function previewAnnouncementCampaign(input: {
       Number(existingPreview.eligible_device_count ?? 0) > 0;
     return {
       campaignId: existingPreview.id,
-      audienceType: existingPreview.audience_type === "all" ? "all" : "selected_group",
+      audienceType,
       candidateUserCount: Number(existingPreview.candidate_user_count ?? 0),
       recipientUserCount: Number(existingPreview.recipient_user_count ?? 0),
       eligibleDeviceCount: Number(existingPreview.eligible_device_count ?? 0),
       excludedUserCount: Number(existingPreview.excluded_user_count ?? 0),
       excludedDeviceCount: Number(existingPreview.excluded_device_count ?? 0),
-      minimumAppVersion: audience.type === "all" ? null : requireTargetedPushReady().minimumAppVersion,
+      minimumAppVersion: audienceType === "selected_group" ? requireTargetedPushReady().minimumAppVersion : null,
       expiresAt,
       canConfirm,
+      recentReminder,
       ...(!canConfirm ? { warning: "This preview has expired or was already confirmed. Create a fresh preview before sending." } : {}),
     };
   }
 
-  if (audience.type !== "all") {
+  if (audience.type === "selected" || audience.type === "filters") {
     const targeted = requireTargetedPushReady();
     minimumAppVersion = targeted.minimumAppVersion;
-    audienceType = "selected_group";
-
     const candidates = await getCandidatesForAudience(admin, audience);
     if (candidates.length === 0) {
       throw new Error(
@@ -295,7 +304,7 @@ export async function previewAnnouncementCampaign(input: {
         warning: "No selected users have an active device on the required app version.",
       };
     }
-  } else {
+  } else if (audience.type === "all") {
     candidateUserCount = await countAnnouncementAccounts(admin);
   }
 
@@ -342,7 +351,9 @@ export async function previewAnnouncementCampaign(input: {
       minimumAppVersion,
       expiresAt: null,
       canConfirm: false,
-      warning: "No users have an active registered device for push notifications.",
+      warning: audienceType === "outdated_devices"
+        ? "No active device is on an older app version."
+        : "No users have an active registered device for push notifications.",
     };
   }
 
@@ -357,7 +368,27 @@ export async function previewAnnouncementCampaign(input: {
     minimumAppVersion,
     expiresAt: typeof row.preview_expires_at === "string" ? row.preview_expires_at : null,
     canConfirm: true,
+    recentReminder,
   };
+}
+
+async function findRecentReminder(admin: ReturnType<typeof createAdminClient>): Promise<RecentReminder | undefined> {
+  const { data, error } = await admin
+    .from("announcement_campaigns")
+    .select("id,status,queued_at,attempted_count,eligible_device_count,skipped_count")
+    .eq("audience_type", "outdated_devices")
+    .neq("status", "draft")
+    .gte("queued_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
+    .order("queued_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return undefined;
+  const attemptedCount = Number(data.attempted_count ?? 0);
+  const unfinished = attemptedCount + Number(data.skipped_count ?? 0) < Number(data.eligible_device_count ?? 0);
+  // A reminder that reached nobody, such as one sent without a push token, is no reason to wait.
+  if (attemptedCount === 0 && !unfinished) return undefined;
+  return { campaignId: data.id, sentAt: data.queued_at, attemptedCount, unfinished };
 }
 
 export async function getAnnouncementPreviewAudience(
@@ -549,11 +580,14 @@ export type AnnouncementDeliveryReport = {
     status: string;
     providerTicketId: string | null;
     errorCode: string | null;
+    receiptStatus: "ok" | "error" | null;
+    receiptErrorCode: string | null;
     attemptCount: number;
     updatedAt: string;
   }>;
   total: number;
   pendingCount: number;
+  receipts: { ok: number; failed: number; ready: number };
   recoverableStaleSending: boolean;
   page: number;
   perPage: number;
@@ -581,7 +615,7 @@ export async function getAnnouncementDeliveryReport(
   const { data, error, count } = await admin
     .from("announcement_deliveries")
     .select(
-      "id,push_device_id,status,provider_ticket_id,error_code,attempt_count,updated_at,push_devices(user_id,platform,app_version)",
+      "id,push_device_id,status,provider_ticket_id,error_code,receipt_status,receipt_error_code,attempt_count,updated_at,push_devices(user_id,platform,app_version)",
       { count: "exact" },
     )
     .eq("campaign_id", id)
@@ -595,6 +629,18 @@ export async function getAnnouncementDeliveryReport(
     .eq("campaign_id", id)
     .eq("status", "pending");
   if (pendingError) throw new Error(pendingError.message);
+
+  const countDeliveries = () =>
+    admin.from("announcement_deliveries").select("id", { count: "exact", head: true }).eq("campaign_id", id);
+  const receiptCounts = await Promise.all([
+    countDeliveries().eq("receipt_status", "ok"),
+    countDeliveries().eq("receipt_status", "error"),
+    countDeliveries().eq("status", "accepted").is("receipt_status", null).not("provider_ticket_id", "is", null)
+      .gte("updated_at", new Date(Date.now() - RECEIPT_MAX_AGE_MS).toISOString())
+      .lte("updated_at", new Date(Date.now() - RECEIPT_MIN_AGE_MS).toISOString()),
+  ]);
+  for (const result of receiptCounts) if (result.error) throw new Error(result.error.message);
+  const [ok, failed, ready] = receiptCounts.map((result) => result.count ?? 0);
 
   const rows = (data ?? []) as Array<Record<string, unknown>>;
   return {
@@ -615,21 +661,38 @@ export async function getAnnouncementDeliveryReport(
         status: String(row.status),
         providerTicketId: typeof row.provider_ticket_id === "string" ? row.provider_ticket_id : null,
         errorCode: typeof row.error_code === "string" ? row.error_code : null,
+        receiptStatus: row.receipt_status === "ok" || row.receipt_status === "error" ? row.receipt_status : null,
+        receiptErrorCode: typeof row.receipt_error_code === "string" ? row.receipt_error_code : null,
         attemptCount: Number(row.attempt_count ?? 0),
         updatedAt: String(row.updated_at ?? ""),
       };
     }),
     total: count ?? rows.length,
     pendingCount: pendingCount ?? 0,
+    receipts: { ok, failed, ready },
     recoverableStaleSending: campaign.status === "sending" && Date.now() - Date.parse(campaign.updated_at) > 15 * 60 * 1000,
     page: safePage,
     perPage: safePerPage,
   };
 }
 
+/** Asks Expo what happened to recent pushes. Cron does the same every 30 minutes once it is set up. */
+export async function checkPushReceipts(): Promise<{ error?: string }> {
+  await requireAdminUser();
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) return { error: "Missing server dispatch configuration" };
+  const response = await fetch(`${supabaseUrl}/functions/v1/check-push-receipts`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-internal-service-token": serviceRoleKey },
+    cache: "no-store",
+  }).catch(() => null);
+  return response?.ok ? {} : { error: "Delivery results could not be checked. Try again in a few minutes." };
+}
+
 async function getCandidatesForAudience(
   admin: ReturnType<typeof createAdminClient>,
-  audience: Exclude<AnnouncementAudience, { type: "all" }>,
+  audience: Extract<AnnouncementAudience, { type: "selected" | "filters" }>,
 ): Promise<AnnouncementCandidate[]> {
   if (audience.type === "selected") {
     const userIds = normalizeUserIds(audience.userIds);
@@ -641,11 +704,8 @@ async function getCandidatesForAudience(
 }
 
 function requireTargetedPushReady(): { minimumAppVersion: string } {
-  const minimumAppVersion = process.env.TARGETED_ADMIN_PUSH_MIN_APP_VERSION?.trim() ?? "";
-  if (
-    process.env.ENABLE_TARGETED_ADMIN_PUSH !== "true" ||
-    !/^\d+(?:\.\d+){1,3}$/.test(minimumAppVersion)
-  ) {
+  const minimumAppVersion = targetedPushMinimumVersion();
+  if (!minimumAppVersion) {
     throw new Error("Selected-user announcements are not enabled for a compatible app release yet");
   }
   return { minimumAppVersion };

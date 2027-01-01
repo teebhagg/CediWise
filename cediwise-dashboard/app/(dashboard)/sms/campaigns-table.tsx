@@ -2,6 +2,8 @@
 
 import { Pagination } from "@/components/ui/pagination";
 import type { SmsCampaignRow } from "@/lib/actions/sms";
+import { campaignStatusLabel } from "@/lib/emails/labels";
+import { ContinueSmsButton } from "./continue-button";
 import { useRouter, useSearchParams } from "next/navigation";
 
 interface SmsCampaignsTableProps {
@@ -68,7 +70,12 @@ export function SmsCampaignsTable({
                   <td className="px-4 py-3">{campaign.source}</td>
                   <td className="px-4 py-3">{campaign.recipient_count}</td>
                   <td className="px-4 py-3">{campaign.success_count}/{campaign.recipient_count}</td>
-                  <td className="px-4 py-3">{campaign.status}</td>
+                  <td className="px-4 py-3">
+                    {campaignStatusLabel(campaign.status)}
+                    {campaign.status === "sending" || campaign.status === "queued" ? (
+                      <ContinueSmsButton campaignId={campaign.id} />
+                    ) : null}
+                  </td>
                 </tr>
               ))
             )}

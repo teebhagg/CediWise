@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  classifyExpoReceipts,
   classifyExpoResponse,
   isSafeToResumeAnnouncementDelivery,
   isCanonicalAnnouncementCampaignId,
@@ -50,6 +51,24 @@ describe("Expo ticket outcomes", () => {
         errorMessage: "Push provider rejected this device.",
       },
     ]);
+  });
+});
+
+describe("Expo receipts", () => {
+  it("reads each receipt, leaves out the ones that are not ready, and hides provider text", () => {
+    const receipts = classifyExpoReceipts({ data: {
+      a: { status: "ok" },
+      b: { status: "error", message: "raw sensitive text", details: { error: "DeviceNotRegistered" } },
+      c: { status: "error", message: "raw" },
+    } });
+    expect(receipts.get("a")).toEqual({ status: "ok", errorCode: null });
+    expect(receipts.get("b")).toEqual({ status: "error", errorCode: "DeviceNotRegistered" });
+    expect(receipts.get("c")).toEqual({ status: "error", errorCode: "provider_rejected" });
+    expect(receipts.has("d")).toBe(false);
+  });
+
+  it("rejects an unreadable response instead of treating every receipt as missing", () => {
+    expect(() => classifyExpoReceipts({ errors: [{ code: "UNAUTHORIZED" }] })).toThrow();
   });
 });
 

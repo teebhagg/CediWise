@@ -27,10 +27,10 @@ import type {
   EmailSource,
   EmailTemplateKey,
 } from "@/lib/actions/emails";
-import { queueEmailCampaign } from "@/lib/actions/emails";
-import Image from "next/image";
+import { queueEmailCampaign, resumeEmailCampaign } from "@/lib/actions/emails";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
+import { EmailPreview } from "./email-preview";
 import { RichEmailEditor } from "./rich-email-editor";
 
 interface EmailComposerDialogProps {
@@ -40,6 +40,13 @@ interface EmailComposerDialogProps {
   audienceType: EmailAudienceType;
   source: EmailSource;
   sourceFeedbackId?: string;
+  supportCaseId?: string;
+  websiteReportId?: string;
+  /** Shown instead of a recipient list when the server looks up the address. */
+  recipientLabel?: string;
+  initialTemplate?: EmailTemplateKey;
+  /** Kept when the template changes, so a reply stays in its thread. */
+  initialSubject?: string;
   title?: string;
   description?: string;
   triggerVariant?: "default" | "outline" | "ghost";
@@ -108,6 +115,16 @@ function normalizeEmail(value: string) {
   return value.trim().toLowerCase();
 }
 
+function htmlToPlainText(html: string) {
+  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+}
+
+function people(count: number) {
+  return `${count.toLocaleString("en-GB")} ${count === 1 ? "person" : "people"}`;
+}
+
+const VISIBLE_RECIPIENTS = 20;
+
 function dedupeRecipients(input: Array<EmailRecipientInput>) {
   const map = new Map<string, EmailRecipientInput>();
   for (const recipient of input) {
@@ -132,6 +149,11 @@ export function EmailComposerDialog({
   audienceType,
   source,
   sourceFeedbackId,
+  supportCaseId,
+  websiteReportId,
+  recipientLabel,
+  initialTemplate = "general_update",
+  initialSubject,
   title = "Send email",
   description = "Compose a branded email using CediWise templates.",
   triggerVariant = "outline",
@@ -142,16 +164,19 @@ export function EmailComposerDialog({
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [mode, setMode] = useState<"edit" | "preview">("edit");
-  const [templateKey, setTemplateKey] = useState<EmailTemplateKey>("general_update");
-  const [subject, setSubject] = useState(templateDefaults.general_update.subject);
-  const [messageBodyHtml, setMessageBodyHtml] = useState(templateDefaults.general_update.html);
-  const [messageBodyText, setMessageBodyText] = useState("Thanks for being part of CediWise. We wanted to share a quick update with you.");
+  const [templateKey, setTemplateKey] = useState<EmailTemplateKey>(initialTemplate);
+  const [subject, setSubject] = useState(initialSubject ?? templateDefaults[initialTemplate].subject);
+  const [messageBodyHtml, setMessageBodyHtml] = useState(templateDefaults[initialTemplate].html);
+  const [messageBodyText, setMessageBodyText] = useState(htmlToPlainText(templateDefaults[initialTemplate].html));
   const [ctaLabel, setCtaLabel] = useState("");
   const [ctaUrl, setCtaUrl] = useState("");
   const [manualRecipients, setManualRecipients] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
+  const resolvedOnServer = audienceType === "newsletter" || !!recipientLabel;
 
   const fixedRecipients = useMemo(() => dedupeRecipients(recipients), [recipients]);
 
@@ -170,9 +195,9 @@ export function EmailComposerDialog({
   function applyTemplate(nextTemplate: EmailTemplateKey) {
     const next = templateDefaults[nextTemplate];
     setTemplateKey(nextTemplate);
-    setSubject(next.subject);
+    if (!initialSubject) setSubject(next.subject);
     setMessageBodyHtml(next.html);
-    setMessageBodyText(next.html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim());
+    setMessageBodyText(htmlToPlainText(next.html));
     setCtaLabel(next.ctaLabel || "");
     setCtaUrl(next.ctaUrl || "");
   }
@@ -182,7 +207,7 @@ export function EmailComposerDialog({
     setError(null);
     setSuccess(null);
 
-    if (audienceType !== "newsletter" && combinedRecipients.length === 0) {
+    if (!resolvedOnServer && combinedRecipients.length === 0) {
       setError("Add at least one valid recipient email.");
       return;
     }
@@ -192,7 +217,14 @@ export function EmailComposerDialog({
       return;
     }
 
+    const isBulk = audienceType === "newsletter" || (!recipientLabel && combinedRecipients.length > 1);
+    if (isBulk && !confirming) {
+      setConfirming(true);
+      return;
+    }
+
     setLoading(true);
+    let created = false;
     try {
       const result = await queueEmailCampaign({
         templateKey,
@@ -206,20 +238,57 @@ export function EmailComposerDialog({
         recipients: combinedRecipients,
         source,
         sourceFeedbackId: sourceFeedbackId ?? null,
+        supportCaseId: supportCaseId ?? null,
+        websiteReportId: websiteReportId ?? null,
       });
+      created = true;
 
-      setSuccess(`Queued ${result.queued} email${result.queued === 1 ? "" : "s"}.`);
+      let { failed, remaining, skipped } = result;
+      while (remaining > 0) {
+        setProgress(`Processed ${result.queued - remaining} of ${people(result.queued)}. Keep this open.`);
+        const next = await resumeEmailCampaign(result.campaignId);
+        failed += next.failed;
+        skipped += next.skipped;
+        // Stop if a batch makes no progress; the campaign page can continue it.
+        if (next.remaining >= remaining) break;
+        remaining = next.remaining;
+      }
+
+      const notes = [
+        failed > 0 ? `${failed} failed` : null,
+        remaining > 0 ? `${remaining} still waiting` : null,
+      ].filter(Boolean).join(", ");
+      setSuccess(notes
+        ? `Finished with problems: ${notes}. Open the email under Emails to continue or retry.`
+        : `Sent to ${people(result.queued - skipped)}.${skipped > 0 ? ` Skipped ${people(skipped)} who can't be emailed.` : ""}${result.caseMovedToWaiting ? " The case is now waiting on the customer." : ""}`);
       router.refresh();
       onSent?.();
     } catch (submitError) {
-      setError(submitError instanceof Error ? submitError.message : "Failed to queue email campaign.");
+      // Once the campaign exists, sending again here would email people twice.
+      if (created) {
+        setSuccess("Sending stopped part-way. Open the email under Emails to continue.");
+        router.refresh();
+      } else {
+        setError(submitError instanceof Error ? submitError.message : "Failed to queue email campaign.");
+      }
     } finally {
       setLoading(false);
+      setConfirming(false);
+      setProgress(null);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (loading) return;
+        setOpen(nextOpen);
+        setConfirming(false);
+        setError(null);
+        setSuccess(null);
+      }}
+    >
       <DialogTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
         {triggerLabel}
       </DialogTrigger>
@@ -239,8 +308,6 @@ export function EmailComposerDialog({
               ))}
             </div>
           ) : null}
-          {error ? <FieldError>{error}</FieldError> : null}
-          {success ? <p className="text-sm text-emerald-600">{success}</p> : null}
 
           <FieldGroup>
             <Field>
@@ -302,31 +369,7 @@ export function EmailComposerDialog({
             ) : (
               <Field>
                 <FieldLabel>Email preview</FieldLabel>
-                <div className="rounded-xl border border-input bg-[#070A09] p-4 text-[#D4D4D8] scheme-dark">
-                  <div className="mb-4 rounded-lg border border-[#1F2937] bg-[#0E1210] p-3 text-center">
-                    <Image
-                      src="https://cediwise.app/cediwise-smooth-light-logo.png"
-                      alt="CediWise"
-                      width={40}
-                      height={40}
-                      className="mx-auto mb-2 rounded-md"
-                    />
-                    <p className="text-lg font-bold text-[#ECFEF6]">CediWise</p>
-                    <p className="text-xs text-[#9CA3AF]">Smart money decisions for Ghana</p>
-                  </div>
-                  <h3 className="mb-2 text-xl font-semibold text-[#F4F4F5]">{subject}</h3>
-                  <div
-                    className="prose prose-sm max-w-none prose-invert [&_ul]:list-disc [&_ul]:ml-4 [&_ol]:list-decimal [&_ol]:ml-4 [&_blockquote]:border-l [&_blockquote]:border-[#1F2937] [&_blockquote]:pl-3 [&_blockquote]:italic [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mt-3 [&_h2]:text-[#F4F4F5] [&_h3]:text-sm [&_h3]:font-semibold [&_h3]:text-[#F4F4F5] [&_p]:text-[#D4D4D8] [&_li]:text-[#D4D4D8] [&_strong]:text-[#F4F4F5]"
-                    dangerouslySetInnerHTML={{ __html: messageBodyHtml }}
-                  />
-                  {ctaUrl ? (
-                    <div className="mt-4">
-                      <a href={ctaUrl} className="inline-flex rounded-full bg-[#34D399] px-4 py-2 text-sm font-bold text-[#052E22] no-underline">
-                        {ctaLabel || "Open CediWise"}
-                      </a>
-                    </div>
-                  ) : null}
-                </div>
+                <EmailPreview subject={subject} html={messageBodyHtml} ctaLabel={ctaLabel} ctaUrl={ctaUrl} />
               </Field>
             )}
 
@@ -357,19 +400,23 @@ export function EmailComposerDialog({
               <FieldLabel>
                 {audienceType === "newsletter"
                   ? "Recipients (active newsletter subscribers)"
-                  : `Recipients (${combinedRecipients.length})`}
+                  : recipientLabel ? "Recipient" : `Recipients (${combinedRecipients.length})`}
               </FieldLabel>
+              {recipientLabel ? <p className="text-sm">{recipientLabel}</p> : null}
               {fixedRecipients.length > 0 ? (
                 <div className="flex flex-wrap gap-2 rounded-lg border bg-muted/20 p-2">
-                  {fixedRecipients.map((recipient) => (
+                  {fixedRecipients.slice(0, VISIBLE_RECIPIENTS).map((recipient) => (
                     <Badge key={recipient.email} variant="secondary">
                       {recipient.email}
                     </Badge>
                   ))}
+                  {fixedRecipients.length > VISIBLE_RECIPIENTS ? (
+                    <Badge variant="outline">+{fixedRecipients.length - VISIBLE_RECIPIENTS} more</Badge>
+                  ) : null}
                 </div>
               ) : null}
 
-              {!lockedRecipients && audienceType !== "newsletter" ? (
+              {!lockedRecipients && !resolvedOnServer ? (
                 <textarea
                   value={manualRecipients}
                   onChange={(event) => setManualRecipients(event.target.value)}
@@ -381,10 +428,30 @@ export function EmailComposerDialog({
             </Field>
           </FieldGroup>
 
+          {error ? <FieldError>{error}</FieldError> : null}
+          {success ? <p role="status" className="text-sm font-medium">{success}</p> : null}
+          {progress ? <p role="status" className="text-sm text-muted-foreground">{progress}</p> : null}
+          {confirming && !loading ? (
+            <p role="alert" className="text-sm font-medium">
+              {audienceType === "newsletter"
+                ? "Send this to every active newsletter subscriber?"
+                : `Send this to ${people(combinedRecipients.length)}?`}
+              {" "}Sent emails can&apos;t be recalled.
+            </p>
+          ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={loading}>
-              {loading ? "Queuing..." : "Queue Emails"}
-            </Button>
+            {success ? (
+              <Button type="button" onClick={() => { setOpen(false); setSuccess(null); }}>Done</Button>
+            ) : (
+              <>
+                {confirming && !loading ? (
+                  <Button type="button" variant="outline" onClick={() => setConfirming(false)}>Back</Button>
+                ) : null}
+                <Button type="submit" disabled={loading}>
+                  {loading ? "Sending…" : confirming ? "Confirm and send" : "Send"}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

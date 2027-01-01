@@ -71,7 +71,7 @@ export function AnnouncementsTable({
                       >
                         Single user
                       </Link>
-                    ) : <span className="text-muted-foreground">{campaign.audience_type === "selected_group" ? "Selected group" : "All users"}</span>}
+                    ) : <span className="text-muted-foreground">{campaign.audience_type === "selected_group" ? "Selected group" : campaign.audience_type === "outdated_devices" ? "Older app versions" : "All users"}</span>}
                   </td>
                   <td className="px-4 py-3 uppercase text-xs tracking-wide">{campaign.status}</td>
                   <td className="px-4 py-3">{campaign.recipient_user_count || "—"}</td>

@@ -1,5 +1,6 @@
 "use server";
 
+import { summarizeAppVersions, type AppVersionDevice, type AppVersionUsage } from "@/lib/app-version-usage";
 import { isAdmin } from "@/lib/auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
@@ -52,6 +53,24 @@ export async function listMobileUpdatePolicies(): Promise<MobileUpdatePolicy[]> 
     .order("platform");
   if (error) throw new Error(error.message);
   return (data ?? []) as MobileUpdatePolicy[];
+}
+
+export async function getAppVersionUsage(): Promise<AppVersionUsage> {
+  const policies = await listMobileUpdatePolicies();
+  const admin = createAdminClient();
+  const devices: AppVersionDevice[] = [];
+  for (let from = 0; ; from += 1_000) {
+    const { data, error } = await admin
+      .from("push_devices")
+      .select("platform,app_version,last_seen_at")
+      .eq("is_active", true)
+      .order("id")
+      .range(from, from + 999);
+    if (error) throw new Error(error.message);
+    devices.push(...(data ?? []));
+    if ((data ?? []).length < 1_000) break;
+  }
+  return summarizeAppVersions(devices, Object.fromEntries(policies.map((policy) => [policy.platform, policy.version])));
 }
 
 export async function publishMobileUpdatePolicy(input: {

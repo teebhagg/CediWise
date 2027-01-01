@@ -13,32 +13,48 @@ import {
   type AnnouncementPreview,
 } from "@/lib/actions/announcements";
 import type { AnnouncementUserFilters } from "@/lib/announcements/audience";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useUserSelection } from "../users/selection-store";
 
-type AudienceMode = "all" | "selected" | "filters";
+type AudienceMode = "all" | "outdated" | "selected" | "filters";
+
+const UPDATE_REMINDER = {
+  title: "A new CediWise update is ready",
+  body: "Update CediWise from your app store to get the latest features and fixes.",
+};
 type SearchUser = AnnouncementAudienceSearchResult["users"][number];
 
 export function AnnouncementComposer({
   targetedAudienceEnabled,
   minimumAppVersion,
+  startWithSelectedUsers = false,
+  startWithOutdatedDevices = false,
 }: {
   targetedAudienceEnabled: boolean;
   minimumAppVersion: string | null;
+  /** Start with the people ticked on the Users page. */
+  startWithSelectedUsers?: boolean;
+  /** Start with a reminder to everyone on an older app version. */
+  startWithOutdatedDevices?: boolean;
 }) {
+  const seeded = startWithSelectedUsers && targetedAudienceEnabled;
   const router = useRouter();
   const previewKey = useRef<string | null>(null);
   const previewRequestRevision = useRef(0);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
+  const [title, setTitle] = useState(startWithOutdatedDevices ? UPDATE_REMINDER.title : "");
+  const [body, setBody] = useState(startWithOutdatedDevices ? UPDATE_REMINDER.body : "");
   const [deepLink, setDeepLink] = useState("");
-  const [audienceMode, setAudienceMode] = useState<AudienceMode>("all");
+  const [audienceMode, setAudienceMode] = useState<AudienceMode>(seeded ? "selected" : startWithOutdatedDevices ? "outdated" : "all");
   const [filters, setFilters] = useState<AnnouncementUserFilters>({});
   const [query, setQuery] = useState("");
   const [searchPage, setSearchPage] = useState(1);
   const [searchResult, setSearchResult] = useState<AnnouncementAudienceSearchResult>({ users: [], total: 0 });
   const [searchLoading, setSearchLoading] = useState(false);
-  const [selectedUsers, setSelectedUsers] = useState<Map<string, SearchUser>>(new Map());
+  const [selectedUsers, setSelectedUsers] = useState<Set<string>>(
+    () => new Set(seeded ? Object.keys(useUserSelection.getState().selected) : []),
+  );
   const [preview, setPreview] = useState<AnnouncementPreview | null>(null);
   const [previewAudience, setPreviewAudience] = useState<AnnouncementPreviewAudience | null>(null);
   const [previewAudiencePage, setPreviewAudiencePage] = useState(1);
@@ -140,7 +156,7 @@ export function AnnouncementComposer({
     };
   }, [audienceMode, query, searchPage, targetedAudienceEnabled]);
 
-  const selectedIds = useMemo(() => [...selectedUsers.keys()].sort(), [selectedUsers]);
+  const selectedIds = useMemo(() => [...selectedUsers].sort(), [selectedUsers]);
   const normalizedFilters = useMemo(() => {
     const entries = Object.entries(filters).filter(([, value]) => value !== undefined && value !== "");
     return Object.fromEntries(entries) as AnnouncementUserFilters;
@@ -176,8 +192,8 @@ export function AnnouncementComposer({
     try {
       const idempotencyKey = previewKey.current ?? crypto.randomUUID();
       previewKey.current = idempotencyKey;
-      const audience = audienceMode === "all"
-        ? { type: "all" }
+      const audience = audienceMode === "all" || audienceMode === "outdated"
+        ? { type: audienceMode }
         : audienceMode === "selected"
           ? { type: "selected", userIds: selectedIds }
           : { type: "filters", filters: normalizedFilters };
@@ -223,6 +239,11 @@ export function AnnouncementComposer({
         const parts = [`Campaign status: ${result.status}.`, `Provider accepted ${providerAccepted} device${providerAccepted === 1 ? "" : "s"}.`];
         if (result.rejected) parts.push(`${result.rejected} rejected.`);
         if (result.skipped) parts.push(`${result.skipped} skipped.`);
+        const remaining = preview.eligibleDeviceCount
+          - providerAccepted - (result.rejected ?? 0) - (result.skipped ?? 0) - (result.unknown ?? 0);
+        if (result.status === "partial" && remaining > 0) {
+          parts.push(`${remaining} still to send. Open this campaign in Recent campaigns to continue.`);
+        }
         if (result.unknown) parts.push(`${result.unknown} with unknown provider outcome; these will not be resent automatically.`);
         setStatusMessage(parts.join(" "));
       }
@@ -236,13 +257,13 @@ export function AnnouncementComposer({
 
   function toggleUser(user: SearchUser, checked: boolean) {
     setSelectedUsers((current) => {
-      const next = new Map(current);
+      const next = new Set(current);
       if (checked) {
         if (next.size >= 1_000 && !next.has(user.id)) {
           setError("You can select up to 1,000 users per campaign.");
           return current;
         }
-        next.set(user.id, user);
+        next.add(user.id);
       } else {
         next.delete(user.id);
       }
@@ -305,6 +326,10 @@ export function AnnouncementComposer({
           <input type="radio" name="announcement-audience" checked={audienceMode === "all"} onChange={() => changeAudienceMode("all")} />
           <span><span className="font-medium">All users with active registered devices</span><span className="block text-muted-foreground">The campaign also appears in every signed-in user’s Updates inbox.</span></span>
         </label>
+        <label className="flex items-start gap-3 text-sm">
+          <input type="radio" name="announcement-audience" checked={audienceMode === "outdated"} onChange={() => changeAudienceMode("outdated")} />
+          <span><span className="font-medium">Devices on an older app version</span><span className="block text-muted-foreground">Only devices below the latest version set in App Updates. Push only; it does not appear in the Updates inbox.</span></span>
+        </label>
         <label className={`flex items-start gap-3 text-sm ${targetedAudienceEnabled ? "" : "opacity-60"}`}>
           <input type="radio" name="announcement-audience" checked={audienceMode === "selected"} disabled={!targetedAudienceEnabled} onChange={() => changeAudienceMode("selected")} />
           <span><span className="font-medium">Selected users</span><span className="block text-muted-foreground">Search and select users across result pages.</span></span>
@@ -340,6 +365,14 @@ export function AnnouncementComposer({
             {selectedIds.length} selected of 1,000 maximum{minimumAppVersion ? ` · minimum app version ${minimumAppVersion}` : ""}
             {query.trim().length >= 3 ? ` · ${searchLoading ? "Searching users…" : `${searchResult.total} matching users`}` : ""}
           </p>
+          {selectedIds.length > 0 ? (
+            <Button type="button" variant="outline" size="sm" onClick={() => { setSelectedUsers(new Set()); clearPreview(); }}>
+              Clear selected users
+            </Button>
+          ) : null}
+          {selectedIds.length > 1_000 ? (
+            <p className="text-sm text-destructive" role="alert">Push can go to at most 1,000 people at a time. Select fewer on the Users page.</p>
+          ) : null}
           {!searchLoading && query.trim().length >= 3 && searchResult.users.length === 0 ? (
             <p className="text-sm text-muted-foreground">No matching users found.</p>
           ) : null}
@@ -432,6 +465,16 @@ export function AnnouncementComposer({
             <div><dt className="text-muted-foreground">Excluded users / devices</dt><dd className="font-medium">{preview.excludedUserCount} / {preview.excludedDeviceCount}</dd></div>
           </dl>
           {preview.minimumAppVersion && <p className="text-xs text-muted-foreground">Targeted push requires app version {preview.minimumAppVersion} or newer.</p>}
+          {preview.recentReminder && (
+            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200" role="alert">
+              An update reminder already went to {preview.recentReminder.attemptedCount} devices on{" "}
+              {new Date(preview.recentReminder.sentAt).toLocaleString()}.{" "}
+              {preview.recentReminder.unfinished
+                ? "It still has unsent devices. Resume it instead, or people will get two."
+                : "Sending again now will repeat it for anyone who has not updated."}{" "}
+              <Link className="underline underline-offset-2" href={`/announcements/${preview.recentReminder.campaignId}`}>Open that reminder</Link>
+            </p>
+          )}
           {preview.warning && <p className="text-sm text-destructive" role="alert">{preview.warning}</p>}
           {preview.audienceType === "selected_group" && preview.campaignId && (
             <div className="space-y-2" role="group" aria-label="Snapshotted audience details">

@@ -27,3 +27,5 @@ export const SUPPORT_CASE_REASON_LABELS: Record<(typeof SUPPORT_CASE_REASON_CODE
   data_request: "Data request",
   other: "Other",
 };
+
+export const SUPPORT_CASE_NOTE_MAX_LENGTH = 2000;

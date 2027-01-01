@@ -12,14 +12,20 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { UserWithProfile, UsersListCursor, UsersListFilters } from "@/lib/actions/users";
-import { getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
+import {
+  listMatchingUserContacts,
+  type UserWithProfile,
+  type UsersListCursor,
+  type UsersListFilters,
+} from "@/lib/actions/users";
+import { getEmailContact, getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
 import { SmsComposerDialog } from "@/components/sms/sms-composer-dialog";
 import { ArrowLeft01Icon, ArrowRight01Icon, UserSearch01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useUserSelection } from "./selection-store";
 
 interface UsersTableProps {
   users: UserWithProfile[];
@@ -32,6 +38,8 @@ interface UsersTableProps {
   cursorRecovered?: boolean;
   perPage: number;
   filters: UsersListFilters;
+  /** False while targeted push is switched off on the server. */
+  pushEnabled?: boolean;
 }
 
 export function UsersTable({
@@ -45,11 +53,14 @@ export function UsersTable({
   cursorRecovered = false,
   perPage,
   filters,
+  pushEnabled = false,
 }: UsersTableProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [search, setSearch] = useState(filters.search ?? "");
-  const [selectedIds, setSelectedIds] = useState<Array<string>>([]);
+  const { selected, add, remove, clear } = useUserSelection();
+  const [selectingAll, setSelectingAll] = useState(false);
+  const [selectionError, setSelectionError] = useState<string | null>(null);
 
   const updateParams = useCallback(function updateParams(
     updates: Record<string, string | undefined>,
@@ -127,40 +138,18 @@ export function UsersTable({
     return () => clearTimeout(timer);
   }, [search, filters.search, updateParams]);
 
-  const selectedRecipients = useMemo(() => {
-    return users
-      .filter((u) => selectedIds.includes(u.id) && !isCediwisePhoneUser(u.email))
-      .map((u) => ({
-        userId: u.id,
-        email: u.email ?? "",
-        name: u.name ?? undefined,
-      }))
-      .filter((recipient) => recipient.email.trim().length > 0);
-  }, [users, selectedIds]);
+  const selectedContacts = useMemo(() => Object.values(selected), [selected]);
 
-  const selectedSmsRecipients = useMemo(() => {
-    return users
-      .filter((u) => selectedIds.includes(u.id) && (!!u.phone || isCediwisePhoneUser(u.email)))
-      .map((u) => {
-        const { primary } = getPrimaryContact(u.email, u.phone);
-        return {
-          userId: u.id,
-          phone: primary,
-          name: u.name ?? undefined,
-        };
-      })
-      .filter((recipient) => recipient.phone.trim().length > 0);
-  }, [users, selectedIds]);
+  const selectedRecipients = useMemo(() => selectedContacts.flatMap((contact) => {
+    const email = getEmailContact(contact);
+    return email ? [{ userId: contact.id, email, name: contact.name ?? undefined }] : [];
+  }), [selectedContacts]);
 
-  const selectedMissingEmailCount = useMemo(() => {
-    return users.filter((u) => {
-      if (!selectedIds.includes(u.id)) return false;
-      const isPhoneUser = isCediwisePhoneUser(u.email);
-      return !isPhoneUser && !u.email;
-    }).length;
-  }, [users, selectedIds]);
+  const selectedSmsRecipients = useMemo(() => selectedContacts.flatMap((contact) =>
+    contact.phone ? [{ userId: contact.id, phone: contact.phone, name: contact.name ?? undefined }] : [],
+  ), [selectedContacts]);
 
-  const allVisibleSelected = users.length > 0 && selectedIds.length === users.length;
+  const allVisibleSelected = users.length > 0 && users.every((user) => selected[user.id]);
   const hasActiveFilters = useMemo(() => {
     return !!(
       filters.search ||
@@ -172,34 +161,40 @@ export function UsersTable({
     );
   }, [filters]);
 
-  function toggleRow(userId: string, checked: boolean) {
-    setSelectedIds((prev) => {
-      if (checked) return prev.includes(userId) ? prev : [...prev, userId];
-      return prev.filter((id) => id !== userId);
-    });
+  function toggleRow(user: UserWithProfile, checked: boolean) {
+    if (checked) add([user]);
+    else remove([user.id]);
   }
 
   function toggleAllVisible(checked: boolean) {
-    if (!checked) {
-      setSelectedIds([]);
-      return;
+    if (checked) add(users);
+    else remove(users.map((user) => user.id));
+  }
+
+  async function selectAllMatching() {
+    setSelectionError(null);
+    setSelectingAll(true);
+    try {
+      add(await listMatchingUserContacts(filters));
+    } catch (cause) {
+      setSelectionError(cause instanceof Error ? cause.message : "Could not select everyone matching.");
+    } finally {
+      setSelectingAll(false);
     }
-    setSelectedIds(users.map((user) => user.id));
   }
 
   return (
     <div className="space-y-4">
       {cursorRecovered ? <p role="status" className="text-sm text-muted-foreground">The user list changed while you were paging. Showing the first page again.</p> : null}
-      {selectedIds.length > 0 ? (
+      {selectedContacts.length > 0 ? (
         <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 p-3">
           <p className="text-sm text-muted-foreground">
-            {selectedIds.length} selected
-            {selectedMissingEmailCount > 0
-              ? ` (${selectedMissingEmailCount} without valid contact will be skipped)`
-              : ""}
+            {selectedContacts.length} selected across all pages · {selectedRecipients.length} can get email ·{" "}
+            {selectedSmsRecipients.length} can get SMS
+            {pushEnabled ? null : " · push to selected users is turned off"}
           </p>
           <div className="flex items-center gap-2">
-            <EmailComposerDialog
+            {selectedRecipients.length > 0 ? <EmailComposerDialog
               triggerLabel="Send Email"
               triggerVariant="outline"
               triggerSize="sm"
@@ -209,8 +204,8 @@ export function UsersTable({
               source="users_tab"
               title="Email selected users"
               description="Send a branded email to selected users."
-            />
-            <SmsComposerDialog
+            /> : null}
+            {selectedSmsRecipients.length > 0 ? <SmsComposerDialog
               triggerLabel="Send SMS"
               triggerVariant="default"
               triggerSize="sm"
@@ -218,9 +213,14 @@ export function UsersTable({
               audienceType="selected_users"
               source="users_tab"
               title="SMS selected users"
-              description="Send an SMS to selected phone-auth users."
-            />
-            <Button variant="ghost" size="sm" onClick={() => setSelectedIds([])}>
+              description="Send an SMS to selected users with a phone number."
+            /> : null}
+            {pushEnabled ? (
+              <Button variant="outline" size="sm" onClick={() => router.push("/announcements?audience=selected")}>
+                Send Push
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={clear}>
               Clear
             </Button>
           </div>
@@ -394,11 +394,19 @@ export function UsersTable({
           Search runs automatically at 3+ characters. Clear to reset.
         </p>
         {hasActiveFilters ? (
-          <Button variant="ghost" size="sm" onClick={resetFilters}>
-            Reset filters
-          </Button>
+          <div className="flex items-center gap-2">
+            {total > 0 ? (
+              <Button variant="outline" size="sm" onClick={selectAllMatching} disabled={selectingAll}>
+                {selectingAll ? "Selecting…" : `Select all ${total} matching`}
+              </Button>
+            ) : null}
+            <Button variant="ghost" size="sm" onClick={resetFilters}>
+              Reset filters
+            </Button>
+          </div>
         ) : null}
       </div>
+      {selectionError ? <p role="alert" className="text-sm text-destructive">{selectionError}</p> : null}
       <div className="rounded-lg border overflow-hidden">
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
@@ -446,8 +454,8 @@ export function UsersTable({
                       <td className="px-4 py-3">
                         <input
                           type="checkbox"
-                          checked={selectedIds.includes(u.id)}
-                          onChange={(event) => toggleRow(u.id, event.target.checked)}
+                          checked={!!selected[u.id]}
+                          onChange={(event) => toggleRow(u, event.target.checked)}
                           aria-label={`Select ${u.name || u.email || u.id}`}
                         />
                       </td>

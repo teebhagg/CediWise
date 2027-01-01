@@ -2,7 +2,13 @@
 
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import type { UserWithProfile } from "@/lib/actions/users";
+import { useUserSelection } from "./selection-store";
 import { UsersTable } from "./users-table";
+
+const { listMatchingUserContacts } = vi.hoisted(() => ({ listMatchingUserContacts: vi.fn() }));
+vi.mock("@/lib/actions/users", () => ({ listMatchingUserContacts }));
+vi.mock("@/lib/actions/emails", () => ({ queueEmailCampaign: vi.fn(), resumeEmailCampaign: vi.fn() }));
+vi.mock("@/lib/actions/sms", () => ({ queueSmsCampaign: vi.fn(), resumeSmsCampaign: vi.fn() }));
 
 let currentQuery = "page=2";
 const pushMock = vi.fn((href: string) => {
@@ -144,5 +150,44 @@ describe("UsersTable search behavior", () => {
     fireEvent.click(screen.getByRole("button", { name: /Next/i }));
     expect(pushMock).toHaveBeenCalledWith(expect.stringContaining("direction=next"));
     expect(pushMock).toHaveBeenCalledWith(expect.stringContaining("cursorId=00000000-0000-0000-0000-000000000002"));
+  });
+});
+
+describe("UsersTable selection", () => {
+  const props = { total: 2, page: 1, perPage: 20, hasPrevious: false, hasNext: false, previousCursor: null, nextCursor: null };
+  const phoneOnly = { ...users[0], id: "user-2", name: "Phone User", email: "233200000000@cediwise.phone", phone: "233200000000" };
+
+  beforeEach(() => useUserSelection.getState().clear());
+
+  it("keeps people selected on another page and counts who each channel can reach", () => {
+    const first = render(<UsersTable {...props} users={users} filters={{}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Test User" }));
+    first.unmount();
+    render(<UsersTable {...props} users={[phoneOnly]} filters={{}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Phone User" }));
+    expect(screen.getByText(/2 selected across all pages · 1 can get email/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select all visible users" }));
+    expect(screen.getByText(/1 selected across all pages/)).toBeInTheDocument();
+  });
+
+  it("selects everyone matching the filters, beyond the visible page", async () => {
+    listMatchingUserContacts.mockResolvedValue([users[0], phoneOnly]);
+    render(<UsersTable {...props} users={users} filters={{ tier: "free" }} />);
+    fireEvent.click(screen.getByRole("button", { name: "Select all 2 matching" }));
+    expect(await screen.findByText(/2 selected across all pages/)).toBeInTheDocument();
+    expect(listMatchingUserContacts).toHaveBeenCalledWith({ tier: "free" });
+  });
+
+  it("offers push only when targeted push is on, and carries the selection over", () => {
+    const off = render(<UsersTable {...props} users={users} filters={{}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Test User" }));
+    expect(screen.queryByRole("button", { name: "Send Push" })).not.toBeInTheDocument();
+    expect(screen.getByText(/push to selected users is turned off/)).toBeInTheDocument();
+    off.unmount();
+
+    render(<UsersTable {...props} users={users} filters={{}} pushEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: "Send Push" }));
+    expect(pushMock).toHaveBeenLastCalledWith("/announcements?audience=selected");
   });
 });

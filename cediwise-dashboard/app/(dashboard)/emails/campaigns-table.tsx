@@ -2,6 +2,8 @@
 
 import { Pagination } from "@/components/ui/pagination";
 import type { EmailCampaignRow } from "@/lib/actions/emails";
+import { campaignStatusLabel } from "@/lib/emails/labels";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
 interface CampaignsTableProps {
@@ -62,13 +64,15 @@ export function CampaignsTable({
                     {new Date(campaign.created_at).toLocaleString()}
                   </td>
                   <td className="px-4 py-3 max-w-[320px] truncate" title={campaign.subject}>
-                    {campaign.subject}
+                    <Link href={`/emails/${campaign.id}`} className="font-medium underline underline-offset-4">
+                      {campaign.subject}
+                    </Link>
                   </td>
                   <td className="px-4 py-3">{campaign.template_key}</td>
                   <td className="px-4 py-3">{campaign.source}</td>
                   <td className="px-4 py-3">{campaign.recipient_count}</td>
                   <td className="px-4 py-3">{campaign.success_count}/{campaign.recipient_count}</td>
-                  <td className="px-4 py-3">{campaign.status}</td>
+                  <td className="px-4 py-3">{campaignStatusLabel(campaign.status)}</td>
                 </tr>
               ))
             )}

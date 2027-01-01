@@ -2,6 +2,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getAnnouncementDeliveryReport } from "@/lib/actions/announcements";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CheckReceiptsButton } from "./check-receipts-button";
 import { ResumePendingButton } from "./resume-pending-button";
 import { shouldOfferAnnouncementResume } from "../../../../../supabase/functions/_shared/announcement-delivery";
 
@@ -30,7 +31,7 @@ export default async function AnnouncementReportPage({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Campaign report</h1>
-          <p className="text-muted-foreground">Provider ticket acceptance is not confirmation that a device displayed the notification.</p>
+          <p className="text-muted-foreground">Apple or Google taking a message does not confirm that the phone displayed it.</p>
         </div>
         <Link href="/announcements" className="text-sm text-primary underline-offset-2 hover:underline">Back to announcements</Link>
       </div>
@@ -45,6 +46,8 @@ export default async function AnnouncementReportPage({
           <Metric label="Devices snapshotted" value={campaign.eligible_device_count} />
           <Metric label="Excluded users / devices" value={`${campaign.excluded_user_count} / ${campaign.excluded_device_count}`} />
           <Metric label="Provider accepted" value={campaign.success_count} />
+          <Metric label="Taken by Apple or Google" value={report.receipts.ok} />
+          <Metric label="Refused by Apple or Google" value={report.receipts.failed} />
           <Metric label="Attempted" value={campaign.attempted_count} />
           <Metric label="Failed / rejected" value={campaign.failure_count} />
           <Metric label="Skipped after preview" value={campaign.skipped_count} />
@@ -54,6 +57,12 @@ export default async function AnnouncementReportPage({
             <div className="sm:col-span-2 lg:col-span-4">
               <ResumePendingButton campaignId={campaign.id} />
               <p className="mt-2 text-xs text-muted-foreground">{staleSending ? "The worker has been inactive for over 15 minutes. Recover it to mark in-flight outcomes unknown and resume only pending devices." : "Only records still marked pending are resumed. Accepted and unknown provider outcomes are never resent."}</p>
+            </div>
+          ) : null}
+          {report.receipts.ready > 0 ? (
+            <div className="sm:col-span-2 lg:col-span-4">
+              <CheckReceiptsButton />
+              <p className="mt-2 text-xs text-muted-foreground">Delivery results not collected yet: {report.receipts.ready}. Expo deletes them 24 hours after sending.</p>
             </div>
           ) : null}
         </CardContent>
@@ -84,9 +93,9 @@ export default async function AnnouncementReportPage({
                     <tr key={delivery.id} className="border-b last:border-0">
                       <td className="px-4 py-3 font-mono text-xs">{delivery.userReference}</td>
                       <td className="px-4 py-3">{delivery.platform}{delivery.appVersion ? ` · ${delivery.appVersion}` : ""}</td>
-                      <td className="px-4 py-3">{displayOutcome(delivery.status)}</td>
+                      <td className="px-4 py-3">{displayOutcome(delivery.status, delivery.receiptStatus)}</td>
                       <td className="px-4 py-3 font-mono text-xs">{delivery.providerTicketId ?? "—"}</td>
-                      <td className="px-4 py-3 font-mono text-xs">{delivery.errorCode ?? "—"}</td>
+                      <td className="px-4 py-3 font-mono text-xs">{delivery.errorCode ?? delivery.receiptErrorCode ?? "—"}</td>
                       <td className="px-4 py-3">{delivery.attemptCount}</td>
                       <td className="px-4 py-3 text-muted-foreground">{delivery.updatedAt ? new Date(delivery.updatedAt).toLocaleString() : "—"}</td>
                     </tr>
@@ -112,7 +121,9 @@ function Metric({ label, value }: { label: string; value: number | string }) {
   return <div><div className="text-sm text-muted-foreground">{label}</div><div className="text-xl font-semibold">{value}</div></div>;
 }
 
-function displayOutcome(status: string) {
+function displayOutcome(status: string, receipt: "ok" | "error" | null) {
+  if (receipt === "ok") return "Taken by Apple or Google";
+  if (receipt === "error") return "Refused by Apple or Google";
   switch (status) {
     case "accepted": return "Provider accepted";
     case "rejected": return "Rejected";

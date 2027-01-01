@@ -34,7 +34,7 @@ export default async function SupportCasesPage({
       <Card>
         <CardHeader>
           <CardTitle>Open a case</CardTitle>
-          <CardDescription>Link a case to a user or an existing feedback/report record. Case notes are not collected.</CardDescription>
+          <CardDescription>Link a case to a user or an existing feedback/report record. Open a case below to reply or add a note.</CardDescription>
         </CardHeader>
         <CardContent>
           <SupportCasesTable

@@ -13,6 +13,9 @@ const SEGMENT_LABELS: Record<string, string> = {
   feedback: "Feedback",
   reports: "Reports",
   emails: "Emails",
+  inbox: "Inbox",
+  sms: "SMS",
+  "support-cases": "Support Cases",
   progress: "Progress",
   "tbill-rates": "T-Bill Rates",
   notifications: "Notifications",
@@ -28,6 +31,8 @@ function getSegmentLabel(segment: string, _fullPath: string, index: number): str
   if (prevSegment === "lessons" && segment === "new") return "New Lesson";
   if (prevSegment === "lessons" && /^[a-f0-9-]{36}$/i.test(segment)) return "Edit Lesson";
   if (prevSegment === "users") return "User Details";
+  if (prevSegment === "emails") return "Email Details";
+  if (prevSegment === "support-cases") return "Case Details";
   if (SEGMENT_LABELS[segment]) return SEGMENT_LABELS[segment];
   return segment;
 }

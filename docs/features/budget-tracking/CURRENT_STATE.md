@@ -1,6 +1,15 @@
 # CW-MOB-04 — Budget tracking
 
-**Last reviewed:** 2026-12-07
+**Last reviewed:** 2027-01-01 (automatic changes, due bills, tips and the card stack only; the rest 2026-12-07)
+
+**Varying pay for contract workers (2027-01-01, local source):** migration `20270101090000_contract_worker_income.sql` adds pay settings to `profiles`, a pay type to each budget month, and the `income_payments` table. Months with varying pay carry leftover money forward instead of moving it to Savings. `read_variable_income_state` and the phone's `utils/cycleIncome.ts` must give the same sums. The Income screen lists payments instead of income sources when the current budget month has varying pay (`stores/incomePaymentsStore.ts`, `hooks/useVariableIncome.ts`, `components/features/budget/IncomePaymentsSection.tsx`). Setup asks how someone earns when the `variable_income_v1` flag is on (off by default, set in the dashboard), and keeps asking anyone who already saved contract pay. Limits then use money received, Needs first; changing pay type starts with the next budget month; Home and Budget show payments received instead of salary; the AI gets its figures from `read_variable_income_state_for`. Tested with unit tests, a throwaway local database and sample data in the simulator. Setup, payments and pay changes also pass through the app code against a temporary local server. Nothing is deployed. Design: [contract worker income](../../superpowers/specs/2027-01-01-contract-worker-income-design.md).
+
+**Autopilot (2027-01-01, local source):** `budget/autopilot.tsx` has one switch over two parts: leftover money to Savings (saved to the account, every plan) and logging regular bills (this phone, paid plans and trials only). Its state is worked out from the parts (`utils/autopilot.ts`), not stored. When a trial ends, automatic logging stops and due bills return as cards. After a bill is dealt with by hand, one card offers Autopilot; "Not now" hides it for 30 days. From Monday a recap card lists what was done the week before, and a Monday 9:00 reminder is set on the phone when there is something to show. Free accounts now also see the notice about automatic changes. Design: [budget autopilot](../../superpowers/specs/2027-01-01-budget-autopilot-design.md).
+
+**Card stack (2027-01-01, local source):** `components/CardStack.tsx` shows one card in front with up to three behind it. `BudgetStack.tsx` fills it in this order: what was done automatically, bills due, a limit that is passed or nearly reached, plan fixes, the Autopilot offer, then one smart tip. The weekly recap takes the first place once the notice has been seen. It replaces the separate notices and the reallocation and reconcile banners. Tips (`utils/smartTips/budgetTips.ts`, `hooks/useSmartTip.ts`) are worked out on the phone without AI, and hide while history is being refreshed. The cross hides that kind for 30 days on that phone. Automatic bill logging waits until the budget has been read from the account.
+
+**Rent advance category (2026-12-31, local source):** the rent project adds or updates a savings category named "Rent advance" and records entries in it. Overspend suggestions (`utils/financeSuggestions.ts`) and spending insights (`utils/spendingPatterns.ts`) skip that category, because passing the amount is the aim.
+
 **Evidence status:** Source paths and working-tree behavior reviewed. Remote schema state, deployed configuration, and device/runtime behavior are not implied.
 
 ## 1. Purpose and problem solved
@@ -35,6 +44,8 @@ Verified: cycle dates and payday determine cycle windows; category values are co
 Source change, 2026-12-18: the engine mode is now saved in `profiles.budget_engine_mode` (migration `20261218200000`, tested on the local database only). The migration must be applied before an app build that reads this column is released.
 
 Source change, 2026-12-18: the budget score (`utils/budgetScore.ts`) asks whether needs and wants money will last until payday. It is hidden until two weeks of spending are logged in the cycle, and savings never lower it. The AI context no longer sends a separate server-side score.
+
+Reset and delete-all (rechecked 2026-12-25, local only): the app calls the `reset_budget` database function (migration `20261225090000`), which deletes budget data, debt payments and vault deposits in one transaction. Later queued budget writes wait until it succeeds. Not yet verified as deployed.
 
 ## 6. Loading, empty, success, error, offline
 
@@ -73,6 +84,8 @@ The useBudget hook is a large orchestration surface, which increases change coup
 ## Source map
 
 Verified source: paths listed in sections 3–5. Relevant system context: docs/architecture/SYSTEM_OVERVIEW.md, MODULE_MAP.md, DATA_FLOW.md, TECHNICAL_DEBT.md. Related features: expense-management, salary-and-tax, spending-insights-cash-flow, debt-management, savings-vault, momo-import.
+
+**Automatic changes (2026-12-31, local source, not deployed):** `read_cycle_rollovers` and `undo_cycle_rollover` (`20261231150000_automatic_rollover_undo.sql`) show and reverse an automatic Savings entry for 30 days. Undo keeps the row at zero so it is not made again. A cycle without logged spending adds nothing. `hooks/useAutomation.ts`, `stores/automationStore.ts` and `utils/billSchedule.ts` handle due bills; a bill's entry ID comes from the bill and its date, so two phones cannot log it twice. The "Log regular bills for me" switch is off by default and kept on the phone. Screens: `BudgetStack.tsx`, `budget/automatic.tsx`. 20 database cases pass.
 
 **Section 6 rank 4 source recheck (2026-12-07):** `vaultStore.initForUser` checks ended, non-latest budget cycles without an existing `cycle_rollover` deposit, reads revision-bound exact cycle totals, and queues Savings-vault deposits; repeated initialization has an existing idempotency test. This does not create the next budget cycle. Current `useBudget` creates cycles from Budget UI actions, and its rollover calculation uses the full monthly disposable income rather than the confirmed inclusive-cycle-day/30.44 proration. The schema has a unique `(user_id,start_date,end_date)` cycle constraint, but the reviewed source does not show an atomic, idempotent cycle-plus-categories transition for multi-device catch-up. Expo preflight on 2026-12-07 found one listener on 8081 with the mobile app cwd, but `/status` refused the connection; tests and simulator verification were not run. See the expense execution log's Rank 4 entry. The auto-cycle requirement remains incomplete.
 

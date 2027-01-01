@@ -43,6 +43,7 @@
 | smeLedgerStore | smeStorage AsyncStorage; smeSync Supabase client queue | sme_profiles, sme_categories, sme_transactions |
 | debtStore | Local per-user state and Supabase table access | debts |
 | recurringExpensesStore | Per-user cache and queued/direct Supabase sync paths | recurring_expenses |
+| moneyProjectsStore | Per-user cache; shared offline outbox (`money_project`) | money_projects; reads budget_transactions |
 | vaultStore | Per-user cache; budget mutation queue integration | vault_deposits; savings_goals where used |
 | cashFlowStore | Per-user local cache and profile/remote operations | profile cash-flow fields and related budget data; inspect exact profile columns before schema work |
 | lessonsStore | Supabase lessons query with bundled fallback | lessons |

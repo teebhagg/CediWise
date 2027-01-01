@@ -79,3 +79,22 @@ Confirm which fields are essential, whether users may pause and resume, whether 
 ## Source map
 
 `cediwise-mobile-app/app/onboarding.tsx`; `app/vitals/`; `app/(tabs)/(home,budget,learn,business)/feature-guides/`; `components/features/home/WhatsNewGuideCard.tsx`; `hooks/useWhatsNew.ts`; `contexts/TourContext.tsx`; `hooks/useProfileVitals.ts`; `utils/profileVitals.ts`; `utils/onboardingState.ts`; `utils/featureGuideState.ts`; `utils/featureGuideStateCore.ts`; `utils/tourNavigation.ts`; `stores/profileVitalsStore.ts`; `stores/personalizationStore.ts`; `utils/budgetPreferenceBootstrapCore.ts`; migrations `supabase/migrations/20261126120000_user_feature_guide_state.sql` and `supabase/migrations/20261201160000_add_vitals_skip_to_onboarding_state.sql` (local application only, per this task's verification).
+
+## Kwadwo in setup and tours (2026-12-25)
+
+Observed in source, not released.
+
+- Budget setup (`components/features/vitals/SetupSavingScreen.tsx`): Kwadwo replaces the logo. He thinks while the budget is built and is happy at "All set".
+- Tour cards (`components/tour/CediTourCard.tsx`): a small Kwadwo sits beside each title and is happy on the last step of a tour.
+- He is not on the intro screens (welcome photo and demo videos), by decision. He also appears on the name screen ("Hi, I'm Kwadwo. What should I call you?"), setup steps 1 to 3. He was removed from "Set Up Your Business" on 2026-12-30. The plans step stays without him because it is about payment.
+- Empty screens: no debts, no recurring expenses, no income, no saved chats and no announcements. The What's New card uses him in place of the sparkle icon.
+- Checked on an iPhone 17 Pro simulator with a new account signed in through local Mailpit: name, setup steps, saving, first tours, Budget, chat welcome, debts, recurring expenses, announcements and business setup. The local test user's profile and trial rows were added by hand because Edge Functions were not running. Unverified: What's New, no income and no saved chats on screen, a live AI reply, Android, small phones and large text.
+- He reacts (`components/mascot/Kwadwo.tsx`): a tap makes him hop and smile, and a held finger is followed with his eyes. While a text field is in use he looks at it and follows the text (`kwadwoAttention.ts`, called from `AppTextField` and the chat `InputBar`; any other input must call `useKwadwoWatch` itself).
+- Since 2026-12-30 he blinks and tilts his head for as long as his screen is showing, at every size and in every mood (`kwadwoLife.ts`). There is no per-screen setting. He is still when the phone is set to reduce motion, and pauses while another screen covers his. Checked on an iPhone 18 Pro simulator: Budget overview, chat button, announcements, module complete. Unverified: battery use on a real phone, Android.
+- `mood="scared"` is for errors and outranks taps and typing. Used for: name errors, setup errors, recurring expenses or announcements that could not load, and chat replies that failed.
+- Touch is off below 48 points and on the chat button, so he never takes a tap from the control he sits in. He is decorative for screen readers. With reduced motion he does not hop or tremble.
+- Checked in the simulator: tap, hold, typing in setup and chat, an empty salary error and a failed chat reply. Unverified: reduced motion for the new reactions, scrolling that starts on him, the load-error screens, Android and small phones.
+- He sits beside the first line of every "How this works" sheet (`components/features/guides/FeatureIntroSheet.tsx`), and reacts to a tap there. Checked with the Debt Dashboard sheet on a temporary screen in the iOS simulator. Unverified: Android, where gestures inside a sheet may behave differently, and large text.
+- Home for an account with no `profiles` row (fixed in source, not released): `profileVitalsStore` now sets `notCreated` when the server confirms there is no row for the signed-in user, and Home shows the setup card and first tour. It used to treat this as a load error and stay empty after "Later". A failed request, a session that does not match, or a device that already finished setup still counts as unavailable. Checked with a second local account that had no row.
+- **Needs verification:** no migration, trigger or function that creates the row at sign-up was found in the repository, so whether production users met the empty Home is unknown.
+- A tour step only opens if its screen registers a scroll view with `react-native-lumen`. Without one, the step is active but no card shows on its first mount.

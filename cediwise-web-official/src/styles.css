@@ -14,28 +14,24 @@
   transition: padding-top 200ms ease-out;
 }
 
-[data-brand-logo] {
-  transition: opacity 120ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-html[data-brand-intro='wordmark'] [data-brand-logo],
-html[data-brand-intro='collapse'] [data-brand-logo],
-html[data-brand-intro='mark'] [data-brand-logo] {
+/* Hidden for the whole intro. The script reveals it in the same frame that the
+   flying badge lands, so there is never a gap or a double logo. */
+html[data-brand-intro] [data-brand-logo] {
   opacity: 0;
-  transition: none;
 }
 
-html[data-brand-intro='fly'] [data-brand-logo] {
-  opacity: 1;
-  transition-delay: 1600ms;
-}
-
+/* Phase lengths live in BrandIntroAnimation.tsx; keep these durations within them. */
 .brand-intro {
   --brand-intro-size: 128px; /* must match INTRO_LOGO_SIZE in BrandIntroAnimation.tsx */
+  --brand-intro-ease: cubic-bezier(0.65, 0, 0.35, 1);
   position: fixed;
   inset: 0;
   z-index: 100;
   pointer-events: auto;
+}
+
+.brand-intro[data-phase='fly'] {
+  pointer-events: none;
 }
 
 .brand-intro::before {
@@ -44,7 +40,7 @@ html[data-brand-intro='fly'] [data-brand-logo] {
   background: #0a0a0a;
   content: '';
   opacity: 1;
-  transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 440ms var(--brand-intro-ease);
 }
 
 .brand-intro[data-phase='fly']::before {
@@ -58,12 +54,11 @@ html[data-brand-intro='fly'] [data-brand-logo] {
   width: var(--brand-intro-size);
   height: var(--brand-intro-size);
   object-fit: contain;
-  opacity: 0;
-  transform: translate3d(-50%, -50%, 0) scale(0.86);
+  clip-path: inset(50% round 50%);
+  transform: translate3d(-50%, -50%, 0) scale(1);
   transform-origin: center;
-  transition:
-    transform 460ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: clip-path 560ms var(--brand-intro-ease);
+  will-change: transform, clip-path;
 }
 
 .brand-intro__wordmark {
@@ -71,71 +66,63 @@ html[data-brand-intro='fly'] [data-brand-logo] {
   top: 50%;
   left: 50%;
   display: flex;
-  color: #10b981;
+  color: #00bc7d; /* the logo's own green, so letters and badge merge */
   font-family: 'Figtree Variable', sans-serif;
   font-size: 3.25rem;
   font-weight: 700;
   font-style: italic;
   letter-spacing: -0.065em;
   line-height: 1;
-  transform: translate3d(-50%, -50%, 0) scale(1);
-  transform-origin: center;
-  transition:
-    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform: translate3d(-50%, -50%, 0);
 }
 
 .brand-intro__glyph {
   display: inline-block;
   transform: translate3d(0, 0, 0);
   transition:
-    transform 200ms cubic-bezier(0.22, 1, 0.36, 1) 0ms,
-    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1)
-      var(--brand-glyph-fade-delay, 0ms);
+    transform 500ms var(--brand-intro-ease),
+    opacity 260ms ease-out var(--brand-glyph-fade-delay, 0ms);
+  will-change: transform, opacity;
 }
 
-.brand-intro[data-phase='collapse'] .brand-intro__glyph {
+/* Letters stay collapsed through every later phase, or they spread back out. */
+.brand-intro:not([data-phase='wordmark']) .brand-intro__glyph {
   transform: translate3d(var(--brand-glyph-collapse-x), 0, 0);
 }
 
-.brand-intro[data-phase='collapse'] .brand-intro__glyph[data-keep='false'] {
+.brand-intro:not([data-phase='wordmark'])
+  .brand-intro__glyph[data-keep='false'] {
   opacity: 0;
 }
 
-.brand-intro[data-phase='mark'] .brand-intro__wordmark,
-.brand-intro[data-phase='fly'] .brand-intro__wordmark {
-  opacity: 0;
-  transform: translate3d(-50%, -50%, 0) scale(0.9);
+/* Matches the size of the C and W drawn in the logo. */
+.brand-intro:not([data-phase='wordmark'])
+  .brand-intro__glyph[data-keep='true'] {
+  transform: translate3d(var(--brand-glyph-collapse-x), 0, 0) scale(1.045);
 }
 
+/* The badge grows out of the gap between the letters. Each green letter it covers
+   turns into the dark one in the artwork, so no cross-fade is needed. */
 .brand-intro[data-phase='mark'] .brand-intro__logo,
 .brand-intro[data-phase='fly'] .brand-intro__logo {
-  opacity: 1;
-  transform: translate3d(-50%, -50%, 0) scale(1);
+  clip-path: inset(0 round 22%);
 }
 
-.brand-intro[data-phase='fly']::before {
+.brand-intro[data-phase='fly'] .brand-intro__wordmark {
   opacity: 0;
 }
 
 .brand-intro[data-phase='fly'] .brand-intro__logo {
-  opacity: 0;
   transform: translate3d(
       calc(-50% + var(--brand-intro-x)),
       calc(-50% + var(--brand-intro-y)),
       0
     )
     scale(var(--brand-intro-scale));
-  transition:
-    transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 120ms cubic-bezier(0.22, 1, 0.36, 1) 180ms;
+  transition: transform 580ms var(--brand-intro-ease);
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-brand-logo] {
-    transition: none;
-  }
-
   .brand-intro {
     display: none;
   }

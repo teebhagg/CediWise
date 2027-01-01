@@ -18,9 +18,23 @@ const INTRO_SCRIPT = `(function () {
   }
   if (!overlay || !mark || matchMedia('(prefers-reduced-motion: reduce)').matches) return finish()
 
+  // Play once per visit. sessionStorage lasts until the tab closes.
+  var SEEN_KEY = 'cediwise:brand-intro-seen'
+  try {
+    if (sessionStorage.getItem(SEEN_KEY)) return finish()
+  } catch (error) {
+    // Storage unavailable: play the intro.
+  }
+
+  var logo = overlay.querySelector('.brand-intro__logo')
   var INTRO_LOGO_SIZE = 128
-  // Letter centres measured in cediwise-smooth-light-logo.png's 520px artwork.
-  var anchor = function (artworkX) { return innerWidth / 2 + (artworkX - 260) * INTRO_LOGO_SIZE / 520 }
+  // Lands a letter exactly on its twin in the logo, so the badge can grow over it.
+  // artworkX: letter centre in cediwise-smooth-light-logo.png's 520px artwork.
+  // ink: how far (in em) the drawn letter sits right of its box centre, at its final scale.
+  function offsetTo(bounds, artworkX, ink) {
+    var target = innerWidth / 2 + (artworkX - 260) * INTRO_LOGO_SIZE / 520
+    return target - ink * bounds.height - (bounds.left + bounds.width / 2)
+  }
   function step(phase) {
     root.dataset.brandIntro = phase
     overlay.dataset.phase = phase
@@ -32,21 +46,35 @@ const INTRO_SCRIPT = `(function () {
     overlay.style.setProperty('--brand-intro-y', rect.top + rect.height / 2 - innerHeight / 2 + 'px')
     overlay.style.setProperty('--brand-intro-scale', rect.width / INTRO_LOGO_SIZE)
   }
+  // The sign-in notice can push the header down mid-flight; move the target with it.
+  function follow(startTop) {
+    if (done) return
+    logo.style.translate = '0 ' + (mark.getBoundingClientRect().top - startTop) + 'px'
+    requestAnimationFrame(function () { follow(startTop) })
+  }
   step('wordmark')
-  setTimeout(finish, 1070)
-  overlay.querySelector('.brand-intro__logo').addEventListener('transitionend', function (event) {
-    if (overlay.dataset.phase === 'fly' && event.propertyName === 'transform') finish()
+  // Fallback for background tabs, where requestAnimationFrame does not run.
+  setTimeout(finish, 3800)
+  logo.addEventListener('transitionend', function (event) {
+    // The flight is the only time the badge's transform animates.
+    if (event.propertyName === 'transform') finish()
   })
-  setTimeout(function () {
-    overlay.querySelectorAll('.brand-intro__glyph').forEach(function (glyph, index) {
-      var bounds = glyph.getBoundingClientRect()
-      var offset = anchor(index < 4 ? 155 : 357) - (bounds.left + bounds.width / 2)
-      glyph.style.setProperty('--brand-glyph-collapse-x', offset + 'px')
-    })
-    step('collapse')
-    setTimeout(function () { aim(); step('mark') }, 350)
-    setTimeout(function () { aim(); step('fly') }, 450)
-  }, 120)
+  // Time the wordmark hold from the first painted frame, not from parsing.
+  requestAnimationFrame(function () {
+    if (done) return
+    // Marked here so a tab opened in the background still gets its intro.
+    try { sessionStorage.setItem(SEEN_KEY, '1') } catch (error) { /* Plays again next load. */ }
+    setTimeout(function () {
+      overlay.querySelectorAll('.brand-intro__glyph').forEach(function (glyph, index) {
+        var bounds = glyph.getBoundingClientRect()
+        var offset = index < 4 ? offsetTo(bounds, 154, 0.142) : offsetTo(bounds, 356.5, 0.215)
+        glyph.style.setProperty('--brand-glyph-collapse-x', offset + 'px')
+      })
+      step('collapse')
+      setTimeout(function () { step('mark') }, 620)
+      setTimeout(function () { aim(); step('fly'); follow(mark.getBoundingClientRect().top) }, 1360)
+    }, 500)
+  })
 })()`
 
 export function BrandIntroAnimation() {
@@ -63,7 +91,7 @@ export function BrandIntroAnimation() {
                 key={`${letter}-${index}`}
                 className="brand-intro__glyph"
                 data-keep={keep ? 'true' : 'false'}
-                style={{ '--brand-glyph-fade-delay': `${fadeOrder * 45}ms` } as CSSProperties}
+                style={{ '--brand-glyph-fade-delay': `${fadeOrder * 40}ms` } as CSSProperties}
                 suppressHydrationWarning
               >
                 {letter}

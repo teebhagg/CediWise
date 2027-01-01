@@ -5,7 +5,7 @@ import type { IChipOption } from "./types";
 import { useResponsive } from "@/helpers/hooks/use-responsive";
 import type { AIChatStructuredMessage } from "@/types/ai";
 import { chatTheme } from "@/constants/chatTheme";
-import { Image } from "expo-image";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 import Markdown from "@ronradtke/react-native-markdown-display";
 import { LinearGradient } from "expo-linear-gradient";
 import { useFonts } from "expo-font";
@@ -21,13 +21,14 @@ import {
   type FlatListProps,
 } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
+import { useKeyboardState } from "react-native-keyboard-controller";
 import {
   GiftedChat,
   type BubbleProps,
   type IMessage,
 } from "react-native-gifted-chat";
 import { Ionicons } from "@expo/vector-icons";
-const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
+import { replyText } from "@/utils/aiChatReply";
 
 export const CHAT_V1_LAYOUT_ANIMATION = {
   duration: 900,
@@ -46,6 +47,8 @@ export const CHAT_V1_LAYOUT_ANIMATION = {
 
 export type BudgetGiftedMessage = IMessage & {
   structured?: AIChatStructuredMessage | null;
+  /** The reply never arrived; the text explains why. */
+  failed?: boolean;
 };
 
 export type BudgetChatV1Props = {
@@ -56,6 +59,8 @@ export type BudgetChatV1Props = {
   chipOptions?: IChipOption[];
   welcomeTitle: string;
   welcomeSubtitle: string;
+  /** Shown under the welcome text, for example how the AI uses data. */
+  welcomeFooter?: React.ReactNode;
   onSendPlain: (text: string) => void;
   onLongPressMessage?: (context: unknown, message: BudgetGiftedMessage) => void;
   /** Shown above the expanding composer (e.g. horizontal quick prompts). */
@@ -90,6 +95,7 @@ export function BudgetChatV1({
   chipOptions = [],
   welcomeTitle,
   welcomeSubtitle,
+  welcomeFooter,
   onSendPlain,
   onLongPressMessage,
   renderAboveComposer,
@@ -111,6 +117,8 @@ export function BudgetChatV1({
   renderBubble,
 }: BudgetChatV1Props) {
   const screen = useResponsive();
+  const keyboardHeight = useKeyboardState((state) => (state.isVisible ? state.height : 0));
+  const typing = keyboardHeight > 0;
 
   const [fontLoaded] = useFonts({
     "Figtree-Medium": require("@/assets/fonts/Figtree-Medium.ttf"),
@@ -154,11 +162,13 @@ export function BudgetChatV1({
   const listViewProps: BudgetGiftedListViewProps = {
     keyboardShouldPersistTaps: "handled",
     onScroll: ({ contentOffset, contentSize, layoutMeasurement }) => {
+      const scrolledUp = contentOffset.y < offsetY.current;
       offsetY.current = contentOffset.y;
       layoutHeight.current = layoutMeasurement.height;
       const distanceFromBottom =
         contentSize.height - layoutMeasurement.height - contentOffset.y;
-      atBottomRef.current = distanceFromBottom <= 120;
+      // A tall new card also adds distance; only the reader scrolling up should stop the list following.
+      atBottomRef.current = distanceFromBottom <= 120 || (atBottomRef.current && !scrolledUp);
       setShowScrollBtn(distanceFromBottom > 120);
     },
     // New or streamed content grows the list: keep the newest message in view without a jump.
@@ -192,38 +202,19 @@ export function BudgetChatV1({
           style={{
             justifyContent: "center",
             alignItems: "center",
-            height: screen.rv({
-              compact: screen.height - topChromeHeight - 250,
-              nano: screen.height - topChromeHeight - 250,
-              medium: screen.height - topChromeHeight - 250,
-              expanded: screen.height * 0.2,
-            }),
+            // Without the keyboard's height he would sit behind the composer while someone types.
+            height: Math.max(
+              100,
+              screen.rv({
+                compact: screen.height - topChromeHeight - 250,
+                nano: screen.height - topChromeHeight - 250,
+                medium: screen.height - topChromeHeight - 250,
+                expanded: screen.height * 0.2,
+              }) - keyboardHeight,
+            ),
           }}>
           <View style={{ alignItems: "center", gap: 12 }}>
-            <LinearGradient
-              colors={[...chatTheme.welcomeRing]}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-              style={styles.welcomeIconRing}>
-              <LinearGradient
-                colors={[...chatTheme.welcomeInner]}
-                style={[
-                  styles.welcomeIconInner,
-                  {
-                    width: screen.rf(64),
-                    height: screen.rf(64),
-                    borderRadius: screen.rf(32),
-                  },
-                ]}>
-                <Image
-                  source={FAB_AVATAR}
-                  style={{ width: screen.rf(48), height: screen.rf(48) }}
-                  contentFit="contain"
-                  transition={0}
-                  cachePolicy="memory"
-                />
-              </LinearGradient>
-            </LinearGradient>
+            <Kwadwo size={screen.rf(typing ? 96 : 132)} />
             <Text
               style={{
                 fontSize: screen.rf(28),
@@ -234,6 +225,7 @@ export function BudgetChatV1({
               }}>
               {welcomeTitle}
             </Text>
+            {typing ? null : (
             <Text
               style={{
                 fontSize: screen.rf(16),
@@ -245,6 +237,8 @@ export function BudgetChatV1({
               }}>
               {welcomeSubtitle}
             </Text>
+            )}
+            {typing ? null : welcomeFooter}
             {welcomeLoading && (
               <View style={{ marginTop: 16 }}>
                 <ActivityIndicator
@@ -285,9 +279,12 @@ export function BudgetChatV1({
       topChromeHeight,
       welcomeTitle,
       welcomeSubtitle,
+      welcomeFooter,
       welcomeLoading,
       fontLoaded,
       chipOptions,
+      keyboardHeight,
+      typing,
     ],
   );
 
@@ -348,8 +345,14 @@ export function BudgetChatV1({
 
           return (
             <View style={styles.messageTextPad}>
-              {!isUser && (!msg?.text || !msg.text.trim()) ? (
-                <View style={{ height: 21, justifyContent: "center" }}>
+              {msg?.failed ? (
+                <View style={{ marginLeft: -4 }}>
+                  <Kwadwo mood="scared" size={56} />
+                </View>
+              ) : null}
+              {!msg || !replyText(msg) ? (
+                <View style={{ flexDirection: "row", alignItems: "center", gap: 6, marginLeft: -4 }}>
+                  <Kwadwo mood="thinking" size={40} />
                   <TypingDots />
                 </View>
               ) : (
@@ -399,7 +402,7 @@ export function BudgetChatV1({
                     ordered_list: { marginVertical: 6, width: width - 72 },
                     list_item: { marginBottom: 6 },
                   }}>
-                  {msg?.text || ""}
+                  {replyText(msg)}
                 </Markdown>
               )}
             </View>
@@ -507,14 +510,6 @@ const styles = StyleSheet.create({
   messageTextPad: {
     paddingHorizontal: 12,
     paddingVertical: 8,
-  },
-  welcomeIconRing: {
-    padding: 2,
-    borderRadius: 999,
-  },
-  welcomeIconInner: {
-    alignItems: "center",
-    justifyContent: "center",
   },
   limitPill: {
     marginHorizontal: 16,

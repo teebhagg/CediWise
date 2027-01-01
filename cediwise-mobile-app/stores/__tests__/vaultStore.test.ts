@@ -38,6 +38,11 @@ jest.mock("@/utils/budgetSync", () => ({
     mockFlushUntil(...args),
 }));
 
+// The logout reset loads every store, and feature flags pull in native Expo modules.
+jest.mock("@/utils/featureFlags", () => ({
+  isValueFirstOnboardingEnabled: jest.fn().mockResolvedValue(false),
+}));
+
 jest.mock("@/services/androidSmsListener", () => ({
   stopMoMoSmsListener: jest.fn(),
 }));
@@ -178,7 +183,7 @@ beforeEach(async () => {
   mockReadBudgetCycleTotals.mockReset();
   mockReadBudgetCycleTotals.mockImplementation(async (cycleIds: string[], revision: string) => ({
     revision,
-    cycles: cycleIds.map((cycleId) => ({ cycleId, total: 500, exactTotal: "500" })),
+    cycles: cycleIds.map((cycleId) => ({ cycleId, total: 500, exactTotal: "500", count: 1 })),
   }));
   mockReadBudgetRolloverIncomeRevision.mockReset().mockResolvedValue("0");
   await AsyncStorage.clear();
@@ -825,6 +830,44 @@ describe("vaultStore backfill idempotency", () => {
       (c) => (c[1] as { kind: string }).kind === "insert_vault_deposit",
     );
     expect(after.length).toBe(0);
+  });
+
+  it.each([
+    ["the person switched automatic saving off", "recommend_only", 1],
+    ["nothing was logged in the cycle", "auto_apply_safe_rules", 0],
+  ] as const)("adds nothing to Savings when %s", async (_why, mode, count) => {
+    jest.useFakeTimers({ now: new Date("2026-06-15T12:00:00.000Z") });
+    mockSupabase = buildVaultSupabaseMock({ data: [], error: null });
+    mockReadBudgetCycleTotals.mockImplementation(async (ids: string[], revision: string) => ({
+      revision, cycles: ids.map((cycleId) => ({ cycleId, total: count * 500, exactTotal: String(count * 500), count })),
+    }));
+    const active = cycleBase({ id: "00000000-0000-4000-8000-000000000001", startDate: "2026-06-01", endDate: "2026-06-30" });
+    const ended = cycleBase({ id: "00000000-0000-4000-8000-000000000002", startDate: "2026-05-01", endDate: "2026-05-31" });
+    const state = budgetStateWithCycles([active, ended], []);
+    state.prefs = { ...state.prefs, budgetEngineMode: mode };
+    state.historyCoverage = { revision: "7", windowStart: "2026-03-01", windowEnd: "2026-06-15", state: "complete" };
+    useBudgetStore.setState({ userId: "user-1", state, queue: { version: 1, userId: "user-1", items: [], updatedAt: "" } });
+
+    await useVaultStore.getState().initForUser("user-1");
+
+    expect(mockEnqueueMutation).not.toHaveBeenCalled();
+    expect(useVaultStore.getState().deposits).toEqual([]);
+  });
+
+  it("does not save an undone cycle again", async () => {
+    jest.useFakeTimers({ now: new Date("2026-06-15T12:00:00.000Z") });
+    const active = cycleBase({ id: "00000000-0000-4000-8000-000000000001", startDate: "2026-06-01", endDate: "2026-06-30" });
+    const ended = cycleBase({ id: "00000000-0000-4000-8000-000000000002", startDate: "2026-05-01", endDate: "2026-05-31" });
+    // Undo keeps the row at zero.
+    mockSupabase = buildVaultSupabaseMock({ data: [{ id: "undone", user_id: "user-1", source: "cycle_rollover", amount: 0, source_cycle_id: ended.id, note: null, deposited_at: "2026-06-01T00:00:00.000Z", created_at: "2026-06-01T00:00:00.000Z" }], error: null });
+    const state = budgetStateWithCycles([active, ended], [tx({ id: "t1", cycleId: ended.id, amount: 500 })]);
+    state.historyCoverage = { revision: "7", windowStart: "2026-03-01", windowEnd: "2026-06-15", state: "complete" };
+    useBudgetStore.setState({ userId: "user-1", state, queue: { version: 1, userId: "user-1", items: [], updatedAt: "" } });
+
+    await useVaultStore.getState().initForUser("user-1");
+
+    expect(mockEnqueueMutation).not.toHaveBeenCalled();
+    expect(useVaultStore.getState().summary?.totalBalance ?? 0).toBe(0);
   });
 
   it("does not backfill without a revision-bound exact aggregate", async () => {

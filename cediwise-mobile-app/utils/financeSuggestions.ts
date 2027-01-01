@@ -1,4 +1,5 @@
 /** Budget and debt task suggestions. Pure: same inputs, same output. No AI, no network. */
+import { RENT_CATEGORY_NAME } from "@/utils/moneyProjects/rentAdvance";
 
 export type FinanceCategory = {
   id: string;
@@ -106,7 +107,8 @@ export function buildFinanceSuggestions(input: FinanceSuggestionInput): FinanceS
   // Category limits: over, or close to the limit with days still left in the cycle.
   const daysLeft = input.cycle && today !== null ? dayNumber(input.cycle.endDate)! - today : null;
   for (const cat of input.categories) {
-    if (cat.isArchived || !(cat.limitAmount > 0)) continue;
+    // Reaching or passing the rent advance amount is the aim of that project, not overspending.
+    if (cat.isArchived || !(cat.limitAmount > 0) || cat.name === RENT_CATEGORY_NAME) continue;
     const spent = input.spentByCategoryId[cat.id] ?? 0;
     if (spent > cat.limitAmount) {
       out.push({

@@ -24,6 +24,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 
 export type AddDebtParams = {
+  /** Stable ID, so a retry cannot create a second debt. */
+  id?: string;
   name: string;
   totalAmount: number;
   remainingAmount: number;
@@ -573,7 +575,8 @@ export const useDebtStore = create<DebtStore>((set, get) => ({
     if (!userId) throw new Error("User not authenticated");
     debtMutationGeneration += 1;
 
-    const id = uuidv4();
+    const id = params.id ?? uuidv4();
+    if (get().debts.some((debt) => debt.id === id)) return;
     const now = new Date().toISOString();
     const startDate = params.startDate || new Date().toISOString().split("T")[0];
     const repaymentFrequency = params.repaymentFrequency ?? "monthly";

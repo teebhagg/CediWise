@@ -1963,21 +1963,21 @@ export const MAX_LESSON_QUESTIONS: Record<string, number> = {
 export const SCORE_TIERS = {
   excellent: {
     minScore: 0.8,
-    label: "Financial Expert!",
-    message: "Outstanding \u2014 you have a solid grip on this topic.",
-    color: "#C9A84C",
+    label: "Well done",
+    message: "You have a solid grip on this topic.",
+    color: "#10B981",
   },
   good: {
     minScore: 0.6,
-    label: "Good Work!",
-    message: "Nice effort \u2014 a quick review of any missed questions will reinforce your knowledge.",
-    color: "#2D9B5A",
+    label: "Good work",
+    message: "Look back at the questions you missed to make it stick.",
+    color: "#10B981",
   },
   review: {
     minScore: 0,
-    label: "Worth Reviewing",
-    message: "No problem \u2014 revisit the highlighted sections and try again. Every attempt builds knowledge.",
-    color: "#E8A020",
+    label: "Worth another read",
+    message: "Read the lesson again, then retake the quiz when you're ready.",
+    color: "#FBBF24",
   },
 } as const;
 

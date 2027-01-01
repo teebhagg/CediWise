@@ -2,7 +2,7 @@ import { useState, useCallback } from "react";
 import { supabase } from "@/utils/supabase";
 import { getStoredAuthData, refreshStoredSession } from "@/utils/auth";
 import { analytics } from "@/utils/analytics";
-import { getAISuggestionErrorCategory } from "@/utils/aiSuggestionError";
+import { getAISuggestionErrorCategory, readServerErrorCode } from "@/utils/aiSuggestionError";
 import type { AIProfileSuggestions } from "@/types/ai";
 import { log } from "@/utils/logger";
 
@@ -19,23 +19,6 @@ export interface UseAISuggestionsParams {
   country?: string;
   /** Net or gross monthly income used for budget math (client-computed). */
   monthlyBudgetIncome?: number;
-}
-
-/**
- * supabase-js puts the failed HTTP response on `error.context`. Our function returns `error`;
- * the Supabase gateway returns `message`. Fall back to the HTTP status so the cause is visible.
- */
-async function readServerErrorCode(error: unknown): Promise<string | null> {
-  const context = (error as { context?: Response } | null)?.context;
-  if (!context || typeof context.json !== "function") return null;
-  try {
-    const body = (await context.json()) as { error?: unknown; message?: unknown };
-    if (typeof body?.error === "string") return body.error;
-    if (typeof body?.message === "string") return `http_${context.status}_${body.message}`.slice(0, 80);
-    return `http_${context.status}`;
-  } catch {
-    return `http_${context.status}`;
-  }
 }
 
 async function resolveAccessToken(): Promise<string | null> {

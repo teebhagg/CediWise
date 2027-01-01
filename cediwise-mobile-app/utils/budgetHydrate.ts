@@ -38,6 +38,7 @@ import {
   type BudgetHydrationStatus,
 } from "./budgetHydrateSession";
 import { readProfileFields } from "./profileRead";
+import { cyclePay } from "./cycleIncome";
 
 export type HydrateResult =
   | { ok: true; hydrated: true }
@@ -190,6 +191,10 @@ async function fetchBudgetFirstPageAttempt(userId: string): Promise<BudgetFirstP
           }
         : { needs: 0, wants: 0, savings: 0 },
     reallocationApplied: !!r.reallocation_applied,
+    ...cyclePay(
+      r.income_mode === "variable" ? toNumber(r.income_target) : null,
+      r.carried_in_confirmed == null ? null : toNumber(r.carried_in_confirmed),
+    ),
     createdAt: String(r.created_at ?? new Date().toISOString()),
     updatedAt: String(r.updated_at ?? new Date().toISOString()),
   }));

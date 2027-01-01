@@ -1,70 +1,35 @@
-import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { BackButton } from "@/components/BackButton";
-import { Card } from "@/components/Card";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { estimateVat, parseCediAmount } from "@/calculators/literacy-extras";
-import { formatCurrency } from "@/utils/formatCurrency";
-import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
-import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
-import { getNativeExpandedHeaderSnapProps, getNativeHeaderScrollInsetAdjustmentBehavior, usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import React, { useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, Text, TextInput, View } from "react-native";
-import Animated from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { AMOUNT_ERROR, CalcField, CalcResult, CalculatorScreen, errorFor } from "@/components/features/literacy/calculators/CalculatorParts";
+import { money } from "@/utils/calculatorInput";
+import { useState } from "react";
 
-const inputStyle = "bg-slate-900 border border-slate-700 rounded-2xl px-4 py-3 text-white";
+const RESULT_LABEL = { payable: "VAT and levies to pay", "input-credit": "Credit from your purchases", zero: "VAT and levies to pay" };
 
 export default function VatCalculatorScreen() {
   const [sales, setSales] = useState("");
   const [purchases, setPurchases] = useState("");
-  const insets = useSafeAreaInsets();
-  const indicator = useHeaderScrollIndicator();
-  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
   const salesValue = parseCediAmount(sales);
   const purchaseValue = purchases.trim() === "" ? 0 : parseCediAmount(purchases);
-  const result = useMemo(() => salesValue === null || purchaseValue === null ? null : estimateVat({ taxableSales: salesValue, eligiblePurchases: purchaseValue }), [salesValue, purchaseValue]);
-  const hasInput = sales.trim() !== "" || purchases.trim() !== "";
+  const result = salesValue === null || purchaseValue === null ? null : estimateVat({ taxableSales: salesValue, eligiblePurchases: purchaseValue });
 
   return (
-    <View collapsable={usesIOS26NativeHeader() ? false : undefined} style={{ flex: 1, backgroundColor: "black" }}>
-      <StandardHeader centered title="VAT Estimate" leading={<BackButton />} />
-      <KeyboardAvoidingView collapsable={usesIOS26NativeHeader() ? false : undefined} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 0 : insets.top}>
-        <Animated.ScrollView
-          onScroll={scrollHandler}
-          scrollEventThrottle={16}
-          snapToEnd={false}
-          decelerationRate="fast"
-          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
-          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop) }}
-          {...indicator}
-        >
-          <Text className="text-slate-400 text-sm mt-1">For educational purposes only</Text>
-          <Text className="text-slate-300 mt-6 mb-2">Standard-rated taxable sales before tax (GHS)</Text>
-          <TextInput accessibilityLabel="Standard-rated taxable sales before tax in Ghana cedis" value={sales} onChangeText={setSales} placeholder="0.00" placeholderTextColor="#64748b" keyboardType="decimal-pad" className={inputStyle} />
-          <Text className="text-slate-300 mt-5 mb-2">Eligible standard-rated purchases before tax (GHS)</Text>
-          <TextInput accessibilityLabel="Eligible standard-rated purchases before tax in Ghana cedis" value={purchases} onChangeText={setPurchases} placeholder="0.00" placeholderTextColor="#64748b" keyboardType="decimal-pad" className={inputStyle} />
-
-          {hasInput && !result && <Text accessibilityRole="alert" className="text-red-300 mt-4">Enter valid amounts from GHS 0 to GHS 1 billion, using up to two decimal places.</Text>}
-          {result && hasInput && (
-            <Card padding="sm" className="mt-6">
-              <Text className="text-emerald-400 font-semibold mb-3">Estimated VAT and levies</Text>
-              <View className="gap-2">
-                <Line label="Output tax on sales (20%)" amount={result.outputTotal} />
-                <Line label="Eligible input tax (20%)" amount={result.inputTotal} />
-                <View className="h-px bg-slate-700 my-1" />
-                <Line label={result.status === "payable" ? "Estimated net payable" : result.status === "input-credit" ? "Excess input tax credit" : "Estimated net tax"} amount={Math.abs(result.net)} strong />
-              </View>
-            </Card>
-          )}
-          <Text className="text-slate-400 text-sm leading-5 mt-5">Estimate assumes all entered sales and purchases qualify at the standard combined rate (15% VAT + 2.5% NHIL + 2.5% GETFund). It does not decide eligibility, exemptions, adjustments, or filing treatment. An excess input credit does not automatically result in a cash refund. Confirm your position with GRA or a qualified tax professional.</Text>
-        </Animated.ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+    <CalculatorScreen
+      title="VAT estimate"
+      intro="Estimate the VAT and levies on your sales for a period."
+      note="This assumes everything you enter is taxed at the standard combined rate of 20% (15% VAT, 2.5% NHIL and 2.5% GETFund). It does not decide what is exempt or how to file, and a credit is not always paid out in cash. Confirm your position with GRA or a tax professional."
+    >
+      <CalcField label="Sales before tax (₵)" value={sales} onChange={setSales} error={errorFor(sales, salesValue, AMOUNT_ERROR)} />
+      <CalcField label="Purchases you can claim for, before tax (₵)" value={purchases} onChange={setPurchases} error={errorFor(purchases, purchaseValue, AMOUNT_ERROR)} />
+      {result ? (
+        <CalcResult
+          label={RESULT_LABEL[result.status]}
+          value={money(Math.abs(result.net))}
+          rows={[
+            { label: "On your sales (20%)", value: money(result.outputTotal) },
+            { label: "On your purchases (20%)", value: money(result.inputTotal) },
+          ]}
+        />
+      ) : null}
+    </CalculatorScreen>
   );
-}
-
-function Line({ label, amount, strong = false }: { label: string; amount: number; strong?: boolean }) {
-  return <View className="flex-row justify-between gap-3"><Text className={`flex-1 flex-wrap ${strong ? "text-white font-semibold" : "text-slate-300"}`}>{label}</Text><Text className={`shrink-0 ${strong ? "text-white font-semibold" : "text-slate-200"}`}>₵{formatCurrency(amount)}</Text></View>;
 }

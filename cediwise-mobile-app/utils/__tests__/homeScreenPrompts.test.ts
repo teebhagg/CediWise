@@ -13,6 +13,9 @@ const mockState = {
   tour: false,
   connected: true,
   feedbackVisible: null as null | boolean,
+  feedbackDue: true,
+  paid: false,
+  variableMonth: null as null | object,
 };
 
 function mockModule(names: string[]) {
@@ -50,6 +53,9 @@ jest.mock("@/utils/screenHeaderInsets", () => ({ getExpandedHeaderNativeScrollPa
 jest.mock("@/components/BatchTransactionModal", () => mockModule(["BatchTransactionModal"]));
 jest.mock("@/components/features/home/DiscoveryHeroCard", () => mockModule(["DiscoveryHeroCard"]));
 jest.mock("@/components/features/finance/FinanceHeaderStrip", () => ({ ...mockModule(["FinanceHeaderStrip"]), FINANCE_STRIP_HEIGHT: 0 }));
+jest.mock("@/components/CardStack", () => ({ CardStack: ({ items }: { items: { title: string }[] }) => items[0].title }));
+jest.mock("@/hooks/useSmartTip", () => ({ useSmartTip: () => ({ title: "Smart tip" }) }));
+jest.mock("@/contexts/TierContext", () => ({ useTierContext: () => ({ canAccessBudget: mockState.paid }) }));
 jest.mock("@/hooks/useFinanceSuggestion", () => ({ useFinanceSuggestion: () => ({ suggestion: null }) }));
 jest.mock("@/hooks/useAutoSyncOnFocus", () => ({ useAutoSyncOnFocus: () => undefined }));
 jest.mock("@/components/features/home/MonthlyActivitiesCard", () => mockModule(["MonthlyActivitiesCard"]));
@@ -76,9 +82,12 @@ jest.mock("@/contexts/UpdateCheckContext", () => ({ useUpdateCheckContext: () =>
 jest.mock("@/hooks/useWhatsNew", () => ({ useWhatsNew: (args: any) => { mockState.whatsNewArgs = args; return { ready: mockState.whatsNewReady, entry: null, display: null }; } }));
 jest.mock("@/hooks/useAppToast", () => ({ useAppToast: () => ({ showError: jest.fn(), showSuccess: jest.fn() }) }));
 jest.mock("@/hooks/useConnectivity", () => ({ useConnectivity: () => ({ isConnected: mockState.connected }) }));
-jest.mock("@/hooks/usePeriodicFeedbackPrompt", () => ({ usePeriodicFeedbackPrompt: () => ({ modalVisible: true }) }));
+jest.mock("@/hooks/usePeriodicFeedbackPrompt", () => ({ usePeriodicFeedbackPrompt: () => ({ modalVisible: mockState.feedbackDue }) }));
 jest.mock("@/hooks/useStoreReviewPrompt", () => ({ useStoreReviewPrompt: jest.fn() }));
 jest.mock("@/hooks/useHomeVisitSummary", () => ({ useHomeVisitSummary: () => null }));
+jest.mock("@/hooks/useVariableIncome", () => ({ useVariableIncome: () => ({ current: mockState.variableMonth }) }));
+jest.mock("@/components/features/budget/usePaymentEditor", () => ({ usePaymentEditor: () => ({ add: jest.fn(), sheets: null }) }));
+jest.mock("@/components/features/budget/VariableIncomeCard", () => mockModule(["VariableIncomeCard"]));
 jest.mock("@/hooks/useTourScrollRef", () => ({ useTourScrollRef: () => ({ setScrollRef: jest.fn() }) }));
 jest.mock("@/services/notifications", () => ({ completeNotificationGate: jest.fn(), enablePushNotifications: jest.fn(), shouldShowNotificationPermissionGate: () => Promise.resolve(true) }));
 jest.mock("@/utils/momoImportIntro", () => ({ markMomoImportHomeIntroSeen: jest.fn(), readMomoImportHomeIntroSeen: () => Promise.resolve(true), readMomoImportIntroPending: () => Promise.resolve(null), shouldShowMoMoImportIntro: () => false }));
@@ -102,7 +111,7 @@ beforeAll(() => {
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 beforeEach(() => {
-  Object.assign(mockState, { whatsNewReady: true, whatsNewArgs: null, tour: false, connected: true, feedbackVisible: null });
+  Object.assign(mockState, { whatsNewReady: true, whatsNewArgs: null, tour: false, connected: true, feedbackVisible: null, feedbackDue: true, paid: false, variableMonth: null });
 });
 
 it("shows the feedback prompt first and holds What\u2019s New behind it", () => {
@@ -128,4 +137,23 @@ it.each([
 ])("offers a new cycle only when the cycle ending %s is over", (endDate, shown) => {
   const html = renderHome({ activeCycleId: "c1", budgetState: { cycles: [{ id: "c1", endDate }], transactions: [] } });
   expect(html.includes("Your budget cycle ended")).toBe(shown);
+});
+
+it.each([
+  ["shows a free account its tip", {}, true],
+  ["leaves a paid account's tip to Budget", { paid: true }, false],
+  ["holds the tip behind the feedback prompt", { feedbackDue: true }, false],
+])("%s", (_name, state, shown) => {
+  Object.assign(mockState, { feedbackDue: false }, state);
+  expect(renderHome().includes("Smart tip")).toBe(shown);
+});
+
+it.each([
+  ["the payments card when pay varies", {}, true],
+  ["the salary card on fixed pay", null, false],
+])("shows %s", (_name, variableMonth, varies) => {
+  Object.assign(mockState, { variableMonth });
+  const html = renderHome().toLowerCase();
+  expect(html.includes("variableincomecard")).toBe(varies);
+  expect(html.includes("vitalherocard")).toBe(!varies);
 });

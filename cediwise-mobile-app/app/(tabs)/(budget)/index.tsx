@@ -15,8 +15,10 @@ import { BudgetModals } from "@/components/features/budget/BudgetModals";
 import { BudgetOverviewCard } from "@/components/features/budget/BudgetOverviewCard";
 import { BudgetPersonalizationCard } from "@/components/features/budget/BudgetPersonalizationCard";
 import { BudgetQuickActions } from "@/components/features/budget/BudgetQuickActions";
-import { BudgetReallocationBanner } from "@/components/features/budget/BudgetReallocationBanner";
-import { BudgetReconcileBanner } from "@/components/features/budget/BudgetReconcileBanner";
+import type { StackItem } from "@/components/CardStack";
+import { BudgetStack } from "@/components/features/budget/BudgetStack";
+import { getReconcileBannerMessage } from "@/utils/budgetReconcileBanner";
+import { formatAllocation } from "@/utils/reallocationEngine";
 import { BudgetUnassignedNudge } from "@/components/features/budget/BudgetUnassignedNudge";
 import { BudgetNwsAdjustSheet } from "@/components/features/budget/BudgetNwsAdjustSheet";
 import { BudgetSurvivalSheet } from "@/components/features/budget/BudgetSurvivalSheet";
@@ -25,7 +27,10 @@ import { BudgetSetupCycleCard } from "@/components/features/budget/BudgetSetupCy
 import { MoMoImportStatusCard } from "@/components/features/momo/MoMoImportStatusCard";
 
 import { BudgetToolsCard } from "@/components/features/budget/BudgetToolsCard";
-import { FinanceHeaderStrip, FINANCE_STRIP_HEIGHT } from "@/components/features/finance/FinanceHeaderStrip";
+import { KeptMoneyCard } from "@/components/features/budget/KeptMoneyCard";
+import { usePaymentEditor } from "@/components/features/budget/usePaymentEditor";
+import { VariableIncomeCard } from "@/components/features/budget/VariableIncomeCard";
+import { useVariableIncome } from "@/hooks/useVariableIncome";
 import { useFinanceSuggestion } from "@/hooks/useFinanceSuggestion";
 import { CashFlowWidget } from "@/components/features/budget/CashFlowWidget";
 import { hasCompleteBudgetCycleHistory } from "@/utils/budgetAggregateUi";
@@ -33,9 +38,10 @@ import { StartNewCycleCard } from "@/components/features/budget/StartNewCycleCar
 import { useBudgetScreenState } from "@/components/features/budget/useBudgetScreenState";
 import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { useMobileFeatureFlag } from "@/hooks/useMobileFeatureFlag";
+import { isAutoApplySafeRules } from "@/utils/budgetEngine";
+import { freeBudgetSummary } from "@/utils/budgetSummaryLine";
 import { useTierContext } from "@/contexts/TierContext";
 import { useTourContext } from "@/contexts/TourContext";
-import { useAIBudgetAnalysis } from "@/hooks/useAIBudgetAnalysis";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { useRecurringExpenses } from "@/hooks/useRecurringExpenses";
@@ -126,6 +132,12 @@ export default function BudgetScreen() {
     modals,
   } = useBudgetScreenState();
   const { enabled: cashFlowEnabled } = useMobileFeatureFlag("survive_the_month_cash_flow_v1", user?.id);
+  const income = useVariableIncome(user?.id ?? null, budget.state, derived.activeCycle?.id ?? null);
+  const payments = usePaymentEditor(income);
+  const incomeVaries = income.current !== null;
+  const subtitle = incomeVaries
+    ? "Needs / Wants / Savings, from money you’ve received."
+    : "Needs / Wants / Savings — payday-based.";
   const { hasUnreadableData } = useUnreadableData(user?.id);
   const budgetLoading = budget.isLoading;
   const budgetSyncing = budget.isSyncing;
@@ -170,13 +182,6 @@ export default function BudgetScreen() {
     const totalMonthly = items.reduce((s, x) => s + x.monthlyAmount, 0);
     return { totalMonthly, items };
   }, [recurringExpenses, nextCycleDate]);
-
-  const aiBudget = useAIBudgetAnalysis({
-    userId: user?.id,
-    activeCycleId: derived.activeCycleId,
-    budgetState: budget.state,
-    enabled: !!user && canAccessBudget && derived.cycleIsSet,
-  });
 
   const chatRemaining = useAIChatShellStore((s) => s.remainingChats);
 
@@ -489,6 +494,25 @@ export default function BudgetScreen() {
     }] : []),
   ];
 
+  const plan = derived.planValidation;
+  const reconcileCard: StackItem | null = derived.showReconcileBanner && plan ? {
+    id: "reconcile", title: "Your plan doesn’t add up", body: getReconcileBannerMessage(plan),
+    primary: { label: "Fix it", onPress: () => router.push("/budget/categories") },
+    secondary: { label: "Not now", onPress: () => void modals.handleDismissReconcileBanner() },
+  } : null;
+  const split = !derived.cycleHasEnded && derived.activeCycleId && derived.hasIncomeSources ? derived.reallocationSuggestion : null;
+  const reallocationCard: StackItem | null = split?.shouldReallocate && split.changes ? {
+    id: "reallocation", title: "Try a different split", body: split.reason ?? "Your spending no longer matches your split.",
+    note: `Needs / Wants / Savings would be ${formatAllocation(split.changes.needsPct, split.changes.wantsPct, split.changes.savingsPct)}.`,
+    primary: { label: "Use this split", onPress: () => void applySplit() },
+  } : null;
+  const applySplit = async () => {
+    if (!split?.changes || !derived.activeCycleId) return;
+    const nextState = await budget.updateCycleAllocation(derived.activeCycleId, split.changes, { reallocationReason: split.reason });
+    await budget.recalculateBudget(nextState ?? undefined);
+    await budget.reload();
+  };
+
   return (
     <View
       collapsable={false}
@@ -498,9 +522,7 @@ export default function BudgetScreen() {
         scrollY={scrollY}
         title="Budget"
         nativeTabTitle
-        subtitle="Needs / Wants / Savings — payday-based."
-        bottom={finance.suggestion ? <View style={{ paddingHorizontal: 20 }}><FinanceHeaderStrip finance={finance} inset={false} /></View> : undefined}
-        bottomHeight={finance.suggestion ? FINANCE_STRIP_HEIGHT : undefined}
+        subtitle={subtitle}
         nativeActions={usesIOS26NativeHeader() ? budgetNativeActions : undefined}
         actions={[
           isConnected === false && (
@@ -606,7 +628,7 @@ export default function BudgetScreen() {
               }
             }}
           />
-          <NativeLargeTitleSubtitle text="Needs / Wants / Savings — payday-based." />
+          <NativeLargeTitleSubtitle text={subtitle} />
           <View className="gap-4">
             {/* Onboarding: Personalize first (new users who haven't done vitals) */}
             {!!user &&
@@ -642,14 +664,7 @@ export default function BudgetScreen() {
             )}
 
             {/* Survive the Month: an estimate of spending room until payday. It needs an active budget cycle to mean anything, so it stays hidden without one. */}
-            {usesIOS26NativeHeader() && finance.suggestion ? (
-              <View style={{ paddingHorizontal: 0 }}>
-                <FinanceHeaderStrip finance={finance} inset={false} />
-              </View>
-            ) : (
-              <View style={{ height: finance.suggestion ? FINANCE_STRIP_HEIGHT : 0 }} />
-            )}
-            {cashFlowEnabled && !!user && !budget.isLoading && !!derived.activeCycleId && (
+            {cashFlowEnabled && !incomeVaries && !!user && !budget.isLoading && !!derived.activeCycleId && (
               <CashFlowWidget
                 visible
                 canAccessBudget={canAccessBudget}
@@ -681,7 +696,11 @@ export default function BudgetScreen() {
               />
             )}
 
+            <VariableIncomeCard income={income} onAdd={payments.add} />
+            <KeptMoneyCard cycles={budget.state?.cycles ?? []} activeCycle={derived.activeCycle} months={income.months} />
+
             {/* Alert zone */}
+            {user ? <BudgetStack paid={canAccessBudget} finance={finance} plan={[reconcileCard, reallocationCard]} /> : null}
             <StartNewCycleCard
               visible={
                 !!user &&
@@ -772,36 +791,6 @@ export default function BudgetScreen() {
                   </Card>
                 ) : null}
 
-                <BudgetReallocationBanner
-                  visible={
-                    !derived.cycleHasEnded &&
-                    !!derived.reallocationSuggestion &&
-                    !!derived.activeCycleId &&
-                    !!derived.activeCycle &&
-                    derived.hasIncomeSources
-                  }
-                  suggestion={derived.reallocationSuggestion ?? null}
-                  onApply={async () => {
-                    const s = derived.reallocationSuggestion;
-                    if (!s?.changes || !derived.activeCycleId) return;
-                    const nextState = await budget.updateCycleAllocation(
-                      derived.activeCycleId,
-                      s.changes,
-                      { reallocationReason: s.reason },
-                    );
-                    await budget.recalculateBudget(nextState ?? undefined);
-                    await budget.reload();
-                  }}
-                />
-
-                {derived.showReconcileBanner && derived.planValidation ? (
-                  <BudgetReconcileBanner
-                    validation={derived.planValidation}
-                    onFix={() => router.push("/budget/categories")}
-                    onDismiss={modals.handleDismissReconcileBanner}
-                  />
-                ) : null}
-
                 {derived.showUnassignedNudge && derived.planValidation ? (
                   <BudgetUnassignedNudge
                     unassigned={derived.planValidation.unassigned}
@@ -829,8 +818,8 @@ export default function BudgetScreen() {
                       healthScore={ui.budgetHealthScore?.score ?? null}
                       healthSummary={ui.budgetHealthScore?.summary}
                       canAccessBudget={canAccessBudget}
-                      aiSummary={aiBudget.analysis?.summary ?? null}
-                      aiSummaryLoading={aiBudget.isLoading}
+                      savesLeftover={!incomeVaries && isAutoApplySafeRules(budget.state?.prefs?.budgetEngineMode)}
+                      categorySummary={canAccessBudget ? ui.budgetSummary : freeBudgetSummary(ui.budgetSummary, ui.budgetHealthScore)}
                       onOpenAIChat={(initialMessage) => {
                         analytics.aiSummaryTapped({ source: "overview" });
                         useAIChatFabTransitionStore.getState().markOpenedFromNonFab();
@@ -913,6 +902,7 @@ export default function BudgetScreen() {
         ) : null}
       </BudgetScrollContainer>
 
+      {payments.sheets}
       <BudgetModals
         showAddCustomCategoryModal={modals.showAddCustomCategoryModal}
         setShowAddCustomCategoryModal={modals.setShowAddCustomCategoryModal}
@@ -1010,6 +1000,7 @@ export default function BudgetScreen() {
         showEditCycleModal={modals.showEditCycleModal}
         setShowEditCycleModal={modals.setShowEditCycleModal}
         activeCyclePaydayDay={derived.activeCycle?.paydayDay ?? 1}
+        incomeVaries={derived.activeCycle?.incomeMode === "variable"}
         onUpdateCycleDay={async (nextDay) => {
           await budget.updateCycleDay(nextDay);
           await budget.reload();

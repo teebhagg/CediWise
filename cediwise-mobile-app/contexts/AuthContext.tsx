@@ -8,7 +8,7 @@ import {
 } from "react";
 import { AppState, AppStateStatus } from "react-native";
 import { useNavigationContainerRef } from "expo-router";
-import { deactivateCurrentDeviceToken } from "../services/notifications";
+import { cancelRemindersOnThisPhone, deactivateCurrentDeviceToken } from "../services/notifications";
 import { stopAndClearNativeMoMoCapture } from "../services/androidMoMoQueue";
 import {
   clearAuthData,
@@ -194,6 +194,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     cancelTourPersistence();
+    try {
+      await cancelRemindersOnThisPhone();
+    } catch (cleanupError) {
+      log.warn("Could not cancel reminders during logout:", cleanupError);
+    }
     try {
       if (userId) {
         try {

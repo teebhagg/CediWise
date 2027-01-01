@@ -1,26 +1,80 @@
 import { BackButton } from "@/components/BackButton";
 import { Card } from "@/components/Card";
 import { StandardHeader } from "@/components/CediWiseHeader";
-import { Pressable } from "@/components/PlatformPressable";
-import { getLearningPath } from "@/constants/learningPaths";
+import { StepRoute } from "@/components/features/literacy/StepRoute";
+import { projectStyles } from "@/components/features/moneyProjects/projectStyles";
+import { PrimaryButton } from "@/components/PrimaryButton";
+import { getStepTitle, SOURCES_CHECKED, type LearningPath, type PathStepId } from "@/constants/learningPaths";
+import { useLearningPath } from "@/hooks/useLearningPaths";
+import { getPathProgress } from "@/utils/learningPathProgress";
+import { longDate, plural } from "@/utils/moneyProjects/format";
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useLocalSearchParams, type Href } from "expo-router";
 import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+
+function stepDetail(path: LearningPath, step: PathStepId) {
+  if (step === "know") return `${plural(path.facts.length, "fact")}, each with its source`;
+  if (step === "check") return path.check.title;
+  if (step === "do") return plural(path.tasks.length, "action");
+  return "Get your next move";
+}
 
 export default function LearningPathScreen() {
   const insets = useSafeAreaInsets();
   const { pathId } = useLocalSearchParams<{ pathId: string }>();
-  const path = getLearningPath(pathId);
-  if (!path) return <View className="flex-1 bg-black px-5"><StandardHeader title="Learning path" leading={<BackButton />} centered /><Text className="text-white" style={{ paddingTop: getStandardHeaderBodyOffsetTop(insets.top) }}>This learning path is unavailable.</Text></View>;
-  return <View className="flex-1 bg-black">
-    <StandardHeader title={path.title} leading={<BackButton />} centered />
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop: getStandardHeaderBodyOffsetTop(insets.top), paddingBottom: insets.bottom + 32 }}>
-    <Text className="mt-2 text-slate-300">{path.description}</Text>
-    <Text className="mt-3 text-xs text-slate-400">Optional guide · skip any step</Text>
-    <View className="mt-5 gap-3">{path.steps.map((step, index) => <Pressable key={`${step.type}-${step.id}`} accessibilityRole="button" onPress={() => router.push(step.type === "lesson" ? `/literacy/lesson/${step.id}` : `/literacy/calculator/${step.id}`)}>
-      <Card padding="sm"><View className="flex-row items-center gap-3"><Text className="text-amber-300">{index + 1}</Text><View><Text className="text-white font-medium">{step.title}</Text><Text className="text-slate-400 text-xs">{step.type === "lesson" ? "Lesson" : "Calculator"}</Text></View></View></Card>
-    </Pressable>)}</View>
-    </ScrollView>
-  </View>;
+  const { path, record, ready } = useLearningPath(pathId);
+  const paddingTop = getStandardHeaderBodyOffsetTop(insets.top);
+
+  if (!path) {
+    return (
+      <View className="flex-1 bg-black px-5">
+        <StandardHeader title="Learning path" leading={<BackButton />} centered />
+        <View style={{ paddingTop, gap: 24 }}>
+          <Text style={projectStyles.body}>This learning path has been replaced.</Text>
+          <PrimaryButton onPress={() => router.replace("/literacy/paths")}>See all paths</PrimaryButton>
+        </View>
+      </View>
+    );
+  }
+
+  const { outcome, next, started, finished, isDone } = getPathProgress(path, record);
+  const hrefFor = (step: PathStepId) => `/literacy/path/${path.id}/${step}` as Href;
+  const target = next ?? path.order[0];
+
+  return (
+    <View className="flex-1 bg-black">
+      <StandardHeader title="Learning path" leading={<BackButton />} centered />
+      <ScrollView contentContainerStyle={{ paddingHorizontal: 20, paddingTop, paddingBottom: insets.bottom + 32, gap: 32 }}>
+        <View style={{ gap: 8 }}>
+          <Text accessibilityRole="header" style={projectStyles.title}>{path.title}</Text>
+          <Text style={projectStyles.body}>{path.description}</Text>
+        </View>
+
+        {outcome ? (
+          <Card style={{ gap: 8 }}>
+            <Text style={projectStyles.heading}>{outcome.title}</Text>
+            <Text style={projectStyles.body}>{outcome.advice}</Text>
+            {record.outcome?.followUpOn ? (
+              <Text style={projectStyles.small}>Check back on {longDate(record.outcome.followUpOn)}</Text>
+            ) : null}
+          </Card>
+        ) : null}
+
+        <StepRoute
+          nextId={next ?? undefined}
+          steps={path.order.map((step) => ({
+            id: step, title: getStepTitle(path, step), detail: stepDetail(path, step), href: hrefFor(step), done: isDone(step),
+          }))}
+        />
+
+        <PrimaryButton disabled={!ready} onPress={() => router.push(hrefFor(target))} accessibilityHint={`Opens ${getStepTitle(path, target)}`}>
+          {finished ? "Go through it again" : outcome && next === "result" ? "Record what happened" : started ? "Continue" : "Start"}
+        </PrimaryButton>
+        <Text style={projectStyles.small}>
+          Sources last checked on {longDate(SOURCES_CHECKED)}. This is general information, not advice for your own case. What you enter stays on this phone.
+        </Text>
+      </ScrollView>
+    </View>
+  );
 }

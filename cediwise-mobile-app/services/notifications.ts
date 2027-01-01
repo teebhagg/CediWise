@@ -7,6 +7,7 @@ import { Platform } from "react-native";
 import { useAnnouncementInboxStore } from "@/stores/notificationsStore";
 import { supabase } from "@/utils/supabase";
 import { log } from "@/utils/logger";
+import { cancelLocalReminders } from "./localReminders";
 import { pickUnseenMessage } from "./notificationMessages";
 import {
   evaluateShouldRescheduleReminders,
@@ -326,6 +327,12 @@ async function cancelAllReminders(): Promise<void> {
   ]);
 }
 
+/** Signing out: the next person on this phone must not get this person's reminders. */
+export async function cancelRemindersOnThisPhone(): Promise<void> {
+  await cancelLocalReminders();
+  await cancelAllReminders();
+}
+
 type AIReminderRow = {
   id: string;
   day: string;
@@ -487,7 +494,6 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
   await cancelAllReminders();
 
   const aiMessages = await fetchAIReminders(userId);
-  let aiSlotsUsed = 0;
   const pairs: [string, string][] = [
     [REMINDER_VERSION_KEY, REMINDER_SCHEDULE_VERSION],
     [REMINDER_SCHEDULED_WEEK_KEY, getISOWeekLabel()],
@@ -495,13 +501,14 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
   let registeredSlots = 0;
 
   for (const slot of REMINDER_SLOTS) {
-    const slotAi = pickAiReminderForDay(aiMessages, slot.day);
+    const written = pickAiReminderForDay(aiMessages, slot.day);
+    // Words written for a day that has passed are no longer true.
+    const slotAi = reminderDate(slot, 0) > new Date() ? written : undefined;
     let title: string;
     let body: string;
     let scheduledReminderId: string | undefined;
 
     if (slotAi) {
-      aiSlotsUsed += 1;
       title = slotAi.title;
       body = slotAi.body;
       scheduledReminderId = slotAi.id;
@@ -511,12 +518,9 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
       body = msg.body;
     }
 
-    const reminderId = await scheduleWeeklyNotification(
-      slot.expoWeekday,
-      title,
-      body,
-      scheduledReminderId,
-    );
+    const reminderId = scheduledReminderId
+      ? await scheduleThisWeekThenOwnWords(slot, title, body, scheduledReminderId)
+      : await scheduleReminder({ type: "weekly", weekday: slot.expoWeekday, hour: 20, minute: 0 }, title, body);
 
     if (reminderId) {
       registeredSlots += 1;
@@ -530,7 +534,7 @@ export async function scheduleExpenseReminders(userId: string, force = false): P
 
   pairs.push([
     REMINDER_USED_AI_KEY,
-    aiSlotsUsed === REMINDER_SLOTS.length ? "true" : "false",
+    aiMessages.length > 0 ? "true" : "false",
   ]);
   await AsyncStorage.multiSet(pairs);
   return registeredSlots === REMINDER_SLOTS.length;
@@ -551,21 +555,40 @@ function buildReminderNotificationData(scheduledReminderId?: string): Record<str
   return data;
 }
 
-async function scheduleWeeklyNotification(
-  weekday: number,
+/** 20:00 on this slot's day, a number of weeks from now. */
+function reminderDate(slot: (typeof REMINDER_SLOTS)[number], weeksAhead: number): Date {
+  const now = new Date();
+  // Monday is 0 here; Expo counts from Sunday as 1.
+  const days = slot.expoWeekday - 2 - ((now.getDay() + 6) % 7) + weeksAhead * 7;
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 20);
+}
+
+/**
+ * Words written about this week are used once. The app's own words cover the four weeks
+ * after it, in case the app is not opened, and opening it plans everything again.
+ */
+async function scheduleThisWeekThenOwnWords(
+  slot: (typeof REMINDER_SLOTS)[number],
+  title: string,
+  body: string,
+  scheduledReminderId: string,
+): Promise<string | null> {
+  const first = await scheduleReminder({ type: "date", date: reminderDate(slot, 0) }, title, body, scheduledReminderId);
+  for (let week = 1; week <= 4; week += 1) {
+    const own = await pickUnseenMessage(slot.day);
+    await scheduleReminder({ type: "date", date: reminderDate(slot, week) }, own.title, own.body);
+  }
+  return first;
+}
+
+async function scheduleReminder(
+  when: { type: "weekly"; weekday: number; hour: number; minute: number } | { type: "date"; date: Date },
   title: string,
   body: string,
   scheduledReminderId?: string,
 ): Promise<string | null> {
   try {
-    const trigger: { type: "weekly"; weekday: number; hour: number; minute: number; channelId?: string } = {
-      type: "weekly",
-      weekday,
-      hour: 20,
-      minute: 0,
-    };
-    if (Platform.OS === "android") trigger.channelId = DEFAULT_CHANNEL_ID;
-
+    const trigger = Platform.OS === "android" ? { ...when, channelId: DEFAULT_CHANNEL_ID } : when;
     return await Notifications.scheduleNotificationAsync({
       content: {
         title,
@@ -575,7 +598,7 @@ async function scheduleWeeklyNotification(
       trigger,
     });
   } catch (err) {
-    log.warn("Failed to schedule weekly notification", err);
+    log.warn("Failed to schedule reminder", err);
     return null;
   }
 }
@@ -693,6 +716,7 @@ export async function getNotificationPermissionStatus(): Promise<NotificationPer
 export async function disablePushNotifications(userId: string): Promise<void> {
   await setReminderOptIn(userId, false);
   await cancelAllReminders();
+  await cancelLocalReminders();
   await deactivateCurrentDeviceToken(userId);
   await AsyncStorage.setItem(DISABLED_BY_USER_KEY, "true");
 }

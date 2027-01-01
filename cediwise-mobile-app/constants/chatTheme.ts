@@ -34,9 +34,6 @@ export const chatTheme = {
 
   sendGradient: ["#14532d", "#1d6f3d"] as const,
 
-  welcomeRing: ["rgba(16, 185, 129, 0.5)", "rgba(100, 211, 254, 0.3)"] as const,
-  welcomeInner: ["#14532d", "#1d6f3d"] as const,
-
   busyPillBg: "rgba(16, 185, 129, 0.12)",
   busyPillBorder: "rgba(52, 211, 153, 0.32)",
   busyPillText: "rgba(209, 250, 229, 0.92)",

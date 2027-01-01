@@ -18,7 +18,7 @@ export function filterAndSortVaultDeposits(
   filter: VaultDepositFilter,
 ): VaultDeposit[] {
   const filtered =
-    filter === "all" ? deposits : deposits.filter((d) => d.source === filter);
+    (filter === "all" ? deposits : deposits.filter((d) => d.source === filter)).filter((d) => d.amount > 0);
   return sortDepositsVaultLedgerOrder(filtered);
 }
 

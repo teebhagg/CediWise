@@ -1,4 +1,5 @@
 import type { BudgetBucket } from "../../../types/budget";
+import type { VariableMonth } from "../../../utils/cycleIncome";
 
 export type IncomeTaxSummary = {
   mode: "sources" | "vitals" | "manual";
@@ -35,4 +36,6 @@ export type BudgetTotals = {
   /** Flexible envelope left: net income − logged spend this cycle. */
   unspentThisMonth: number | null;
   spentByBucket: Record<BudgetBucket, number | null>;
+  /** This month's sums when pay varies. Null on fixed pay. */
+  variableMonth: VariableMonth | null;
 };

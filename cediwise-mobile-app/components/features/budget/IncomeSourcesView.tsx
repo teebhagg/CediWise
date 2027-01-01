@@ -5,8 +5,10 @@ import { Text, View } from "react-native";
 import { Card } from "@/components/Card";
 import { Button } from "@/components/PlatformButton";
 import { Pressable } from "@/components/PlatformPressable";
+import { PrimaryButton } from "@/components/PrimaryButton";
 import type { IncomeSource } from "@/types/budget";
 import { formatCurrency } from "@/utils/formatCurrency";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 type Props = {
   sources: IncomeSource[];
@@ -89,6 +91,7 @@ export function IncomeSourcesView({ sources, onAdd, onEdit, onDelete }: Props) {
 
       {sources.length === 0 ? (
         <Card className="items-center gap-3">
+          <Kwadwo mood="resting" size={112} />
           <Text className="text-white text-base font-semibold">No income yet</Text>
           <Text className="text-slate-400 text-sm text-center">
             Add your salary or a side hustle so budget limits match what you earn.
@@ -96,9 +99,7 @@ export function IncomeSourcesView({ sources, onAdd, onEdit, onDelete }: Props) {
         </Card>
       ) : null}
 
-      <Button variant="primary" onPress={onAdd}>
-        Add income source
-      </Button>
+      <PrimaryButton onPress={onAdd}>Add income source</PrimaryButton>
     </View>
   );
 }

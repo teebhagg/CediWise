@@ -1,11 +1,15 @@
 import { AIUnifiedChatPanel } from "@/components/features/ai/AIUnifiedChatPanel";
 import { useBudgetScreenState } from "@/components/features/budget/useBudgetScreenState";
 import { useTierContext } from "@/contexts/TierContext";
-import { useAIBudgetAnalysis } from "@/hooks/useAIBudgetAnalysis";
+import * as Localization from "expo-localization";
 import { useDebts } from "@/hooks/useDebts";
+import { useBudgetStore } from "@/stores/budgetStore";
+import { useDebtStore } from "@/stores/debtStore";
+import type { AIActionHandlers } from "@/utils/aiActions";
+import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
 import { useAIChatFabTransitionStore } from "@/stores/aiChatFabTransitionStore";
 import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
-import { useCallback, useEffect } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { ActivityIndicator, BackHandler, Text, View } from "react-native";
 
 export default function BudgetAIChatScreen() {
@@ -21,6 +25,9 @@ export default function BudgetAIChatScreen() {
   const {
     insights: debtInsights,
     recordPayment: saveDebtPayment,
+    voidPayment,
+    addDebt,
+    deleteDebt,
     debts,
   } = useDebts(budget.totals?.monthlyNetIncome);
 
@@ -31,20 +38,63 @@ export default function BudgetAIChatScreen() {
       (category) => category.name === "Debt Payments" && category.cycleId === cycleId,
     );
     const interestRateAtPayment = debts.find((debt) => debt.id === debtId)?.interestRate ?? null;
-    await saveDebtPayment(debtId, amount, {
+    const payment = await saveDebtPayment(debtId, amount, {
       cycleId,
       categoryId: paymentCategory?.id ?? null,
       occurredAt: new Date().toISOString(),
       interestRateAtPayment,
     });
+    return payment.id;
   }, [budget.state, debts, derived.activeCycleId, saveDebtPayment]);
 
-  const aiBudget = useAIBudgetAnalysis({
-    userId: user?.id,
-    activeCycleId: derived.activeCycleId,
-    budgetState: budget.state,
-    enabled: !!user && canAccessBudget && derived.cycleIsSet,
+  const cycle = budget.state?.cycles.find((item) => item.id === derived.activeCycleId) ?? null;
+  const split = useMemo(
+    () => cycle ? { needsPct: cycle.needsPct, wantsPct: cycle.wantsPct, savingsPct: cycle.savingsPct } : null,
+    [cycle],
+  );
+
+  const latestBudget = useRef(budget);
+  useEffect(() => {
+    latestBudget.current = budget;
   });
+  /** Saves with the current budget. Undo can run long after the render that created it, when that render's copy is out of date. */
+  const saveBudget = <T,>(save: (current: typeof budget) => Promise<T>) =>
+    retryOnStateRevisionChange(() => save(latestBudget.current), 3, async () => {
+      await latestBudget.current.reload();
+      // Let the screen re-render, so the next try sees the reloaded budget.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+  const actions: AIActionHandlers = {
+    addExpenses: (rows) => saveBudget((current) => current.addTransactions(rows)),
+    deleteExpense: async (id) => {
+      await saveBudget((current) => current.deleteTransaction(id));
+    },
+    setCategoryLimit: (id, limit) => saveBudget((current) => current.updateCategoryLimit(id, limit)),
+    createCategory: (category) => saveBudget((current) => current.addCategory(category)),
+    deleteCategory: async (id) => {
+      // Read now, not from this render: Undo may run after more expenses were added.
+      if (useBudgetStore.getState().state?.transactions.some((tx) => tx.categoryId === id)) {
+        throw new Error("This category already has expenses. You can delete it from Budget categories.");
+      }
+      await saveBudget((current) => current.deleteCategory(id));
+    },
+    setSplit: async (next) => {
+      if (!cycle) throw new Error("Set up a budget first.");
+      await saveBudget((current) =>
+        current.updateCycleAllocation(cycle.id, next, { reallocationReason: "Changed with CediWise AI" }));
+    },
+    recordDebtPayment,
+    voidDebtPayment: async (id) => {
+      if (useDebtStore.getState().payments.find((payment) => payment.id === id)?.isPending) {
+        throw new Error("This payment is still syncing. Try Undo again in a few seconds.");
+      }
+      await voidPayment(id);
+    },
+    createDebt: ({ id, name, totalAmount, interestRate }) =>
+      addDebt({ id, name, totalAmount, remainingAmount: totalAmount, monthlyPayment: 0, interestRate }),
+    deleteDebt,
+  };
 
   const allowed = !!user && canAccessAIChat;
 
@@ -81,25 +131,19 @@ export default function BudgetAIChatScreen() {
   return (
     <AIUnifiedChatPanel
       userId={user?.id}
-      timezone={aiBudget.ianaTimezone}
+      timezone={Localization.getCalendars()[0]?.timeZone ?? "Africa/Accra"}
       categories={derived.cycleCategories}
-      activeCycleId={derived.activeCycleId}
+      split={split}
       contextType={context_type || "budget"}
       healthScore={
         ui.budgetHealthScore?.score != null
           ? { score: ui.budgetHealthScore.score }
           : null
       }
-      addTransaction={budget.addTransaction}
-      updateCategoryLimit={budget.updateCategoryLimit}
-      addCategory={budget.addCategory}
-      updateCycleAllocation={(id, allocation, options) =>
-        budget.updateCycleAllocation(id, allocation, options).then(() => undefined)
-      }
+      actions={actions}
       // Debt props
       debts={debts}
       debtToIncomeRatio={debtInsights.debtToIncomeRatio ?? undefined}
-      recordDebtPayment={recordDebtPayment}
       onClose={closeChat}
       initialMessage={initialMessage}
       initialDraft={draftMessage}

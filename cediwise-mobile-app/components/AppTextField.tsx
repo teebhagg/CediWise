@@ -2,6 +2,7 @@ import { FieldError, Input, Label, TextField } from "heroui-native";
 import { smoothCorners } from "@/constants/radius";
 import React, { forwardRef, useState } from "react";
 import { Platform, TextInput, TextInputProps, View } from "react-native";
+import { useKwadwoWatch } from "./mascot/kwadwoAttention";
 import { useKeyboardCentering } from "./common/KeyboardCenteringScrollView";
 
 const PLACEHOLDER_COLOR = "rgba(148,163,184,0.6)";
@@ -34,6 +35,7 @@ export const AppTextField = forwardRef<React.ComponentRef<typeof TextInput>, App
       returnKeyType = "done",
       onFocus,
       onBlur,
+      onChangeText,
       ...rest
     },
     ref,
@@ -55,6 +57,7 @@ export const AppTextField = forwardRef<React.ComponentRef<typeof TextInput>, App
 
     // Provided by the nearest KeyboardCenteringScrollView ancestor.
     // Null when AppTextField is rendered outside that context (no-op).
+    const kwadwo = useKwadwoWatch(inputRef);
     const centering = useKeyboardCentering();
 
     const stateClass = error
@@ -87,8 +90,13 @@ export const AppTextField = forwardRef<React.ComponentRef<typeof TextInput>, App
             // The visible label is a separate view; screen readers need it on the input.
             accessibilityLabel={label}
             {...rest}
+            onChangeText={(text) => {
+              kwadwo.type(text.length);
+              onChangeText?.(text);
+            }}
             onFocus={(e) => {
               setFocused(true);
+              kwadwo.focus(rest.value?.length ?? 0);
               // Trigger measurement-based centering when inside a
               // KeyboardCenteringScrollView. No-op when centering is null.
               if (centering?.scrollToCenter && inputRef.current) {
@@ -98,6 +106,7 @@ export const AppTextField = forwardRef<React.ComponentRef<typeof TextInput>, App
             }}
             onBlur={(e) => {
               setFocused(false);
+              kwadwo.blur();
               onBlur?.(e);
             }}
             className={`rounded-input ${stateClass} ${inputClassName || ""}`}

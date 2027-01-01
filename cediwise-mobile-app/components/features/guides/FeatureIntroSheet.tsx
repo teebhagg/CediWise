@@ -1,4 +1,5 @@
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 import type { FeatureIntro } from "@/constants/featureIntros";
 import { useEffect } from "react";
 import { Text, View } from "react-native";
@@ -24,7 +25,12 @@ export function FeatureIntroSheet({ intro, isOpen, onOpenChange }: FeatureIntroS
       onOpenChange={onOpenChange}
     >
       <View style={{ gap: 14, paddingBottom: 8 }} accessibilityLabel={`${intro.title} guide`}>
-        <Text style={{ color: "#E2E8F0", fontSize: 16, lineHeight: 23 }}>{intro.what}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+          <View style={{ marginLeft: -6 }}>
+            <Kwadwo size={64} />
+          </View>
+          <Text style={{ flex: 1, color: "#E2E8F0", fontSize: 16, lineHeight: 23 }}>{intro.what}</Text>
+        </View>
         {intro.steps.map((step, index) => (
           <View key={step} style={{ flexDirection: "row", gap: 12 }}>
             <Text style={{ color: "#34D399", fontWeight: "700", fontSize: 15 }}>{index + 1}.</Text>

@@ -11,7 +11,6 @@ export { BudgetModals } from "./BudgetModals";
 export { BudgetOverviewCard } from "./BudgetOverviewCard";
 export { BudgetPersonalizationCard } from "./BudgetPersonalizationCard";
 export { BudgetQuickActions } from "./BudgetQuickActions";
-export { BudgetReallocationBanner } from "./BudgetReallocationBanner";
 export { BudgetScreenHeader } from "./BudgetScreenHeader";
 export { BudgetSetupCycleCard } from "./BudgetSetupCycleCard";
 export { BudgetSpendingInsightsCard } from "./BudgetSpendingInsightsCard";

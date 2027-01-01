@@ -760,7 +760,6 @@ export default function BudgetCategoriesScreen() {
         visible={showReconcileSheet}
         validation={derived.planValidation}
         rebalancePreview={modals.rebalancePreview}
-        rebalanceLoading={modals.rebalanceLoading}
         enforcement={derived.budgetEnforcement}
         showRebalancePreview={modals.showRebalancePreview}
         offendingBucket={derived.offendingBucket}

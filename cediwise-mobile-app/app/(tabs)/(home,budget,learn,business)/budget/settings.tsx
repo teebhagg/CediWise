@@ -10,6 +10,7 @@ import { useBudgetScreenState } from '@/components/features/budget/useBudgetScre
 import { useTourContext } from '@/contexts/TourContext';
 import { useAppToast } from '@/hooks/useAppToast';
 import { useAuth } from '@/hooks/useAuth';
+import { useAutopilot } from '@/hooks/useAutopilot';
 import { clearOnboardingLocalCache } from '@/utils/onboardingState';
 import * as Haptics from 'expo-haptics';
 import { useRouter } from 'expo-router';
@@ -30,6 +31,12 @@ const AUTH_STORAGE_KEYS = [
 function authStorageKeyMatches(key: string): boolean {
   return AUTH_STORAGE_KEYS.some((prefix) => key.includes(prefix));
 }
+
+const AUTOPILOT_LABEL = {
+  on: 'On. Bills and leftover money are handled for you',
+  partly: 'Partly on',
+  off: 'Off',
+} as const;
 
 const SECTION_LABEL_CLASS = 'text-slate-400 text-xs uppercase tracking-wider mb-2.5 ml-1';
 
@@ -66,6 +73,7 @@ export default function BudgetSettingsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { derived, budget, modals } = useBudgetScreenState();
+  const autopilot = useAutopilot();
   const [showDeleteAllBudgetModal, setShowDeleteAllBudgetModal] = useState(false);
   const headerPadding = DEFAULT_STANDARD_HEIGHT + insets.top;
 
@@ -117,7 +125,7 @@ export default function BudgetSettingsScreen() {
               {derived.cycleIsSet && derived.activeCycle ? (
                 <>
                   <SettingRow
-                    title="Payday"
+                    title={derived.activeCycle.incomeMode === "variable" ? "Budget month starts" : "Payday"}
                     value={`Day ${derived.activeCycle.paydayDay} of each month`}
                     onPress={() => modals.setShowEditCycleModal(true)}
                   />
@@ -144,6 +152,9 @@ export default function BudgetSettingsScreen() {
 
           <View>
             <Text className={SECTION_LABEL_CLASS}>Automation</Text>
+            <ListGroup variant="tertiary" className="mb-3 rounded-xl overflow-hidden bg-[rgba(18,22,33,0.9)]">
+              <SettingRow title="Autopilot" value={AUTOPILOT_LABEL[autopilot.state]} onPress={() => router.push('/budget/autopilot')} />
+            </ListGroup>
             <BudgetAutomationList />
           </View>
 
@@ -254,6 +265,7 @@ export default function BudgetSettingsScreen() {
         showEditCycleModal={modals.showEditCycleModal}
         setShowEditCycleModal={modals.setShowEditCycleModal}
         activeCyclePaydayDay={derived.activeCycle?.paydayDay ?? 1}
+        incomeVaries={derived.activeCycle?.incomeMode === "variable"}
         onUpdateCycleDay={async (nextDay) => {
           await budget.updateCycleDay(nextDay);
           await budget.reload();

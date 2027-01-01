@@ -6,6 +6,7 @@ import { ShieldAlert, ShieldCheck } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import Animated, { FadeInDown } from "react-native-reanimated";
 
+import { ScoreStory } from "./ScoreStory";
 import { SignalBars } from "./SignalBars";
 import { c, card, easeOut, font } from "./theme";
 
@@ -26,6 +27,7 @@ export function ScamResults({ level, levels, answers, onReplay, onNext, onLevels
 
   return (
     <View style={styles.stack}>
+      <ScoreStory score={score} passed={passed} />
       <Animated.View entering={FadeInDown.duration(260).easing(easeOut)} style={styles.summary}>
         <Text style={styles.score} accessibilityLabel={`${score} out of 10`}>
           {score}

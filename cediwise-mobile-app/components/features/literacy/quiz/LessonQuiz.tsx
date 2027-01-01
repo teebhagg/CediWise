@@ -16,11 +16,10 @@ import { QuizCard } from "@/components/features/literacy/quiz/QuizCard";
 import { QuizResults } from "@/components/features/literacy/quiz/QuizResults";
 import type { QuizQuestion } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
-import { Brain } from "lucide-react-native";
 import React, { useCallback, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Pressable } from "@/components/PlatformPressable";
-import Animated, { FadeInDown } from "react-native-reanimated";
+import { StyleSheet, Text } from "react-native";
+import { Card } from "@/components/Card";
+import { PrimaryButton } from "@/components/PrimaryButton";
 
 type QuizState = "idle" | "active" | "results";
 
@@ -84,22 +83,13 @@ export function LessonQuiz({ lessonId, questions, onComplete, onStartQuiz }: Pro
   // ── IDLE STATE ──────────────────────────────────────────────────────────────
   if (quizState === "idle") {
     return (
-      <Animated.View entering={FadeInDown.duration(300).springify()} style={styles.idleCard}>
-        <View style={styles.idleHeader}>
-          <Brain size={22} color="#C9A84C" />
-          <Text style={styles.idleTitle}>Lesson Quiz</Text>
-        </View>
+      <Card style={styles.idleCard}>
+        <Text style={styles.idleTitle}>Lesson quiz</Text>
         <Text style={styles.idleSubtitle}>
-          Test your understanding with {questions.length} question{questions.length !== 1 ? "s" : ""}.
-          You can retry as many times as you like.
+          {questions.length} question{questions.length !== 1 ? "s" : ""} on what you just read. You can try as many times as you like.
         </Text>
-        <Pressable
-          style={({ pressed }) => [styles.startButton, pressed && styles.startButtonPressed]}
-          onPress={startQuiz}
-        >
-          <Text style={styles.startButtonText}>Start Quiz</Text>
-        </Pressable>
-      </Animated.View>
+        <PrimaryButton onPress={startQuiz}>Start quiz</PrimaryButton>
+      </Card>
     );
   }
 
@@ -133,41 +123,7 @@ export function LessonQuiz({ lessonId, questions, onComplete, onStartQuiz }: Pro
 }
 
 const styles = StyleSheet.create({
-  idleCard: {
-    backgroundColor: "rgba(255,255,255,0.04)",
-    borderWidth: 1,
-    borderColor: "rgba(201,168,76,0.2)",
-    borderRadius: 40,
-    padding: 20,
-    gap: 12,
-  },
-  idleHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  idleTitle: {
-    fontSize: 18,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-  },
-  idleSubtitle: {
-    fontSize: 14,
-    fontFamily: "Figtree-Regular",
-    color: "#94a3b8",
-    lineHeight: 21,
-  },
-  startButton: {
-    backgroundColor: "#1B6B3A",
-    borderRadius: 30,
-    paddingVertical: 14,
-    alignItems: "center",
-    marginTop: 4,
-  },
-  startButtonPressed: { opacity: 0.8 },
-  startButtonText: {
-    fontSize: 15,
-    fontFamily: "Figtree-Bold",
-    color: "#000000",
-  },
+  idleCard: { gap: 8 },
+  idleTitle: { color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 20, lineHeight: 27 },
+  idleSubtitle: { marginBottom: 12, color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 15, lineHeight: 22 },
 });

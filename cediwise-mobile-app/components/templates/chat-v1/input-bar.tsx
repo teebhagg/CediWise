@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { View, TextInput, StyleSheet, Platform, type TextInputContentSizeChangeEvent } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
+import { useKwadwoWatch } from "@/components/mascot/kwadwoAttention";
 import { chatTheme } from "@/constants/chatTheme";
 import { useResponsive } from "@/helpers/hooks/use-responsive";
 import { Ionicons } from "@expo/vector-icons";
@@ -34,6 +35,7 @@ export const InputBar: React.FC<InputBarProps> = ({
   const [value, setValue] = useState<string>(initialValue);
   const [inputHeight, setInputHeight] = useState<number>(0);
   const inputRef = useRef<React.ComponentRef<typeof TextInput>>(null);
+  const kwadwo = useKwadwoWatch(inputRef);
 
   useEffect(() => {
     if (initialValue) {
@@ -86,7 +88,12 @@ export const InputBar: React.FC<InputBarProps> = ({
         <TextInput
           ref={inputRef}
           value={value}
-          onChangeText={setValue}
+          onFocus={() => kwadwo.focus(value.length)}
+          onBlur={kwadwo.blur}
+          onChangeText={(text) => {
+            kwadwo.type(text.length);
+            setValue(text);
+          }}
           placeholder={placeholder}
           placeholderTextColor="rgba(148, 163, 184, 0.75)"
           editable={!disabled}

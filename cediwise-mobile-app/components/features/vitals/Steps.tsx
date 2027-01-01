@@ -78,6 +78,10 @@ import {
 } from "./budgetTemplates";
 import { Card } from "@/components/Card";
 import { adjustBudgetSplit } from "@/components/features/vitals/adjustBudgetSplit";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
+import { isContract, isVariablePay } from "./pay";
+import { PayQuestions, TaxQuestion, VariablePayFields } from "./PayQuestions";
+import type { KwadwoMood } from "@/components/mascot/kwadwoPoses";
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -174,12 +178,15 @@ const headingEnter = (delay: number) =>
 /** Total steps in the budget setup wizard; keep in sync with `totalSteps` in app/vitals/index.tsx. */
 export const ONBOARDING_TOTAL_STEPS = 4;
 
-function StepHeading({ step, title, subtitle }: { step: number; title: string; subtitle?: string }) {
+function StepHeading({ step, title, subtitle, mood }: { step: number; title: string; subtitle?: string; mood: KwadwoMood }) {
   return (
     <View>
-      <Animated.View entering={headingEnter(0)}>
-        <Text style={stepHeadingStyles.step}>Step {step} of {ONBOARDING_TOTAL_STEPS}</Text>
-        <Text accessibilityRole="header" style={stepHeadingStyles.title}>{title}</Text>
+      <Animated.View entering={headingEnter(0)} style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+        <View style={{ flex: 1 }}>
+          <Text style={stepHeadingStyles.step}>Step {step} of {ONBOARDING_TOTAL_STEPS}</Text>
+          <Text accessibilityRole="header" style={stepHeadingStyles.title}>{title}</Text>
+        </View>
+        <Kwadwo mood={mood} size={76} />
       </Animated.View>
       {subtitle ? (
         <Animated.View entering={headingEnter(60)}>
@@ -398,6 +405,8 @@ const DAY_OPTIONS = Array.from({ length: 31 }, (_, i) => i + 1);
 // ─── StepIncome ("Your Money") ────────────────────────────────────────────────
 
 type StepIncomeProps = {
+  /** Something on this screen failed, so Kwadwo looks scared. */
+  hasError: boolean;
   draft: Draft;
   errors: StepErrors;
   keyboardAccessoryId: string;
@@ -405,15 +414,25 @@ type StepIncomeProps = {
   /** True once the user has tried to continue. */
   showErrors: boolean;
   updateDraft: UpdateDraft;
+  /** Ask how the person is paid. Off for accounts that only have the salary form. */
+  showPayQuestions?: boolean;
+  /** Ask for the money they have now. Only for a new budget. */
+  askMoneyNow?: boolean;
+  /** Set when the budget month in use keeps its pay type, so the new one starts later. */
+  startsOn?: string | null;
 };
 
 export const StepIncome = memo(function StepIncome({
+  hasError,
   draft,
   errors,
   keyboardAccessoryId,
   netPreview,
   showErrors,
   updateDraft,
+  showPayQuestions = false,
+  askMoneyNow = true,
+  startsOn = null,
 }: StepIncomeProps) {
   const [paydayOpen, setPaydayOpen] = useState(false);
   const showDays = useHasOpened(paydayOpen);
@@ -432,15 +451,36 @@ export const StepIncome = memo(function StepIncome({
     overflow: "hidden",
   }));
 
+  const contract = showPayQuestions && isContract(draft);
+  const variable = contract && isVariablePay(draft);
+  const showSalaryForm = !variable && !(contract && !draft.incomePattern);
+  const periodLabel =
+    draft.incomeFrequency === "weekly" ? "Weekly" : draft.incomeFrequency === "bi_weekly" ? "Bi-weekly" : "Monthly";
+  const shownSalaryError = showErrors || salaryTouched ? errors.stableSalary : undefined;
   const frequencyFactor =
     draft.incomeFrequency === "weekly" ? 52 / 12 : draft.incomeFrequency === "bi_weekly" ? 26 / 12 : 1;
   const periodNetPreview = netPreview ? Math.max(0, netPreview.netTakeHome / frequencyFactor) : null;
 
   return (
     <View>
-      <StepHeading step={1} title="Your Money" subtitle="A few basics to generate your personalized budget." />
+      <StepHeading mood={hasError || shownSalaryError || errors.paydayDay ? "scared" : "idle"} step={1} title="Your Money" subtitle="A few basics to generate your personalized budget." />
 
-      <View style={{ marginTop: 18, gap: 18 }}>
+      <View style={{ marginTop: 18, gap: showPayQuestions ? 24 : 18 }}>
+        {showPayQuestions ? <PayQuestions draft={draft} errors={errors} showErrors={showErrors} updateDraft={updateDraft} /> : null}
+        {startsOn ? (
+          <Text accessibilityLiveRegion="polite" style={{ color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 14, lineHeight: 20 }}>
+            This change starts with your next budget month, on {startsOn}. Your current month stays the same.
+          </Text>
+        ) : null}
+        {variable ? (
+          <VariablePayFields draft={draft} errors={errors} showErrors={showErrors} updateDraft={updateDraft}
+            askMoneyNow={askMoneyNow} keyboardAccessoryId={keyboardAccessoryId} />
+        ) : null}
+        {contract && draft.incomePattern ? (
+          <TaxQuestion draft={draft} errors={errors} showErrors={showErrors} updateDraft={updateDraft} />
+        ) : null}
+
+        {showSalaryForm ? (<>
         {/* Income Frequency */}
         <View>
           <SectionLabel text="Income Frequency" />
@@ -462,11 +502,11 @@ export const StepIncome = memo(function StepIncome({
         {/* Salary */}
         <LabeledTextInput
           label={
-            draft.incomeFrequency === "weekly"
-              ? "Weekly Salary (GHS)"
-              : draft.incomeFrequency === "bi_weekly"
-                ? "Bi-weekly Salary (GHS)"
-                : "Monthly Salary (GHS)"
+            !contract
+              ? `${periodLabel} Salary (GHS)`
+              : draft.taxTreatment === "payroll"
+                ? `${periodLabel} pay before tax (GHS)`
+                : `${periodLabel} pay you receive (GHS)`
           }
           keyboardType="decimal-pad"
           returnKeyType="done"
@@ -474,11 +514,11 @@ export const StepIncome = memo(function StepIncome({
           value={draft.stableSalary}
           onChangeText={(v) => updateDraft({ stableSalary: v })}
           onBlur={() => setSalaryTouched(true)}
-          error={showErrors || salaryTouched ? errors.stableSalary : undefined}
+          error={shownSalaryError}
         />
 
-        {/* Payday */}
-        <View>
+        {/* Payday. The day stays the same while another pay type is waiting to start. */}
+        {startsOn ? null : <View>
           <SectionLabel text="Payday" />
           <Pressable
             onPress={() => setPaydayOpen((prev) => !prev)}
@@ -530,10 +570,10 @@ export const StepIncome = memo(function StepIncome({
               {errors.paydayDay}
             </Text>
           ) : null}
-        </View>
+        </View>}
 
         {/* Auto Tax */}
-        <CheckboxOption
+        {contract ? null : <CheckboxOption
           label={`Apply SSNIT + PAYE deductions: ${draft.autoTax ? "On" : "Off"}`}
           description={
             draft.autoTax
@@ -544,7 +584,8 @@ export const StepIncome = memo(function StepIncome({
           }
           selected={draft.autoTax}
           onPress={() => updateDraft({ autoTax: !draft.autoTax })}
-        />
+        />}
+        </>) : null}
       </View>
     </View>
   );
@@ -652,12 +693,15 @@ function ExpandableStyleSection({
 }
 
 type StepStyleProps = {
+  /** Something on this screen failed, so Kwadwo looks scared. */
+  hasError: boolean;
   draft: Draft;
   toggleInterest: (interest: string) => void;
   updateDraft: UpdateDraft;
 };
 
-export const StepStyle = memo(function StepStyle({ draft, toggleInterest, updateDraft }: StepStyleProps) {
+export const StepStyle = memo(function StepStyle({
+  hasError, draft, toggleInterest, updateDraft }: StepStyleProps) {
   const [priorityOpen, setPriorityOpen] = useState(draft.priorityExpenses.length > 0);
   const [spendingOpen, setSpendingOpen] = useState(false);
   const [interestsOpen, setInterestsOpen] = useState(false);
@@ -680,7 +724,7 @@ export const StepStyle = memo(function StepStyle({ draft, toggleInterest, update
 
   return (
     <View>
-      <StepHeading step={2} title="Your Style" subtitle="Personalizes your budget split and spending categories. All optional." />
+      <StepHeading mood={hasError ? "scared" : "thinking"} step={2} title="Your Style" subtitle="Personalizes your budget split and spending categories. All optional." />
 
       <View style={{ marginTop: 18, gap: 16 }}>
         <View>
@@ -1333,12 +1377,15 @@ function TemplateCard({
 // ─── StepPreview ("Your Budget Preview") ──────────────────────────────────────
 
 type StepPreviewProps = {
+  /** Something on this screen failed, so Kwadwo looks scared. */
+  hasError: boolean;
   draft: Draft;
   updateDraft: UpdateDraft;
   preview: BudgetPreview;
 };
 
-export const StepPreview = memo(function StepPreview({ draft, updateDraft, preview }: StepPreviewProps) {
+export const StepPreview = memo(function StepPreview({
+  hasError, draft, updateDraft, preview }: StepPreviewProps) {
   const [expenseDialogVisible, setExpenseDialogVisible] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
 
@@ -1382,12 +1429,14 @@ export const StepPreview = memo(function StepPreview({ draft, updateDraft, previ
 
   return (
     <View>
-      <StepHeading step={3} title="Your Budget" subtitle="Here's your computed budget before we lock it in." />
+      <StepHeading mood={hasError ? "scared" : "happy"} step={3} title="Your Budget" subtitle="Here's your computed budget before we lock it in." />
 
       <View style={{ marginTop: 18, gap: 14 }}>
         {/* Cycle info */}
         <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 12 }}>
-          Payday-to-payday, starting on the {ordinal(draft.paydayDay)} of each month
+          {isVariablePay(draft)
+            ? `Your budget month starts on the ${ordinal(draft.paydayDay)}. You can change this later.`
+            : `Payday-to-payday, starting on the ${ordinal(draft.paydayDay)} of each month`}
         </Text>
 
         {/* Budget split */}
@@ -1447,8 +1496,12 @@ export const StepPreview = memo(function StepPreview({ draft, updateDraft, previ
             Change Needs or Savings in 5% steps. Each change moves that share to or from Wants, so the total stays at 100%.
           </Text>
           <Text style={{ color: "#64748B", fontFamily: "Figtree-Regular", fontSize: 11, lineHeight: 16 }}>
-            {draft.autoTax
+            {isVariablePay(draft)
+              ? "Amounts share out your monthly budget. Each month fills up as payments arrive, Needs first."
+              : draft.autoTax
               ? "Amounts use estimated income after PAYE and SSNIT deductions."
+              : isContract(draft)
+              ? "Amounts use the pay you receive."
               : "Amounts use income before PAYE and SSNIT deductions; take-home pay may be lower."}
           </Text>
           {([

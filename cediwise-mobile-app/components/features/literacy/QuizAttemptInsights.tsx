@@ -1,3 +1,4 @@
+import { projectStyles } from "@/components/features/moneyProjects/projectStyles";
 import { getQuizTrend } from "@/utils/quizTrend";
 import { supabase } from "@/utils/supabase";
 import { router } from "expo-router";
@@ -22,8 +23,21 @@ export function QuizAttemptInsights({ lessonId, quizVersion, score, attemptedAt,
     return () => { active = false; };
   }, [lessonId, quizVersion, userId, score, attemptedAt]);
   const trend = previous === null ? null : getQuizTrend(previous, score);
-  return <View className="mt-3 gap-2">
-    <Text accessibilityLiveRegion="polite" className="text-slate-300 text-sm">{trend ? `Compared with your previous attempt on this quiz version: ${trend.direction} by ${trend.points} percentage points.` : historyStatus === "loading" ? "Checking your previous attempts…" : historyStatus === "unavailable" ? "Your previous quiz attempts are unavailable right now." : "Take this quiz again to see how your score changes. Results from different quiz versions are not compared."}</Text>
-    <Pressable accessibilityRole="button" onPress={() => router.push(`/literacy/scoreboard?lessonId=${lessonId}&version=${quizVersion}`)}><Text className="text-amber-300 text-sm">See anonymous cohort percentile</Text></Pressable>
-  </View>;
+  const message = trend
+    ? trend.direction === "same" ? "The same as your last attempt." : `${trend.points} points ${trend.direction} than your last attempt.`
+    : historyStatus === "loading" ? "Checking your last attempt…"
+    : historyStatus === "unavailable" ? "We couldn’t load your last attempt."
+    : "Take this quiz again to see how your score changes.";
+  return (
+    <View style={{ marginTop: 12 }}>
+      <Text accessibilityLiveRegion="polite" style={projectStyles.small}>{message}</Text>
+      <Pressable
+        accessibilityRole="button"
+        onPress={() => router.push(`/literacy/scoreboard?lessonId=${lessonId}&version=${quizVersion}`)}
+        style={projectStyles.linkRow}
+      >
+        <Text style={projectStyles.link}>Compare with other learners</Text>
+      </Pressable>
+    </View>
+  );
 }

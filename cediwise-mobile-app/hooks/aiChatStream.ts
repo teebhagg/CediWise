@@ -1,4 +1,4 @@
-import type { AIChatStructuredMessage } from "@/types/ai";
+import type { AIActionStatus, AIChatStructuredMessage } from "@/types/ai";
 
 /**
  * Parses full SSE-ish body (`data:` JSON lines).
@@ -65,6 +65,8 @@ export async function streamAiChatSse(
   }
 }
 
+const STATUSES: readonly AIActionStatus[] = ["applied", "skipped", "undone"];
+
 export const AIChatStructuredMessageParser = {
   parseMaybe(raw: unknown): AIChatStructuredMessage | null {
     if (!raw || typeof raw !== "object") return null;
@@ -93,6 +95,7 @@ export const AIChatStructuredMessageParser = {
           action,
           text: text ?? "",
           payload,
+          ...(STATUSES.includes(o.status as AIActionStatus) ? { status: o.status as AIActionStatus } : {}),
         };
       }
     }

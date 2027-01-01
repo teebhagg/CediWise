@@ -2,8 +2,9 @@ import { Card } from "@/components/Card";
 import { Pressable } from "@/components/PlatformPressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
-import { Sparkles, X } from "lucide-react-native";
+import { X } from "lucide-react-native";
 import { Text, View } from "react-native";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 export function WhatsNewGuideCard({
   title,
@@ -24,9 +25,7 @@ export function WhatsNewGuideCard({
   return (
     <Card className="gap-3 border-emerald-500/20">
       <View className="flex-row items-start gap-3">
-        <View className="mt-0.5 h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-emerald-400/15">
-          <Sparkles size={19} color="#34D399" />
-        </View>
+        <Kwadwo mood="happy" size={52} />
         <View className="min-w-0 flex-1">
           <Text className="text-[11px] font-semibold uppercase tracking-[1.2px] text-emerald-300">
             What’s new

@@ -1,4 +1,3 @@
-import { Image } from "expo-image";
 import { useEffect } from "react";
 import { AccessibilityInfo, Text, View } from "react-native";
 import Animated, {
@@ -13,7 +12,8 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-const LOGO = require("../../../assets/images/logo/cediwise-transparent-emerald-logo.png");
+import { Kwadwo } from "@/components/mascot/Kwadwo";
+
 const BAR_WIDTH = 260;
 
 /**
@@ -86,7 +86,7 @@ export function SetupSavingScreen({
           paddingHorizontal: 24,
           marginTop: -60,
         }}>
-        <Image source={LOGO} contentFit="contain" style={{ width: 120, height: 120 }} />
+        <Kwadwo mood={stage === "done" ? "happy" : "thinking"} size={148} />
         <View
           accessibilityRole="progressbar"
           accessibilityLabel={label}

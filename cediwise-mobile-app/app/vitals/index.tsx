@@ -13,6 +13,7 @@ import {
 } from "@/components/features/vitals/Steps";
 import { StepPlans } from "@/components/features/vitals/StepPlans";
 import { resolveBudgetSplit } from "@/components/features/vitals/resolveBudgetSplit";
+import { draftForPlan, draftToPay, incomeErrors, isContract, isVariablePay, startDayFor } from "@/components/features/vitals/pay";
 import { collectFixedEditAllocationAmounts, findAllocationOverflow } from "@/components/features/vitals/adjustBudgetSplit";
 import { planEditedCategoryLimits, resolveEditCycleSplit } from "@/components/features/vitals/editBudgetHelpers";
 import {
@@ -49,6 +50,13 @@ import { findPrimaryIncomeSource } from "@/utils/incomeSourceHelpers";
 import { getMonthlyNetIncome } from "@/utils/incomeCalculations";
 import { filterEffectiveRecurringExpenses, toMonthlyEquivalentAmount } from "@/utils/recurringHelpers";
 import { log } from "@/utils/logger";
+import { useIncomePaymentsStore } from "@/stores/incomePaymentsStore";
+import { useMobileFeatureFlag } from "@/hooks/useMobileFeatureFlag";
+import { isCycleEnded } from "@/utils/budgetCycleRollover";
+import { parseAmount } from "@/utils/moneyProjects/rentAdvance";
+import { toLocalDateYmd } from "@/utils/recurringHelpers";
+import { uuidv4 } from "@/utils/uuid";
+import moment from "moment";
 import {
   clearVitalsDraftCache,
   readVitalsDraftCache,
@@ -163,6 +171,25 @@ export default function VitalsWizard() {
     ? (!!user?.id && editDraftUserId === user.id && profileStoreUserId === user.id)
     : (!authLoading && (!user?.id || draftHydratedUserId === user.id));
 
+  // Saved contract answers keep the questions open, even if the switch is turned off later.
+  const { enabled: payChoiceEnabled } = useMobileFeatureFlag("variable_income_v1", user?.id);
+  const showPayQuestions = payChoiceEnabled || isContract(draft);
+  const savesPay = showPayQuestions || vitals?.pay?.work_type === "contract";
+  const variablePay = isVariablePay(draft);
+  const activeCycle = budget.activeCycle;
+  // A budget month keeps the pay type it started with. A new pay type starts with the next month.
+  const switchingPay = !!activeCycle &&
+    (activeCycle.incomeMode === "variable") !== variablePay &&
+    (editMode || !isCycleEnded(activeCycle.endDate));
+  const askMoneyNow = !editMode && !switchingPay;
+  const keepsMonth = switchingPay || editMode ||
+    (activeCycle?.incomeMode === "variable" && !isCycleEnded(activeCycle.endDate));
+  const startDay = activeCycle && keepsMonth
+    ? activeCycle.paydayDay
+    : startDayFor(toLocalDateYmd(new Date()));
+  /** The answers as the budget sums should see them. `draft` stays what the person entered. */
+  const plan = useMemo(() => draftForPlan(draft, startDay), [draft, startDay]);
+
   const ai = useAISuggestions();
   const {
     current: pendingAiSelections,
@@ -175,6 +202,8 @@ export default function VitalsWizard() {
   const editRecurringHydratedRef = useRef(false);
   const editHydratedUserIdRef = useRef<string | null>(null);
   const savedBudgetKeyRef = useRef<string | null>(null);
+  // Used when the pay answers were filled in from the profile. Stays the same if saving is tried again.
+  const openingPaymentIdRef = useRef(uuidv4());
   const scrollViewRef = useRef<any>(null);
   const [showValidationHint, setShowValidationHint] = useState(false);
   const [editAllocationTouched, setEditAllocationTouched] = useState(false);
@@ -263,7 +292,7 @@ export default function VitalsWizard() {
   // Cold-start fallback: hydrate draft when vitals / recurring load (salary still empty).
   useEffect(() => {
     if (!editMode || !user?.id || useProfileVitalsStore.getState().userId !== user.id || !vitals || recurringLoading) return;
-    if (toMoney(draft.stableSalary) > 0) return;
+    if (toMoney(draft.stableSalary) > 0 || draft.workType === "contract") return;
     setDraft(
       vitalsToInitialDraft(vitals, {
         recurringFromStore: useRecurringExpensesStore.getState().recurringExpenses,
@@ -296,47 +325,30 @@ export default function VitalsWizard() {
   }));
   // Per-step errors: only Screen 0 has required fields
   const stepErrors: StepErrors = useMemo(() => {
-    const e: Record<string, string> = {};
-    if (draft.step === 0) {
-      if (toMoney(draft.stableSalary) <= 0) {
-        e.stableSalary = "Enter your salary";
-      }
-      if (!Number.isFinite(draft.paydayDay) || draft.paydayDay < 1 || draft.paydayDay > 31) {
-        e.paydayDay = "Select a payday between 1 and 31";
-      }
-    }
-    return e;
-  }, [draft]);
+    return draft.step === 0 ? incomeErrors(draft, askMoneyNow) : {};
+  }, [draft, askMoneyNow]);
 
   // Global finish errors (income + payday always required)
-  const allStepsErrors: StepErrors = useMemo(() => {
-    const e: Record<string, string> = {};
-    if (toMoney(draft.stableSalary) <= 0) {
-      e.stableSalary = "Enter your salary";
-    }
-    if (!Number.isFinite(draft.paydayDay) || draft.paydayDay < 1 || draft.paydayDay > 31) {
-      e.paydayDay = "Select a payday between 1 and 31";
-    }
-    return e;
-  }, [draft]);
+  const allStepsErrors: StepErrors = useMemo(() => incomeErrors(draft, askMoneyNow), [draft, askMoneyNow]);
 
   const canContinue = Object.keys(stepErrors).length === 0;
 
   const netPreview = useMemo(
-    () => getNetPreview(draft.stableSalary, draft.incomeFrequency, taxConfig),
-    [draft.stableSalary, draft.incomeFrequency, taxConfig],
+    () => getNetPreview(plan.stableSalary, plan.incomeFrequency, taxConfig),
+    [plan.stableSalary, plan.incomeFrequency, taxConfig],
   );
 
   /** Computed budget preview — recomputes live as inputs or template selection change. */
   const budgetPreview = useMemo((): BudgetPreview => {
-    const rawSalary = toMoney(draft.stableSalary);
+    const rawSalary = toMoney(plan.stableSalary);
     if (rawSalary <= 0) return DEFAULT_PREVIEW;
-    const stableSalary = toMonthlySalary(rawSalary, draft.incomeFrequency);
+    const stableSalary = toMonthlySalary(rawSalary, plan.incomeFrequency);
     // Only "needs"-bucket expenses count as fixed costs in the strategy engine
     const needsTotal = draft.recurringExpenses
       .filter((e) => e.bucket === "needs")
       .reduce((sum, e) => sum + toMonthlyEquivalentAmount(toMoney(e.amount), e.frequency ?? "monthly"), 0);
-    const scopedIncomeSources = budgetStoreUserId === user?.id ? currentIncomeSourcesForPreview : EMPTY_INCOME_SOURCES;
+    // Saved salary rows are kept, but pay that varies does not count them.
+    const scopedIncomeSources = budgetStoreUserId === user?.id && !variablePay ? currentIncomeSourcesForPreview : EMPTY_INCOME_SOURCES;
     const existingPrimary = findPrimaryIncomeSource(scopedIncomeSources);
     const previewIncomeSources = [
       ...scopedIncomeSources.filter((source) => source.id !== existingPrimary?.id),
@@ -346,23 +358,23 @@ export default function VitalsWizard() {
         name: existingPrimary?.name ?? "Primary income",
         type: "primary" as const,
         amount: stableSalary,
-        applyDeductions: draft.autoTax,
+        applyDeductions: plan.autoTax,
         createdAt: existingPrimary?.createdAt ?? "",
         updatedAt: existingPrimary?.updatedAt ?? "",
       },
     ];
     const result = computeIntelligentStrategy({
       stableSalary,
-      autoTax: draft.autoTax,
+      autoTax: plan.autoTax,
       sideIncome: getMonthlyNetIncome(previewIncomeSources, taxConfig) -
-        (draft.autoTax ? getNetPreview(draft.stableSalary, draft.incomeFrequency, taxConfig)?.netTakeHome ?? stableSalary : stableSalary),
+        (plan.autoTax ? getNetPreview(plan.stableSalary, plan.incomeFrequency, taxConfig)?.netTakeHome ?? stableSalary : stableSalary),
       rent: 0,
       titheRemittance: 0,
       debtObligations: 0,
       utilitiesTotal: needsTotal,
       lifeStage: draft.lifeStage,
       dependentsCount: 0,
-      incomeFrequency: draft.incomeFrequency,
+      incomeFrequency: plan.incomeFrequency,
       spendingStyle: draft.spendingStyle,
       financialPriority: draft.financialPriority,
       taxConfig,
@@ -381,9 +393,9 @@ export default function VitalsWizard() {
         : tmpl.needsPct !== null ? tmpl.strategyKey : result.strategy,
     };
   }, [
-    draft.stableSalary,
-    draft.incomeFrequency,
-    draft.autoTax,
+    plan.stableSalary,
+    plan.incomeFrequency,
+    plan.autoTax,
     draft.lifeStage,
     draft.spendingStyle,
     draft.financialPriority,
@@ -399,6 +411,7 @@ export default function VitalsWizard() {
     user?.id,
     currentIncomeSourcesForPreview,
     budgetStoreUserId,
+    variablePay,
   ]);
 
   const updateDraft = useCallback((patch: Partial<Draft>) => {
@@ -462,16 +475,16 @@ export default function VitalsWizard() {
 
     try {
       const monthlyBudgetIncome = getMonthlyBudgetIncome(
-        draft.stableSalary,
-        draft.incomeFrequency,
-        draft.autoTax,
+        plan.stableSalary,
+        plan.incomeFrequency,
+        plan.autoTax,
         taxConfig,
       );
 
       const results = await ai.fetchSuggestions({
-        salary: draft.stableSalary,
-        autoTax: draft.autoTax,
-        incomeFrequency: draft.incomeFrequency,
+        salary: plan.stableSalary,
+        autoTax: plan.autoTax,
+        incomeFrequency: plan.incomeFrequency,
         lifeStage: draft.lifeStage,
         spendingStyle: draft.spendingStyle,
         financialPriority: draft.financialPriority,
@@ -499,15 +512,22 @@ export default function VitalsWizard() {
       const code = e instanceof Error ? e.message : "";
       setError(
         code === "ai_consent_required"
-          ? "AI assistance is off. Turn it on in Profile → AI privacy, then try again."
-          : `Couldn't get AI suggestions (${code || "unknown error"}). Continue manually or try again.`,
+          ? "AI assistance is off. Turn it on in Profile → AI and memory, then try again."
+          : code === "ai_monthly_cost_limit_reached"
+            ? "You've used this month's AI allowance. It starts again on the 1st. Until then, continue and set your budget yourself."
+            : "We couldn't suggest a budget right now. Tap Suggest budget to try again, or continue and set it yourself.",
       );
     }
-  }, [ai, canContinue, draft, updatePriorityExpenses, updateRawSuggestions]);
+  }, [ai, canContinue, draft, plan, taxConfig, updatePriorityExpenses, updateRawSuggestions]);
 
   useEffect(() => {
     scrollViewRef.current?.scrollTo({ y: 0, animated: false });
   }, [draft.step]);
+
+  // The message sits at the top, so bring it into view for someone who has scrolled down.
+  useEffect(() => {
+    if (error) scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+  }, [error]);
 
   useEffect(() => {
     const showBack = editMode || draft.step > 0;
@@ -664,8 +684,8 @@ export default function VitalsWizard() {
           await writePendingPersonalizationSetup(setupMarker);
         };
         if (!editMode) await writeVitalsDraftCache(user.id, draft);
-        const rawSalary = toMoney(draft.stableSalary);
-        const stableSalary = toMonthlySalary(rawSalary, draft.incomeFrequency);
+        const rawSalary = toMoney(plan.stableSalary);
+        const stableSalary = toMonthlySalary(rawSalary, plan.incomeFrequency);
 
         // "needs" bucket → fixed costs that influence the strategy engine (match budgetPreview)
         const rent = 0;
@@ -685,7 +705,7 @@ export default function VitalsWizard() {
         };
         ensureCurrentSetupAccount();
 
-        const currentIncomeSources = useBudgetStore.getState().state?.incomeSources ?? [];
+        const currentIncomeSources = variablePay ? [] : useBudgetStore.getState().state?.incomeSources ?? [];
         const existingPrimary = findPrimaryIncomeSource(currentIncomeSources);
         const previewIncomeSources = [
           ...currentIncomeSources.filter((source) => source.id !== existingPrimary?.id),
@@ -695,18 +715,18 @@ export default function VitalsWizard() {
             name: existingPrimary?.name ?? "Primary income",
             type: "primary" as const,
             amount: stableSalary,
-            applyDeductions: draft.autoTax,
+            applyDeductions: plan.autoTax,
             createdAt: existingPrimary?.createdAt ?? "",
             updatedAt: existingPrimary?.updatedAt ?? "",
           },
         ];
-        const netPrimary = draft.autoTax
-          ? getNetPreview(draft.stableSalary, draft.incomeFrequency, taxConfig)?.netTakeHome ?? stableSalary
+        const netPrimary = plan.autoTax
+          ? getNetPreview(plan.stableSalary, plan.incomeFrequency, taxConfig)?.netTakeHome ?? stableSalary
           : stableSalary;
         const sideIncome = getMonthlyNetIncome(previewIncomeSources, taxConfig) - netPrimary;
         const computed = computeIntelligentStrategy({
           stableSalary,
-          autoTax: draft.autoTax,
+          autoTax: plan.autoTax,
           sideIncome,
           rent,
           titheRemittance: 0,
@@ -714,7 +734,7 @@ export default function VitalsWizard() {
           utilitiesTotal,
           lifeStage: draft.lifeStage,
           dependentsCount: 0,
-          incomeFrequency: draft.incomeFrequency,
+          incomeFrequency: plan.incomeFrequency,
           spendingStyle: draft.spendingStyle,
           financialPriority: draft.financialPriority,
           taxConfig,
@@ -800,7 +820,8 @@ export default function VitalsWizard() {
           wantsPct: finalWantsPct,
           savingsPct: finalSavingsPct,
         }, fixedAllocationAmounts);
-        if (allocationError) {
+        // The limits in use belong to the current month's income, so a later switch is not checked against them.
+        if (allocationError && !switchingPay) {
           setError(allocationError);
           setLoading(false);
           return;
@@ -814,12 +835,14 @@ export default function VitalsWizard() {
             useBudgetStore.getState().state?.incomeSources ??
               budget.state?.incomeSources,
           );
-          if (existingPrimaryIncome) {
+          if (variablePay) {
+            // The monthly budget is not money received, so it is never saved as income.
+          } else if (existingPrimaryIncome) {
             const result = await retryBudgetWrite(() => budget.updateIncomeSource(existingPrimaryIncome.id, {
               name: existingPrimaryIncome.name || "Primary income",
               type: "primary",
               amount: stableSalary,
-              applyDeductions: draft.autoTax,
+              applyDeductions: plan.autoTax,
             }));
             await trackRequiredMutationIds(result?.mutationIds ?? []);
           } else {
@@ -827,17 +850,28 @@ export default function VitalsWizard() {
               name: "Primary income",
               type: "primary",
               amount: stableSalary,
-              applyDeductions: draft.autoTax,
+              applyDeductions: plan.autoTax,
             }));
             await trackRequiredMutationIds(result?.mutationIds ?? []);
           }
 
           setSavingStage("budget");
           ensureCurrentSetupAccount();
-          if (editMode && budget.activeCycle) {
+          if (switchingPay && activeCycle) {
+            // This month stays as it is. Only the split carries into the next one.
+            await retryBudgetWrite(() => budget.updateCycleAllocation(activeCycle.id, {
+              needsPct: finalNeedsPct,
+              wantsPct: finalWantsPct,
+              savingsPct: finalSavingsPct,
+            }));
+          } else if (editMode && budget.activeCycle) {
             // Editing vitals must not reseed categories: setupBudget archives active
             // categories missing from its minimal seed, including user-created ones.
-            await retryBudgetWrite(() => budget.updateCycleDay(draft.paydayDay));
+            if (variablePay) {
+              await retryBudgetWrite(() => budget.updateVariableMonth(budget.activeCycle!.id, { incomeTarget: stableSalary }));
+            } else {
+              await retryBudgetWrite(() => budget.updateCycleDay(plan.paydayDay));
+            }
             ensureCurrentSetupAccount();
             await retryBudgetWrite(() => budget.updateCycleAllocation(budget.activeCycle!.id, {
               needsPct: finalNeedsPct,
@@ -862,7 +896,7 @@ export default function VitalsWizard() {
             }
           } else {
             const setupResult = await retryBudgetWrite(() => budget.setupBudget({
-              paydayDay: draft.paydayDay,
+              paydayDay: plan.paydayDay,
               needsPct: finalNeedsPct,
               wantsPct: finalWantsPct,
               savingsPct: finalSavingsPct,
@@ -875,8 +909,26 @@ export default function VitalsWizard() {
               customCategories:
                 customCategories.length > 0 ? customCategories : undefined,
               lifeStage: draft.lifeStage ?? null,
+              ...(savesPay ? { pay: draftToPay(draft) } : {}),
             }));
             await trackRequiredMutationIds(setupResult?.mutationIds ?? []);
+            if (variablePay) {
+              ensureCurrentSetupAccount();
+              const payments = useIncomePaymentsStore.getState();
+              if (payments.userId !== user.id) await payments.init(user.id);
+              const id = draft.openingPaymentId ?? openingPaymentIdRef.current;
+              const amountReceived = parseAmount(draft.moneyNow ?? "") ?? 0;
+              const alreadySaved = useIncomePaymentsStore.getState().payments.some((payment) => payment.id === id);
+              // Nothing to record for someone starting with no money, unless they are correcting an earlier try.
+              if (amountReceived > 0 || alreadySaved) await payments.save({
+                id,
+                kind: "opening",
+                receivedOn: toLocalDateYmd(new Date()),
+                amountReceived,
+                taxWithheld: null, payer: null, note: null,
+                createdAt: new Date().toISOString(),
+              });
+            }
           }
 
           if (draft.recurringExpenses.length > 0) {
@@ -934,14 +986,22 @@ export default function VitalsWizard() {
 
         setSavingStage("profile");
         const createdAt = new Date().toISOString();
+        // A saved salary is kept for anyone who goes back to fixed pay.
+        const savedPay = variablePay
+          ? {
+              stable_salary: vitals?.stable_salary ?? 0,
+              auto_tax: vitals?.auto_tax ?? false,
+              income_frequency: vitals?.income_frequency ?? ("monthly" as const),
+            }
+          : { stable_salary: stableSalary, auto_tax: plan.autoTax, income_frequency: draft.incomeFrequency };
+        const savedPayday = switchingPay && activeCycle ? activeCycle.paydayDay : plan.paydayDay;
 
         const payload = {
           id: user.id,
           setup_completed: !isFirstSetup,
-          payday_day: draft.paydayDay,
+          payday_day: savedPayday,
           interests: draft.interests,
-          stable_salary: stableSalary,
-          auto_tax: draft.autoTax,
+          ...savedPay,
           side_income: 0,
           rent,
           tithe_remittance: 0,
@@ -957,10 +1017,10 @@ export default function VitalsWizard() {
           savings_pct: finalSavingsPct,
           life_stage: draft.lifeStage ?? null,
           dependents_count: 0,
-          income_frequency: draft.incomeFrequency,
           spending_style: draft.spendingStyle ?? null,
           financial_priority: draft.financialPriority ?? null,
           profile_version: 1,
+          ...(savesPay ? draftToPay(draft) : {}),
         };
 
         const queued = await enqueueMutation(user.id, {
@@ -990,10 +1050,9 @@ export default function VitalsWizard() {
         });
         await useProfileVitalsStore.getState().saveLocalVitals(user.id, {
           setup_completed: true,
-          payday_day: draft.paydayDay,
+          payday_day: savedPayday,
           interests: draft.interests,
-          stable_salary: stableSalary,
-          auto_tax: draft.autoTax,
+          ...savedPay,
           side_income: 0,
           rent,
           tithe_remittance: 0,
@@ -1010,9 +1069,9 @@ export default function VitalsWizard() {
           life_stage: draft.lifeStage ?? null,
           spending_style: draft.spendingStyle ?? null,
           financial_priority: draft.financialPriority ?? null,
-          income_frequency: draft.incomeFrequency,
           dependents_count: 0,
           profile_version: 1,
+          ...(savesPay ? { pay: draftToPay(draft) } : {}),
         });
 
         if (isFirstSetup) {
@@ -1096,7 +1155,7 @@ export default function VitalsWizard() {
         if (!saved) setLoading(false);
       }
     },
-    [allStepsErrors, budget, completeSetupProgress, draft, user, editMode, editDraftUserId, taxConfig, vitals?.strategy, editAllocationTouched],
+    [activeCycle, allStepsErrors, budget, completeSetupProgress, draft, plan, savesPay, switchingPay, variablePay, user, editMode, editDraftUserId, taxConfig, vitals, editAllocationTouched],
   );
 
   const handleFinish = useCallback(() => doFinish(), [doFinish]);
@@ -1105,18 +1164,23 @@ export default function VitalsWizard() {
     if (draft.step === 0) {
       return (
         <StepIncome
+          hasError={error != null}
           draft={draft}
           errors={stepErrors}
           keyboardAccessoryId={keyboardAccessoryId}
           netPreview={netPreview}
           showErrors={showValidationHint}
           updateDraft={updateDraft}
+          showPayQuestions={showPayQuestions}
+          askMoneyNow={askMoneyNow}
+          startsOn={switchingPay && activeCycle ? moment(activeCycle.endDate).add(1, "day").format("D MMMM") : null}
         />
       );
     }
     if (draft.step === 1) {
       return (
         <StepStyle
+          hasError={error != null}
           draft={draft}
           toggleInterest={toggleInterest}
           updateDraft={updateDraft}
@@ -1126,7 +1190,8 @@ export default function VitalsWizard() {
     if (draft.step === 2) {
       return (
         <StepPreview
-          draft={draft}
+          hasError={error != null}
+          draft={plan}
           updateDraft={updateDraft}
           preview={budgetPreview}
         />

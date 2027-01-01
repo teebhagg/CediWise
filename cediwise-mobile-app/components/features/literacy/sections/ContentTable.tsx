@@ -1,57 +1,46 @@
 import type { LessonSection } from "@/types/literacy";
-import React from "react";
-import { ScrollView, StyleSheet, Text, View } from "react-native";
+import { COLUMN_GAP, isNumericColumn, tableColumnWidths } from "@/utils/lessonTable";
+import React, { useMemo } from "react";
+import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 type TableSection = Extract<LessonSection, { type: "table" }>;
 
-type ContentTableProps = {
-  section: TableSection;
-};
+/** The lesson screen's padding on both sides. */
+const PAGE_PADDING = 40;
 
-export function ContentTable({ section }: ContentTableProps) {
+export function ContentTable({ section }: { section: TableSection }) {
+  const { width: windowWidth, fontScale } = useWindowDimensions();
+  const available = Math.floor(windowWidth) - PAGE_PADDING;
+  const { headers, rows, caption } = section;
+
+  const columns = useMemo(() => {
+    const widths = tableColumnWidths(headers, rows, available, fontScale).map(Math.floor);
+    return widths.map((width, index) => ({
+      width,
+      paddingRight: index < widths.length - 1 ? COLUMN_GAP : 0,
+      numeric: isNumericColumn(rows.map((row) => row[index] ?? "")),
+    }));
+  }, [available, fontScale, headers, rows]);
+  const tableWidth = columns.reduce((total, column) => total + column.width, 0);
+
+  const renderRow = (cells: readonly string[], textStyle: object) =>
+    columns.map(({ width, paddingRight, numeric }, index) => (
+      <View key={index} style={{ width, paddingRight }}>
+        <Text style={[textStyle, numeric && styles.numeric, index === 0 && textStyle === styles.cellText && styles.firstColumn]}>
+          {cells[index] ?? ""}
+        </Text>
+      </View>
+    ));
+
   return (
     <View style={styles.wrapper}>
-      {section.caption && (
-        <Text style={styles.caption}>{section.caption}</Text>
-      )}
-      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-        <View>
-          {/* Header row */}
-          <View style={styles.headerRow}>
-            {section.headers.map((header, colIdx) => (
-              <View
-                key={colIdx}
-                style={[styles.cell, styles.headerCell, { minWidth: colIdx === 0 ? 140 : 100 }]}
-              >
-                <Text style={styles.headerText}>{header}</Text>
-              </View>
-            ))}
-          </View>
-
-          {/* Data rows */}
-          {section.rows.map((row, rowIdx) => (
-            <View
-              key={rowIdx}
-              style={[
-                styles.dataRow,
-                rowIdx % 2 === 0 ? styles.rowEven : styles.rowOdd,
-              ]}
-            >
-              {row.map((cell, colIdx) => (
-                <View
-                  key={colIdx}
-                  style={[styles.cell, { minWidth: colIdx === 0 ? 140 : 100 }]}
-                >
-                  <Text
-                    style={[
-                      styles.cellText,
-                      colIdx > 0 && styles.numericCell,
-                    ]}
-                  >
-                    {cell}
-                  </Text>
-                </View>
-              ))}
+      {caption ? <Text style={styles.caption}>{caption}</Text> : null}
+      <ScrollView horizontal scrollEnabled={tableWidth > available + 1} bounces={false} indicatorStyle="white">
+        <View style={{ width: tableWidth }}>
+          <View style={[styles.row, styles.headerRow]}>{renderRow(headers, styles.headerText)}</View>
+          {rows.map((row, index) => (
+            <View key={index} style={[styles.row, index < rows.length - 1 && styles.rowDivider]}>
+              {renderRow(row, styles.cellText)}
             </View>
           ))}
         </View>
@@ -61,58 +50,13 @@ export function ContentTable({ section }: ContentTableProps) {
 }
 
 const styles = StyleSheet.create({
-  wrapper: {
-    marginVertical: 10,
-    borderRadius: 20,
-    overflow: "hidden",
-    borderWidth: 1,
-    borderColor: "rgba(71,85,105,0.5)",
-  },
-  caption: {
-    fontSize: 12,
-    color: "#94a3b8",
-    fontFamily: "Figtree-Regular",
-    paddingHorizontal: 12,
-    paddingTop: 10,
-    paddingBottom: 4,
-  },
-  headerRow: {
-    flexDirection: "row",
-    backgroundColor: "rgba(27,107,58,0.25)",
-  },
-  dataRow: {
-    flexDirection: "row",
-  },
-  rowEven: {
-    backgroundColor: "rgba(15,23,42,0.6)",
-  },
-  rowOdd: {
-    backgroundColor: "rgba(30,41,59,0.5)",
-  },
-  cell: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    justifyContent: "center",
-  },
-  headerCell: {
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(71,85,105,0.4)",
-  },
-  headerText: {
-    fontSize: 12,
-    fontFamily: "Figtree-Bold",
-    color: "#e2e8f0",
-    textTransform: "uppercase",
-    letterSpacing: 0.4,
-  },
-  cellText: {
-    fontSize: 14,
-    fontFamily: "Figtree-Regular",
-    color: "#cbd5e1",
-    lineHeight: 20,
-  },
-  numericCell: {
-    fontFamily: "Figtree-Medium",
-    textAlign: "right",
-  },
+  wrapper: { marginVertical: 12 },
+  caption: { marginBottom: 4, color: "#F1F5F9", fontFamily: "Figtree-Medium", fontSize: 15, lineHeight: 22 },
+  row: { flexDirection: "row", paddingVertical: 12 },
+  headerRow: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: "rgba(148,163,184,0.35)" },
+  rowDivider: { borderBottomWidth: 1, borderBottomColor: "rgba(148,163,184,0.14)" },
+  headerText: { color: "#94A3B8", fontFamily: "Figtree-Medium", fontSize: 13, lineHeight: 18 },
+  cellText: { color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 14, lineHeight: 20 },
+  firstColumn: { color: "#F1F5F9", fontFamily: "Figtree-Medium" },
+  numeric: { textAlign: "right", fontVariant: ["tabular-nums"] },
 });

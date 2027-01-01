@@ -6,11 +6,15 @@ import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollInd
 import { BackButton } from '@/components/BackButton';
 import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from '@/components/CediWiseHeader';
 import { AddIncomeSheet } from '@/components/features/budget/AddIncomeSheet';
+import { IncomePaymentsSection } from '@/components/features/budget/IncomePaymentsSection';
+import { useMonthMoneyEditor } from '@/components/features/budget/useMonthMoneyEditor';
+import { usePaymentEditor } from '@/components/features/budget/usePaymentEditor';
 import { IncomeSourcesView } from '@/components/features/budget/IncomeSourcesView';
 import { BudgetModals } from '@/components/features/budget/BudgetModals';
 import { useBudgetScreenState } from '@/components/features/budget/useBudgetScreenState';
 import { useAppToast } from '@/hooks/useAppToast';
 import { useAuth } from '@/hooks/useAuth';
+import { useVariableIncome } from '@/hooks/useVariableIncome';
 import { useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -23,6 +27,9 @@ export default function BudgetIncomeScreen() {
   const { form, derived, budget, modals } = useBudgetScreenState();
   const [showIncomeForm, setShowIncomeForm] = useState(false);
   const { showSuccess, showError } = useAppToast();
+  const income = useVariableIncome(user?.id ?? null, budget.state, derived.activeCycle?.id ?? null);
+  const payments = usePaymentEditor(income);
+  const month = useMonthMoneyEditor(income.current, budget.updateVariableMonth);
 
   const headerPadding = DEFAULT_STANDARD_HEIGHT + insets.top;
 
@@ -46,6 +53,25 @@ export default function BudgetIncomeScreen() {
             Set up your budget cycle first.
           </Text>
         </View>
+      </View>
+    );
+  }
+
+  // Pay that varies is listed as payments. The salary guide and form do not apply.
+  if (income.current) {
+    return (
+      <View style={{ flex: 1, backgroundColor: 'black' }}>
+        <StandardHeader title="Income" leading={<BackButton />} centered />
+        <ScrollView
+          className="px-5"
+          contentContainerStyle={{ paddingTop: headerPadding + 12, paddingBottom: 100 }}
+          {...headerScrollIndicator}
+        >
+          <IncomePaymentsSection income={income} current={income.current} onAdd={payments.add} onOpen={payments.open}
+            onAskLeft={month.askLeft} onAskBudget={month.askBudget} />
+        </ScrollView>
+        {payments.sheets}
+        {month.sheets}
       </View>
     );
   }

@@ -9,6 +9,7 @@ import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHe
 import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { Pressable } from "@/components/PlatformPressable";
 import { Card } from "@/components/Card";
+import { AIMemoryCard } from "@/components/features/ai/AIMemoryCard";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
@@ -28,7 +29,6 @@ export default function AIPrivacyScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [consented, setConsented] = useState(false);
-  const [memory, setMemory] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const userId = user?.id;
@@ -55,12 +55,6 @@ export default function AIPrivacyScreen() {
     const event = data?.ai_privacy_consent_events as { event_type?: string } | null | undefined;
     setConsented(data == null || (data.consented === true && (data.policy_version === POLICY_VERSION || event?.event_type === "default")));
   }, [userId]);
-
-  useEffect(() => {
-    if (!consented || !supabase) return;
-    void supabase.functions.invoke("ai-consent", { body: { memory: true } })
-      .then(({ data }) => setMemory(typeof data?.memory_md === "string" ? data.memory_md : ""));
-  }, [consented]);
 
   useEffect(() => {
     void Promise.resolve().then(loadConsent);
@@ -96,14 +90,14 @@ export default function AIPrivacyScreen() {
     }
     showSuccess(
       consent ? "AI assistance enabled" : "AI assistance disabled",
-      consent ? "Your financial context may now be sent to Groq for your AI request." : "Stored AI history, memory, cache, and usage data were deleted, and scheduled AI reminders were canceled.",
+      consent ? "The AI can use your money details to help you again." : "Stored AI history, memory, cache, and usage data were deleted, and scheduled AI reminders were canceled.",
     );
   };
 
   return (
     <View className="flex-1 bg-black">
       <StandardHeader
-        title="AI privacy"
+        title="AI and memory"
         leading={<BackButton onPress={() => (router.canGoBack() ? router.back() : router.replace("/profile"))} />}
         centered
       />
@@ -111,25 +105,23 @@ export default function AIPrivacyScreen() {
         <Card tone="accent" padding="md" className="gap-3">
           <View className="flex-row items-center gap-2">
             <ShieldCheck color="#34D399" size={21} />
-            <Text className="text-emerald-100 font-semibold">Your choice controls AI processing</Text>
+            <Text accessibilityRole="header" className="text-emerald-100 text-base font-semibold">How AI works here</Text>
           </View>
           <Text className="text-slate-200 text-sm leading-6">
-            AI uses your budget and recent transactions. On the SME plan, the business assistant also uses your business ledger: sales, expenses, and VAT entries, and your business profile. This data may be sent to Groq.
+            AI is on unless you turn it off. It answers your questions, writes budget insights and suggests a starting budget. If you turn on reminders, it can write those too.
+          </Text>
+          <Text className="text-slate-200 text-sm leading-6">
+            To do that, CediWise sends the money details it needs to a company called Groq: your income, budget, spending and debts, and what you type. On the SME plan, the business chat also sends your sales, expenses, VAT entries and business profile.
           </Text>
           <Text className="text-slate-300 text-sm leading-6">
-            Turning it off deletes your AI chat history and memory.
+            The AI can only suggest changes. Nothing is saved until you confirm.
           </Text>
           <Text className="text-slate-400 text-xs leading-5">
-            Groq keeps data up to 30 days. CediWise keeps AI chat up to 90 days.
+            Groq may keep this data for up to 30 days. CediWise keeps AI chats for up to 90 days. Turning AI off deletes your AI chats and memory.
           </Text>
         </Card>
 
-        {consented && memory ? (
-          <Card padding="md" className="gap-2">
-            <Text accessibilityRole="header" className="text-white font-semibold">What CediWise AI remembers about you</Text>
-            <Text selectable className="text-slate-300 text-sm leading-6">{memory}</Text>
-          </Card>
-        ) : null}
+        {consented && userId ? <AIMemoryCard userId={userId} /> : null}
 
         {loading ? <ActivityIndicator color="#34D399" /> : null}
         {loadError ? (
@@ -142,11 +134,11 @@ export default function AIPrivacyScreen() {
         ) : null}
         {!loading && !loadError ? (
           <>
-            <Text className="text-slate-300 text-sm">Current status: <Text className={consented ? "text-emerald-300 font-semibold" : "text-amber-300 font-semibold"}>{consented ? "Enabled" : "Off"}</Text></Text>
+            <Text className="text-slate-300 text-sm">Current status: <Text className={consented ? "text-emerald-300 font-semibold" : "text-amber-300 font-semibold"}>{consented ? "On" : "Off"}</Text></Text>
             {consented ? (
               <PrimaryButton loading={saving} onPress={() => { void updateConsent(false); }}>Turn off AI assistance</PrimaryButton>
             ) : (
-              <PrimaryButton loading={saving} onPress={() => { void updateConsent(true); }}>I agree and enable AI assistance</PrimaryButton>
+              <PrimaryButton loading={saving} onPress={() => { void updateConsent(true); }}>Turn on AI assistance</PrimaryButton>
             )}
             <Text className="text-slate-500 text-xs leading-5">Policy version {POLICY_VERSION}</Text>
           </>

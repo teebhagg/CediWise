@@ -4,6 +4,7 @@ import type {
   SpendingTrend,
 } from "@/types/budget";
 import { log } from "./logger";
+import { RENT_CATEGORY_NAME } from "./moneyProjects/rentAdvance";
 import {
   computeConfidence,
   computeSuggestedLimit,
@@ -278,7 +279,10 @@ export async function getSpendingInsights(
       const utilization =
         category.limitAmount > 0 ? spent / category.limitAmount : 0;
 
-      if (spent > category.limitAmount) {
+      if (category.name === RENT_CATEGORY_NAME) {
+        // Money put aside for the rent project: reaching or passing the amount is the aim.
+        status = "under";
+      } else if (spent > category.limitAmount) {
         status = "over";
         suggestion =
           "You've exceeded your limit. Consider adjusting next cycle.";

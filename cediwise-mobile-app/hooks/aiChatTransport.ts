@@ -9,7 +9,6 @@ import {
 import {
   AIChatStructuredMessageParser,
 } from "./aiChatStream";
-import { BudgetCategory } from "@/types/budget";
 import { getAIErrorCategory } from "@/utils/aiSuggestionError";
 import { takeWords } from "@/utils/chatWordReveal";
 
@@ -126,6 +125,9 @@ export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
         }
         if (payload.type === "done") {
           const structured = AIChatStructuredMessageParser.parseMaybe(payload.message);
+          if (structured?.type === "action" && typeof payload.action_id === "string") {
+            structured.actionId = payload.action_id;
+          }
           const u = payload.usage as Record<string, unknown> | undefined;
           const usage =
             u && typeof u.remaining === "number" && typeof u.limit === "number"
@@ -178,21 +180,6 @@ export async function sendAiChatTurn(args: SendAiChatArgs): Promise<void> {
   });
 }
 
-export function resolveCategoryByAiName(
-  name: string,
-  categories: BudgetCategory[],
-): BudgetCategory | null {
-  const q = name.trim().toLowerCase();
-  if (!q) return null;
-  const exact = categories.find((c) => c.name.trim().toLowerCase() === q);
-  if (exact) return exact;
-  const includes = categories.find((c) => q.includes(c.name.trim().toLowerCase()));
-  if (includes) return includes;
-  return (
-    categories.find((c) => c.name.trim().toLowerCase().includes(q)) ?? null
-  );
-}
-
 export async function fetchChatHistory(
   userId: string,
   sessionId: string,
@@ -219,6 +206,8 @@ export async function fetchChatHistory(
         if (row.content.trim().startsWith("{")) {
           const parsed = JSON.parse(row.content);
           structured = AIChatStructuredMessageParser.parseMaybe(parsed);
+          // The row ID also identifies the proposal, so older chats stay protected.
+          if (structured?.type === "action") structured.actionId = row.id;
           if (structured?.text) {
             text = structured.text;
           }

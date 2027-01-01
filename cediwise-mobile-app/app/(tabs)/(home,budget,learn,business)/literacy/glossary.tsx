@@ -1,36 +1,21 @@
 import { getStandardHeaderWithBottomBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { DEFAULT_BOTTOM_HEIGHT } from "@/components/CediWiseHeader";
-/**
- * Financial Glossary Screen
- * Route: /literacy/glossary
- *
- * FR-SRC-005: searchable, alphabetically indexed glossary
- * FR-SRC-006: 75 terms (≥ 60 required)
- * FR-SRC-007: tapping a term opens a bottom sheet with full definition
- */
 
 import { AppTextField } from "@/components/AppTextField";
 import { BackButton } from "@/components/BackButton";
-import {
-  DEFAULT_EXPANDED_HEIGHT,
-  DEFAULT_STANDARD_HEIGHT,
-  StandardHeader,
-} from "@/components/CediWiseHeader";
-import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
+import { StandardHeader } from "@/components/CediWiseHeader";
+import { GlossaryDefinitionSheet } from "@/components/features/literacy/GlossaryDefinitionSheet";
 import {
   getGlossarySections,
   type GlossaryTerm,
 } from "@/constants/glossary";
 import { useLiteracyContent } from "@/hooks/useLiteracyContent";
-import { useAppToast } from "@/hooks/useAppToast";
 import * as Haptics from "expo-haptics";
-import { ChevronRight, ExternalLink, Search, X } from "lucide-react-native";
+import { ChevronRight, Search, X } from "lucide-react-native";
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Platform, SectionList, StyleSheet, Text, TextInput, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
-import Animated, {
-  FadeInDown,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getNativeExpandedHeaderSnapProps,
@@ -45,14 +30,12 @@ import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollInd
 const TermCard = memo(function TermCard({
   term,
   onPress,
-  index,
 }: {
   term: GlossaryTerm;
   onPress: (t: GlossaryTerm) => void;
-  index: number;
 }) {
   return (
-    <Animated.View entering={FadeInDown.delay(Math.min(index * 20, 160)).duration(200)}>
+    <View>
       <Pressable
         onPress={() => {
           Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
@@ -75,80 +58,11 @@ const TermCard = memo(function TermCard({
             {term.definition}
           </Text>
         </View>
-        <ChevronRight size={16} color="#475569" />
+        <ChevronRight size={20} color="#94A3B8" />
       </Pressable>
-    </Animated.View>
+    </View>
   );
 });
-
-// ─── Term Detail Modal (bottom-anchored sheet) ────────────────────────────────
-
-function TermDetailModal({
-  term,
-  onClose,
-}: {
-  term: GlossaryTerm | null;
-  onClose: () => void;
-}) {
-  const { showError } = useAppToast();
-
-  const handleOpenSource = useCallback(async () => {
-    const url = term?.source?.url;
-    if (!url) return;
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (!supported) {
-        showError("Link not supported", "Unable to open this source.");
-        return;
-      }
-      await Linking.openURL(url);
-    } catch {
-      showError("Link failed", "Unable to open this source.");
-    }
-  }, [term?.source?.url, showError]);
-
-  return (
-    <CustomBottomSheet
-      title={term?.term ?? ""}
-      description={term?.full_form ?? undefined}
-      isOpen={!!term}
-      onOpenChange={(open) => {
-        if (!open) onClose();
-      }}
-    >
-      {term ? (
-        <View style={styles.sheetScrollContent}>
-          <Text style={styles.sheetDefinition}>{term.definition}</Text>
-
-          {term.module_tags && term.module_tags.length > 0 && (
-            <View style={styles.sheetTagsRow}>
-              {term.module_tags.map((tag) => (
-                <View key={tag} style={styles.sheetTag}>
-                  <Text style={styles.sheetTagText}>{tag}</Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {term.source && (
-            <Pressable
-              style={styles.sheetSource}
-              onPress={handleOpenSource}
-              accessibilityRole="button"
-              accessibilityLabel={`Open source: ${term.source.label}`}
-              accessibilityHint="Opens the reference link in your browser"
-            >
-              <Text style={styles.sheetSourceLabel}>
-                Source: {term.source.label}
-              </Text>
-              {term.source.url && <ExternalLink size={13} color="#64748b" />}
-            </Pressable>
-          )}
-        </View>
-      ) : null}
-    </CustomBottomSheet>
-  );
-}
 
 // ─── Main Screen ──────────────────────────────────────────────────────────────
 const AnimatedSectionList = Animated.createAnimatedComponent(SectionList);
@@ -188,11 +102,10 @@ export default function GlossaryScreen() {
   }, []);
 
   const renderGlossaryItem = useCallback(
-    ({ item, index }: { item: GlossaryTerm; index: number }) => (
+    ({ item }: { item: GlossaryTerm }) => (
       <TermCard
         term={item}
         onPress={handleTermPress}
-        index={index % 10}
       />
     ),
     [handleTermPress],
@@ -216,7 +129,7 @@ export default function GlossaryScreen() {
     <View style={{ width: "100%", paddingHorizontal: 20, paddingTop: 8 }}>
       <AppTextField
         containerClassName="w-full"
-        prefixIcon={<Search size={16} color="#64748b" />}
+        prefixIcon={<Search size={18} color="#94A3B8" />}
         suffixIcon={
           query.length > 0 && (
             <Pressable
@@ -225,15 +138,16 @@ export default function GlossaryScreen() {
               accessibilityLabel="Clear search"
               hitSlop={{ top: 14, bottom: 14, left: 14, right: 14 }}
             >
-              <X size={15} color="#64748b" />
+              <X size={18} color="#94A3B8" />
             </Pressable>
           )
         }
-        placeholder="Search terms..."
+        placeholder="Search money terms"
+        accessibilityLabel="Search money terms"
         value={query}
         onChangeText={setQuery}
         returnKeyType="search"
-        autoCorrect={true}
+        autoCorrect={false}
         autoCapitalize="none"
       />
     </View>
@@ -246,31 +160,22 @@ export default function GlossaryScreen() {
       behavior={Platform.OS === "ios" ? "padding" : undefined}
     >
       <StandardHeader centered
-        title="Financial Glossary"
+        title="Glossary"
         leading={<BackButton />}
         bottom={searchBar}
       />
-
-      {/* Search bar pinned below header if not scrolling? No, within ScrollView for glossary usually works best if it's part of header, but here it's better at top of list */}
-
-      {/* Result count when searching */}
-      {/* {query.length > 0 && (
-        <Text style={[styles.resultCount, { marginTop: 10 }]}>
-          {filtered.length} result{filtered.length !== 1 ? "s" : ""} for &quot;
-          {query}&quot;
-        </Text>
-      )} */}
 
       {/* Alphabetical section list */}
       {sections.length === 0 ? (
         <View style={styles.emptyState}>
           <Text style={styles.emptyText}>
-            No terms match &quot;{query}&quot;
+            No terms match “{query}”. Try a shorter word.
           </Text>
           <Pressable
             onPress={clearSearch}
             accessibilityRole="button"
             accessibilityLabel="Clear search"
+            style={styles.clearButton}
           >
             <Text style={styles.clearText}>Clear search</Text>
           </Pressable>
@@ -303,199 +208,34 @@ export default function GlossaryScreen() {
         />
       )}
 
-      {/* Term detail modal */}
-      <TermDetailModal
-        term={selectedTerm}
+      <GlossaryDefinitionSheet
+        term={selectedTerm?.term ?? ""}
+        fullForm={selectedTerm?.full_form}
+        definition={selectedTerm?.definition ?? ""}
+        source={selectedTerm?.source}
+        moduleIds={selectedTerm?.module_tags}
+        visible={selectedTerm !== null}
         onClose={() => setSelectedTerm(null)}
       />
     </KeyboardAvoidingView>
   );
 }
 
-// ─── Styles ───────────────────────────────────────────────────────────────────
-
 const styles = StyleSheet.create({
-  root: {
-    flex: 1,
-    backgroundColor: "#000000",
-  },
-  nav: {
-    paddingHorizontal: 20,
-    paddingTop: 8,
-    paddingBottom: 4,
-  },
-
-  // Header
-  header: {
-    paddingHorizontal: 20,
-    paddingBottom: 12,
-    gap: 4,
-  },
-  headerIconRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-  },
-  headerTitle: {
-    fontSize: 22,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-  },
-  headerSubtitle: {
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-  },
-
-  // Search
-  searchWrap: {
-    // width: "fill",
-    paddingHorizontal: 20,
-    paddingBottom: 8,
-  },
-  searchBar: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
-    borderRadius: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  searchInput: {
-    flex: 1,
-    fontSize: 15,
-    fontFamily: "Figtree-Regular",
-    color: "#f1f5f9",
-    padding: 0,
-  },
-  resultCount: {
-    fontSize: 12,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-    paddingHorizontal: 20,
-    marginBottom: 4,
-  },
-
-  // Section list
-  sectionHeader: {
-    backgroundColor: "#000000",
-    paddingHorizontal: 20,
-    paddingVertical: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: "rgba(255,255,255,0.05)",
-  },
-  sectionLetter: {
-    fontSize: 13,
-    fontFamily: "Figtree-Bold",
-    color: "#C9A84C",
-    textTransform: "uppercase",
-    letterSpacing: 1,
-  },
-  listContent: {
-    paddingBottom: 48,
-  },
-
-  // Term cards
-  termCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 20,
-    paddingVertical: 14,
-    backgroundColor: "#000000",
-    gap: 12,
-  },
-  termCardPressed: {
-    backgroundColor: "rgba(255,255,255,0.04)",
-  },
-  termCardContent: {
-    flex: 1,
-    gap: 2,
-  },
-  termName: {
-    fontSize: 15,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-  },
-  termFullForm: {
-    fontSize: 12,
-    fontFamily: "Figtree-Regular",
-    color: "#C9A84C",
-    marginBottom: 2,
-  },
-  termDefinitionPreview: {
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-    lineHeight: 19,
-  },
-  separator: {
-    height: 1,
-    backgroundColor: "rgba(255,255,255,0.05)",
-    marginLeft: 20,
-  },
-  sectionSeparator: {
-    height: 4,
-  },
-
-  // Empty state
-  emptyState: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-  emptyText: {
-    fontSize: 15,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-  },
-  clearText: {
-    fontSize: 14,
-    fontFamily: "Figtree-Medium",
-    color: "#2D9B5A",
-  },
-
-  // Term detail modal
-  sheetScrollContent: {
-    padding: 20,
-    gap: 16,
-  },
-  sheetDefinition: {
-    fontSize: 15,
-    fontFamily: "Figtree-Regular",
-    color: "#cbd5e1",
-    lineHeight: 24,
-  },
-  sheetTagsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 6,
-  },
-  sheetTag: {
-    backgroundColor: "rgba(255,255,255,0.06)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.1)",
-    borderRadius: 6,
-    paddingHorizontal: 10,
-    paddingVertical: 3,
-  },
-  sheetTagText: {
-    fontSize: 12,
-    fontFamily: "Figtree-Regular",
-    color: "#94a3b8",
-  },
-  sheetSource: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  sheetSourceLabel: {
-    fontSize: 12,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-    fontStyle: "italic",
-  },
+  root: { flex: 1, backgroundColor: "#000000" },
+  listContent: { paddingBottom: 48 },
+  sectionHeader: { backgroundColor: "#000000", paddingHorizontal: 20, paddingTop: 16, paddingBottom: 4 },
+  sectionLetter: { fontSize: 19, lineHeight: 25, fontFamily: "Figtree-Bold", color: "#34D399" },
+  sectionSeparator: { height: 4 },
+  termCard: { flexDirection: "row", alignItems: "center", gap: 12, paddingHorizontal: 20, paddingVertical: 14, backgroundColor: "#000000" },
+  termCardPressed: { opacity: 0.7 },
+  termCardContent: { flex: 1, gap: 2 },
+  termName: { fontSize: 17, lineHeight: 23, fontFamily: "Figtree-Medium", color: "#F1F5F9" },
+  termFullForm: { fontSize: 14, lineHeight: 20, fontFamily: "Figtree-Regular", color: "#CBD5E1" },
+  termDefinitionPreview: { fontSize: 14, lineHeight: 20, fontFamily: "Figtree-Regular", color: "#94A3B8" },
+  separator: { height: 1, marginLeft: 20, backgroundColor: "rgba(255,255,255,0.08)" },
+  emptyState: { flex: 1, alignItems: "center", justifyContent: "center", gap: 4, paddingHorizontal: 32 },
+  emptyText: { fontSize: 16, lineHeight: 24, textAlign: "center", fontFamily: "Figtree-Regular", color: "#CBD5E1" },
+  clearButton: { minHeight: 48, justifyContent: "center" },
+  clearText: { fontSize: 16, lineHeight: 24, fontFamily: "Figtree-Medium", color: "#34D399" },
 });

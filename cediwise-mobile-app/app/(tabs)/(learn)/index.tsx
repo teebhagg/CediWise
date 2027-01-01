@@ -7,7 +7,6 @@
  * FR-SRC-005: Glossary shortcut card
  */
 
-import { Card } from "@/components/Card";
 import {
   DEFAULT_EXPANDED_HEIGHT,
   DEFAULT_STANDARD_HEIGHT,
@@ -16,9 +15,7 @@ import {
 import { ModuleCard } from "@/components/features/literacy/ModuleCard";
 import { ProgressLoadNotice } from "@/components/features/literacy/ProgressLoadNotice";
 import { BundledContentFreshness } from "@/components/features/literacy/BundledContentFreshness";
-import { LearningPathsButton } from "@/components/features/literacy/LearningPathsButton";
-import { ScamGameButton } from "@/components/features/literacy/ScamGameButton";
-import { ButtonText } from "@/components/ButtonText";
+import { LearnShortcuts } from "@/components/features/literacy/LearnShortcuts";
 import {
   getExpandedHeaderNativeScrollPaddingTop,
   getNativeExpandedHeaderSnapProps,
@@ -27,17 +24,13 @@ import {
 } from "@/utils/screenHeaderInsets";
 import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
 import { LEVEL_LABELS, MODULES } from "@/constants/literacy";
-import { GLOSSARY } from "@/constants/glossary";
 import type { ModuleDifficulty } from "@/types/literacy";
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { useLessons } from "@/hooks/useLessons";
 import { useProgress } from "@/hooks/useProgress";
-import * as Haptics from "expo-haptics";
-import { router } from "expo-router";
-import { BookMarked, ChevronRight, WifiOff } from "lucide-react-native";
+import { WifiOff } from "lucide-react-native";
 import React, { useCallback } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Pressable } from "@/components/PlatformPressable";
 import { TourZone, } from "react-native-lumen";
 import { useTourScrollRef } from "@/hooks/useTourScrollRef";
 import Animated, { FadeInDown } from "react-native-reanimated";
@@ -149,45 +142,7 @@ export default function LiteracyScreen() {
           />
 
           <BundledContentFreshness />
-          <LearningPathsButton />
-          <ScamGameButton />
-
-          {/* Glossary shortcut */}
-          <TourZone
-            stepKey="literacy-glossary"
-            name="Glossary Shortcuts"
-            description={`${GLOSSARY.length} Ghana-specific terms, A–Z. Tap to browse the financial glossary.`}
-            shape="rounded-rect"
-            borderRadius={16}
-            style={{ width: "100%" }}>
-            <Animated.View
-              collapsable={false}
-              entering={FadeInDown.delay(120).duration(300).springify()}>
-              <Pressable
-                className="w-full"
-                style={({ pressed }) => pressed && styles.glossaryCardPressed}
-                onPress={() => {
-                  Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
-                  router.push("/literacy/glossary");
-                }}
-                hitSlop={8}>
-                <Card tone="warning" padding="sm" style={styles.glossaryCard}>
-                <View style={styles.glossaryCardLeft}>
-                  <BookMarked size={20} color="#C9A84C" />
-                  <View style={styles.glossaryCardText}>
-                    <ButtonText style={styles.glossaryCardTitle}>
-                      Financial Glossary
-                    </ButtonText>
-                    <ButtonText style={styles.glossaryCardSubtitle}>
-                      {GLOSSARY.length} Ghana-specific terms, A–Z
-                    </ButtonText>
-                  </View>
-                </View>
-                <ChevronRight size={18} color="#C9A84C" />
-                </Card>
-              </Pressable>
-            </Animated.View>
-          </TourZone>
+          <LearnShortcuts />
 
           {/* Section label */}
           <Animated.View
@@ -314,31 +269,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingBottom: 120,
     gap: 16,
-  },
-
-  // Glossary shortcut card
-  glossaryCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 4,
-  },
-  glossaryCardPressed: { opacity: 0.8 },
-  glossaryCardLeft: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  glossaryCardText: { gap: 2 },
-  glossaryCardTitle: {
-    fontSize: 15,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-  },
-  glossaryCardSubtitle: {
-    fontSize: 12,
-    fontFamily: "Figtree-Regular",
-    color: "#94a3b8",
   },
 
   // Modules section

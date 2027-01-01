@@ -13,6 +13,7 @@ import {
   getHistoricalAvgByCategory,
 } from "./allocationBlending";
 import { getMonthlyNetIncome } from "./incomeCalculations";
+import { planningIncomeSources } from "./cycleIncome";
 import {
   filterEffectiveRecurringExpenses,
   toMonthlyEquivalentAmount,
@@ -40,7 +41,7 @@ export function recalculateBudgetFromAllocations(
 
   const recurring = options?.recurringExpenses ?? [];
   const monthlyNetIncome = getMonthlyNetIncome(
-    state.incomeSources,
+    planningIncomeSources(state.incomeSources, activeCycle),
     options?.taxConfig,
   );
   const effectiveRecurring = filterEffectiveRecurringExpenses(

@@ -123,6 +123,8 @@ export function expandAnalysis(
   };
 }
 
+export type AIActionStatus = "applied" | "skipped" | "undone";
+
 export type AIChatStructuredMessage =
     | {
       type: "text";
@@ -142,7 +144,9 @@ export type AIChatStructuredMessage =
       text: string;
       payload: Record<string, unknown>;
       chips?: string[];
-      status?: "applied" | "skipped";
+      status?: AIActionStatus;
+      /** The server's ID for this proposal. Missing on messages from before it was added. */
+      actionId?: string;
     };
 
 export interface AIUsageState {

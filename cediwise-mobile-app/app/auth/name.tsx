@@ -21,6 +21,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { toUserFacingMessage } from '@/utils/plainErrorMessage';
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 export default function AuthNameScreen() {
   const [name, setName] = useState('');
@@ -138,18 +139,24 @@ export default function AuthNameScreen() {
         >
           <Card className="space-y-4 gap-4">
             <View>
+              <View style={{ marginLeft: -8 }}>
+                <Kwadwo mood={error ? 'scared' : name.trim() ? 'happy' : 'idle'} size={88} />
+              </View>
               <Text className="text-white text-2xl font-bold mb-1">
-                What should we call you?
+                Hi, I&apos;m Kwadwo. What should I call you?
               </Text>
               <Text className="text-muted-foreground mb-4 text-sm">
-                We&apos;ll use this to personalize your experience.
+                I&apos;ll use your name to personalize your experience.
               </Text>
             </View>
 
             <AppTextField
               label="Full name"
               value={name}
-              onChangeText={setName}
+              onChangeText={(value) => {
+                setName(value);
+                if (error) setError(undefined);
+              }}
               placeholder="Enter your name"
               error={error}
               onSubmitEditing={onSubmit}

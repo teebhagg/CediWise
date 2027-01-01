@@ -8,6 +8,7 @@ import { ContentTable } from "./sections/ContentTable";
 import { CtaLinkSection } from "./sections/CtaLinkSection";
 import { ExampleCard } from "./sections/ExampleCard";
 import { GlossaryTermInline } from "./sections/GlossaryTermInline";
+import { LessonText } from "./sections/LessonText";
 
 // ─── Markdown styles (legacy fallback) ────────────────────────────────────────
 
@@ -57,15 +58,15 @@ const markdownStyles = {
   },
   blockquote: {
     backgroundColor: "rgba(71,85,105,0.2)",
-    borderLeftWidth: 3,
-    borderLeftColor: "#475569",
-    paddingLeft: 12,
-    paddingVertical: 8,
+    borderLeftWidth: 0,
+    borderRadius: 16,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
     marginVertical: 6,
   },
   hr: { backgroundColor: "rgba(71,85,105,0.4)", marginVertical: 14 },
   table: { borderWidth: 1, borderColor: "rgba(71,85,105,0.4)", marginVertical: 10 },
-  th: { backgroundColor: "rgba(27,107,58,0.2)", padding: 8 },
+  th: { padding: 8 },
   td: { padding: 8, borderTopWidth: 1, borderTopColor: "rgba(71,85,105,0.3)" },
 };
 
@@ -141,13 +142,17 @@ function isStructuredLesson(content: unknown): content is StructuredLesson {
 
 // ─── Section renderer ─────────────────────────────────────────────────────────
 
-function renderSection(section: LessonSection, index: number): React.ReactNode {
+function saysExample(section: LessonSection | undefined): boolean {
+  return section?.type === "heading" && /example/i.test(section.content);
+}
+
+function renderSection(section: LessonSection, index: number, sections: readonly LessonSection[]): React.ReactNode {
   switch (section.type) {
     case "text":
       return (
-        <Text key={index} style={sectionStyles.text}>
+        <LessonText key={index} style={sectionStyles.text}>
           {section.content}
-        </Text>
+        </LessonText>
       );
 
     case "heading": {
@@ -177,7 +182,7 @@ function renderSection(section: LessonSection, index: number): React.ReactNode {
       return <ContentTable key={index} section={section} />;
 
     case "example":
-      return <ExampleCard key={index} section={section} />;
+      return <ExampleCard key={index} section={section} labelled={!saysExample(sections[index - 1])} />;
 
     case "comparison":
       return <ComparisonCard key={index} section={section} />;
@@ -219,7 +224,8 @@ function LessonContentRendererInner({ content }: LessonContentRendererProps) {
   if (isStructuredLesson(content)) {
     return (
       <View style={sectionStyles.container}>
-        {content.sections.map((section, idx) => renderSection(section, idx))}
+        {/* The quiz follows with its own space, so a closing line would be a stray one. */}
+        {(content.sections.at(-1)?.type === "divider" ? content.sections.slice(0, -1) : content.sections).map(renderSection)}
       </View>
     );
   }
@@ -246,38 +252,17 @@ const sectionStyles = StyleSheet.create({
     fontFamily: "Figtree-Regular",
     marginVertical: 4,
   },
-  h1: {
-    fontSize: 20,
-    lineHeight: 28,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-    marginTop: 20,
-    marginBottom: 8,
-  },
-  h2: {
-    fontSize: 17,
-    lineHeight: 24,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-    marginTop: 16,
-    marginBottom: 6,
-  },
-  h3: {
-    fontSize: 15,
-    lineHeight: 22,
-    fontFamily: "Figtree-Bold",
-    color: "#cbd5e1",
-    marginTop: 12,
-    marginBottom: 4,
-  },
+  h1: { marginTop: 28, marginBottom: 6, color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 22, lineHeight: 29 },
+  h2: { marginTop: 28, marginBottom: 4, color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 20, lineHeight: 27 },
+  h3: { marginTop: 20, marginBottom: 2, color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 17, lineHeight: 24 },
   divider: {
     height: 1,
-    backgroundColor: "rgba(71,85,105,0.35)",
+    backgroundColor: "rgba(148,163,184,0.18)",
     marginVertical: 16,
   },
   empty: {
     fontSize: 15,
-    color: "#64748b",
+    color: "#94a3b8",
     fontFamily: "Figtree-Regular",
     textAlign: "center",
     marginTop: 24,

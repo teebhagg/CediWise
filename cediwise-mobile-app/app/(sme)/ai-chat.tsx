@@ -5,11 +5,9 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect } from "react";
 import { ActivityIndicator, Text, View } from "react-native";
 
-const noop = async () => undefined;
-
 /**
- * Business chat on the SME plan. It answers from the business ledger only, so the
- * budget-only actions are stubbed out here and never write budget data.
+ * Business chat on the SME plan. It answers from the business ledger only, so it
+ * is given no actions and can never change budget data.
  * `initialMessage` (set by the transactions AI actions) is sent once in a fresh chat.
  */
 export default function SmeAIChatScreen() {
@@ -37,13 +35,9 @@ export default function SmeAIChatScreen() {
       userId={user.id}
       timezone={Intl.DateTimeFormat().resolvedOptions().timeZone}
       categories={[]}
-      activeCycleId={null}
+      split={null}
       contextType="sme"
       initialMessage={typeof initialMessage === "string" && initialMessage.trim() ? initialMessage : undefined}
-      addTransaction={noop}
-      updateCategoryLimit={noop}
-      addCategory={noop}
-      updateCycleAllocation={noop}
       onClose={() => router.back()}
     />
   );

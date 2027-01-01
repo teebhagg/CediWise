@@ -60,6 +60,8 @@ import { useConnectivity } from "../hooks/useConnectivity";
 import { reportError } from "../utils/telemetry";
 import { installAppGlobalErrorHandlers } from "../utils/globalErrorHandlers";
 import { useBudgetAggregateSync } from "@/hooks/useBudgetAggregateSync";
+import { useBillAutomation } from "../hooks/useAutomation";
+import { useAutomationStore } from "../stores/automationStore";
 import { useBudgetPreferenceBootstrap } from "../hooks/useBudgetPreferenceBootstrap";
 import { initNotificationSystem } from "../services/notifications";
 import { useCashFlowStore } from "../stores/cashFlowStore";
@@ -71,7 +73,7 @@ import { useBudgetStore } from "../stores/budgetStore";
 import { useVaultStore } from "../stores/vaultStore";
 import { useSMELedgerStore } from "../stores/smeLedgerStore";
 import { loadBudgetBatchDrafts } from "../utils/budgetStorage";
-import { advanceDueBudgetCycles } from "../utils/budgetCycleAutoRollover";
+import { advanceDueBudgetCycles, requestCycleInsight } from "../utils/budgetCycleAutoRollover";
 import { readEditConflictsForRollover } from "../utils/editConflicts";
 import {
   hasHydratedThisSession,
@@ -106,7 +108,8 @@ function AppShell() {
   const { user } = useAuth();
   const activeUserIdRef = useRef<string | null>(user?.id ?? null);
   activeUserIdRef.current = user?.id ?? null;
-  const { hydrateFromRemote, syncNow } = useBudget(user?.id);
+  const { hydrateFromRemote, syncNow, addTransactions } = useBudget(user?.id);
+  useBillAutomation(addTransactions);
   useBudgetAggregateSync(user?.id);
   useBudgetPreferenceBootstrap(user?.id);
   const sessionBootstrapUserRef = useRef<string | null>(null);
@@ -138,7 +141,11 @@ function AppShell() {
         (latest.queue?.items.length ?? 0) === 0 && latest.draftBatchTransactions.length === 0;
     };
     if (!(await isReady())) return;
-    await advanceDueBudgetCycles(userId, isReady);
+    const { transitions } = await advanceDueBudgetCycles(userId, isReady);
+    const latest = transitions.at(-1);
+    if (!latest) return;
+    void useAutomationStore.getState().refresh();
+    void requestCycleInsight(userId, latest.source_cycle_id);
   }, []);
 
   useEffect(() => {
@@ -271,7 +278,10 @@ function AppShell() {
         if (!isCurrent()) return;
         await smeSync.flushSMEQueue(userId);
         if (!isCurrent()) return;
-        if (budgetHydrated) setHydratedThisSession();
+        if (budgetHydrated) {
+          setHydratedThisSession();
+          useAutomationStore.setState({ budgetFresh: true });
+        }
         sessionHydratedOwner = budgetHydrated ? { userId, vaultEpoch } : null;
       } catch {
         if (isCurrent()) {

@@ -8,16 +8,16 @@
  */
 
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { radius } from "@/constants/radius";
 import type { QuizQuestion } from "@/types/literacy";
 import * as Haptics from "expo-haptics";
-import { CheckCircle2, Lightbulb, XCircle } from "lucide-react-native";
+import { CheckCircle2, XCircle } from "lucide-react-native";
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
-import { Surface } from "heroui-native";
 import Animated, {
-  FadeInDown,
-  FadeInLeft,
+  Easing,
+  FadeIn,
   useAnimatedStyle,
   useSharedValue,
   withSequence,
@@ -25,7 +25,8 @@ import Animated, {
 } from "react-native-reanimated";
 
 const OPTION_LETTERS = ["A", "B", "C", "D"];
-const AnimatedSurface = Animated.createAnimatedComponent(Surface);
+/** One short fade tells the reader something new appeared; nothing slides or bounces. */
+const appear = FadeIn.duration(180).easing(Easing.out(Easing.cubic));
 
 type OptionState = "idle" | "selected" | "correct" | "wrong" | "reveal_correct";
 
@@ -99,24 +100,13 @@ export const QuizCard = memo(function QuizCard({
   }
 
   return (
-    <AnimatedSurface
-      variant="transparent"
-      entering={FadeInLeft.duration(300).springify()}
-      style={styles.card}
-    >
+    <Animated.View entering={appear} style={styles.card}>
       {/* Progress pip row */}
       <View style={styles.progressRow}>
         {Array.from({ length: totalQuestions }).map((_, i) => (
           <View
             key={i}
-            style={[
-              styles.pip,
-              i < questionNumber
-                ? styles.pipDone
-                : i === questionNumber - 1
-                  ? styles.pipActive
-                  : styles.pipIdle,
-            ]}
+            style={[styles.pip, i < questionNumber && styles.pipDone]}
           />
         ))}
       </View>
@@ -142,7 +132,6 @@ export const QuizCard = memo(function QuizCard({
               text={opt}
               state={state}
               onPress={() => handleOptionPress(idx)}
-              index={idx}
               isUserSelected={selectedIndex === idx}
               isAnswered={isAnswered}
             />
@@ -153,25 +142,22 @@ export const QuizCard = memo(function QuizCard({
       {/* Explanation — shown after answering */}
       {isAnswered && (
         <Animated.View
-          entering={FadeInDown.delay(100).springify()}
-          style={[
-            styles.explanationCard,
-            isCorrectAnswer ? styles.explanationCorrect : styles.explanationWrong,
-          ]}
+          entering={appear}
+          style={styles.explanationCard}
         >
           <View style={styles.explanationHeader}>
             {isCorrectAnswer ? (
-              <CheckCircle2 size={16} color="#2D9B5A" />
+              <CheckCircle2 size={18} color="#34D399" />
             ) : (
-              <XCircle size={16} color="#ef4444" />
+              <XCircle size={18} color="#FCA5A5" />
             )}
             <Text
               style={[
                 styles.explanationLabel,
-                { color: isCorrectAnswer ? "#2D9B5A" : "#ef4444" },
+                { color: isCorrectAnswer ? "#34D399" : "#FCA5A5" },
               ]}
             >
-              {isCorrectAnswer ? "Correct!" : "Not quite"}
+              {isCorrectAnswer ? "Correct" : "Not quite"}
             </Text>
           </View>
           <Text style={styles.explanationText}>{question.explanation}</Text>
@@ -184,33 +170,28 @@ export const QuizCard = memo(function QuizCard({
       {/* Did You Know — only on correct first-attempt */}
       {showDyk && (
         <Animated.View
-          entering={FadeInDown.delay(250).springify()}
+          entering={appear}
           style={styles.dykCard}
         >
-          <View style={styles.dykHeader}>
-            <Lightbulb size={15} color="#C9A84C" />
-            <Text style={styles.dykLabel}>Did You Know?</Text>
-          </View>
+          <Text style={styles.dykLabel}>Did you know?</Text>
           <Text style={styles.dykText}>{question.did_you_know}</Text>
         </Animated.View>
       )}
 
       {/* Next / See Results button — appears after answering */}
       {isAnswered && (
-        <Animated.View entering={FadeInDown.delay(350).springify()}>
+        <Animated.View entering={appear}>
           <PrimaryButton
             onPress={() => {
               Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
               onNext();
             }}
           >
-            <Text style={styles.nextButtonText}>
-              {isLastQuestion ? "See My Score" : "Next Question →"}
-            </Text>
+            {isLastQuestion ? "See my score" : "Next question"}
           </PrimaryButton>
         </Animated.View>
       )}
-    </AnimatedSurface>
+    </Animated.View>
   );
 });
 
@@ -221,7 +202,6 @@ type OptionRowProps = {
   text: string;
   state: OptionState;
   onPress: () => void;
-  index: number;
   isUserSelected: boolean;
   isAnswered: boolean;
 };
@@ -231,7 +211,6 @@ const OptionRow = memo(function OptionRow({
   text,
   state,
   onPress,
-  index,
   isUserSelected,
   isAnswered,
 }: OptionRowProps) {
@@ -243,17 +222,7 @@ const OptionRow = memo(function OptionRow({
     if (state === "wrong") return `${base}. Incorrect.`;
     return `${base}. ${isUserSelected ? "Correct." : "Correct answer."}`;
   }, [letter, text, isAnswered, state, isUserSelected]);
-
-  const letterStyle = [
-    styles.optionLetter,
-    state === "correct" && styles.optionLetterCorrect,
-    state === "wrong" && styles.optionLetterWrong,
-  ];
-
   return (
-    <Animated.View
-      entering={FadeInDown.delay(Math.min(index * 30, 150)).duration(220)}
-    >
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
@@ -270,20 +239,13 @@ const OptionRow = memo(function OptionRow({
           pressed && styles.optionPressed,
         ]}
       >
-        {/* Letter badge */}
-        <View
-          style={[
-            styles.letterBadge,
-            state === "correct" && styles.letterBadgeCorrect,
-            state === "wrong" && styles.letterBadgeWrong,
-          ]}
-        >
+        <View style={styles.letterBadge}>
           {state === "correct" ? (
-            <CheckCircle2 size={16} color="#fff" />
+            <CheckCircle2 size={24} color="#34D399" />
           ) : state === "wrong" ? (
-            <XCircle size={16} color="#fff" />
+            <XCircle size={24} color="#FCA5A5" />
           ) : (
-            <Text style={letterStyle}>{letter}</Text>
+            <Text style={styles.optionLetter}>{letter}</Text>
           )}
         </View>
 
@@ -298,197 +260,51 @@ const OptionRow = memo(function OptionRow({
           {text}
         </Text>
       </Pressable>
-    </Animated.View>
   );
 });
 
 // ─── Styles ───────────────────────────────────────────────────────────────────
 
 const styles = StyleSheet.create({
-  card: {
-    backgroundColor: "rgba(255,255,255,0.04)",
-    borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.08)",
-    borderRadius: 40,
-    padding: 18,
-    gap: 16,
-  },
+  card: { gap: 16 },
 
-  // Progress pips
-  progressRow: {
-    flexDirection: "row",
-    gap: 5,
-  },
-  pip: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-  },
-  pipIdle: { backgroundColor: "#1e293b" },
-  pipActive: { backgroundColor: "#C9A84C" },
-  pipDone: { backgroundColor: "#2D9B5A" },
+  progressRow: { flexDirection: "row", gap: 6 },
+  pip: { flex: 1, height: 4, borderRadius: 2, backgroundColor: "#334155" },
+  pipDone: { backgroundColor: "#10B981" },
 
-  // Question
-  questionMeta: {
-    fontSize: 11,
-    fontFamily: "Figtree-Bold",
-    color: "#64748b",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  questionText: {
-    fontSize: 17,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-    lineHeight: 25,
-  },
+  questionMeta: { color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 14, lineHeight: 20 },
+  questionText: { marginTop: -10, color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 20, lineHeight: 27 },
 
-  // Options
-  optionsContainer: { gap: 8 },
+  optionsContainer: { gap: 10 },
   option: {
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    minHeight: 48,
-    backgroundColor: "rgba(255,255,255,0.03)",
-    borderWidth: 1.5,
-    borderColor: "rgba(255,255,255,0.08)",
-    borderRadius: 50,
+    minHeight: 56,
     paddingVertical: 14,
-    paddingHorizontal: 14,
-  },
-  optionPressed: {
-    backgroundColor: "rgba(30,41,59,0.8)",
-    borderColor: "#475569",
-  },
-  optionSelected: {
-    borderColor: "#C9A84C",
-    backgroundColor: "rgba(201,168,76,0.08)",
-  },
-  optionCorrect: {
-    borderColor: "#2D9B5A",
-    backgroundColor: "rgba(45,155,90,0.1)",
-  },
-  optionWrong: {
-    borderColor: "#ef4444",
-    backgroundColor: "rgba(239,68,68,0.08)",
-  },
-  letterBadge: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "rgba(255,255,255,0.07)",
+    paddingHorizontal: 16,
+    borderRadius: radius.input,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
+    borderColor: "rgba(255,255,255,0.1)",
+    backgroundColor: "rgba(255,255,255,0.05)",
   },
-  letterBadgeCorrect: {
-    backgroundColor: "#2D9B5A",
-    borderColor: "#2D9B5A",
-  },
-  letterBadgeWrong: {
-    backgroundColor: "#ef4444",
-    borderColor: "#ef4444",
-  },
-  optionLetter: {
-    fontSize: 12,
-    fontFamily: "Figtree-Bold",
-    color: "#94a3b8",
-    // color: "black",
-  },
-  optionLetterCorrect: { color: "#fff" },
-  optionLetterWrong: { color: "#fff" },
-  optionText: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: 14,
-    fontFamily: "Figtree-Regular",
-    color: "#cbd5e1",
-    // color: "black",
-    lineHeight: 20,
-  },
-  optionTextCorrect: { color: "#86efac", fontFamily: "Figtree-Medium" },
-  optionTextWrong: { color: "#fca5a5" },
+  optionPressed: { transform: [{ scale: 0.98 }] },
+  optionSelected: { borderColor: "rgba(16,185,129,0.5)" },
+  optionCorrect: { borderColor: "rgba(16,185,129,0.5)", backgroundColor: "rgba(16,185,129,0.15)" },
+  optionWrong: { borderColor: "rgba(239,68,68,0.45)", backgroundColor: "rgba(239,68,68,0.1)" },
+  letterBadge: { width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0 },
+  optionLetter: { color: "#94A3B8", fontFamily: "Figtree-Bold", fontSize: 15 },
+  optionText: { flex: 1, minWidth: 0, color: "#E2E8F0", fontFamily: "Figtree-Regular", fontSize: 16, lineHeight: 23 },
+  optionTextCorrect: { fontFamily: "Figtree-Medium" },
+  optionTextWrong: { color: "#CBD5E1" },
 
-  // Explanation
-  explanationCard: {
-    borderWidth: 1,
-    borderRadius: 30,
-    padding: 14,
-    gap: 6,
-  },
-  explanationCorrect: {
-    backgroundColor: "rgba(45,155,90,0.08)",
-    borderColor: "rgba(45,155,90,0.3)",
-  },
-  explanationWrong: {
-    backgroundColor: "rgba(239,68,68,0.06)",
-    borderColor: "rgba(239,68,68,0.25)",
-  },
-  explanationHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  explanationLabel: {
-    fontSize: 13,
-    fontFamily: "Figtree-Bold",
-  },
-  explanationText: {
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#cbd5e1",
-    lineHeight: 20,
-  },
-  sourceText: {
-    fontSize: 11,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-    fontStyle: "italic",
-    marginTop: 2,
-  },
+  explanationCard: { gap: 6 },
+  explanationHeader: { flexDirection: "row", alignItems: "center", gap: 8 },
+  explanationLabel: { fontFamily: "Figtree-Bold", fontSize: 16, lineHeight: 23 },
+  explanationText: { color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 15, lineHeight: 23 },
+  sourceText: { marginTop: 2, color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 13, lineHeight: 18 },
 
-  // Did You Know
-  dykCard: {
-    backgroundColor: "rgba(201,168,76,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(201,168,76,0.25)",
-    borderRadius: 30,
-    padding: 12,
-    gap: 6,
-  },
-  dykHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  dykLabel: {
-    fontSize: 12,
-    fontFamily: "Figtree-Bold",
-    color: "#C9A84C",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  dykText: {
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#e2d5a0",
-    lineHeight: 20,
-  },
-
-  // Next button
-  nextButton: {
-    backgroundColor: "#1B6B3A",
-    borderRadius: 30,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  nextButtonPressed: { opacity: 0.8 },
-  nextButtonText: {
-    fontSize: 15,
-    fontFamily: "Figtree-Bold",
-    color: "#000000",
-  },
+  dykCard: { gap: 4 },
+  dykLabel: { color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 15, lineHeight: 22 },
+  dykText: { color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 15, lineHeight: 23 },
 });

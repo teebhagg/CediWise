@@ -189,6 +189,24 @@ describe("profileVitalsStore logout race", () => {
     });
   });
 
+  it("reports a new account with no profile row, and forgets that for the next user", async () => {
+    useProfileVitalsStore.setState({ userId: "user-A", vitals: null, isLoading: true, lastError: null, notCreated: false });
+    mockFetchProfileVitalsRemote.mockResolvedValueOnce(null);
+    await useProfileVitalsStore.getState().refresh({ force: true });
+    expect(useProfileVitalsStore.getState()).toMatchObject({ notCreated: true, lastError: null, isLoading: false });
+
+    await useProfileVitalsStore.getState().initForUser(null);
+    expect(useProfileVitalsStore.getState().notCreated).toBe(false);
+  });
+
+  it("does not offer setup again when this device already finished it", async () => {
+    mockReadPersonalizationStatusCache.mockResolvedValueOnce({ setupCompleted: true, serverSetupCompleted: true });
+    mockFetchProfileVitalsRemote.mockResolvedValueOnce(null);
+    useProfileVitalsStore.setState({ userId: "user-A", vitals: null, isLoading: true, lastError: null, notCreated: false });
+    await useProfileVitalsStore.getState().refresh({ force: true });
+    expect(useProfileVitalsStore.getState()).toMatchObject({ notCreated: false, lastError: "Profile data is unavailable" });
+  });
+
   it("forces a fresh profile read after a setup mutation", async () => {
     const latestVitals: ProfileVitals = {
       setup_completed: true,

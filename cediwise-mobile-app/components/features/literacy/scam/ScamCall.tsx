@@ -8,6 +8,8 @@ import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn, FadeInDown, useReducedMotion, ZoomIn } from "react-native-reanimated";
 
+import { MessageStory } from "./MessageStory";
+import { storyFor } from "./messageStories";
 import { c, card, easeOut, font } from "./theme";
 
 type Props = {
@@ -25,6 +27,7 @@ export function ScamCall({ topInset, bottomInset, onDone, callSigns, reportLines
   const [revealed, setRevealed] = useState(false);
   const summary = index >= callSigns.length;
   const item = callSigns[Math.min(index, callSigns.length - 1)];
+  const story = storyFor(item.id, item.heard);
 
   if (summary) {
     return (
@@ -68,22 +71,25 @@ export function ScamCall({ topInset, bottomInset, onDone, callSigns, reportLines
         ))}
       </View>
 
-      <ScrollView contentContainerStyle={styles.thread} showsVerticalScrollIndicator={false}>
-        <Animated.View key={item.id} entering={FadeInDown.duration(240).easing(easeOut)} style={styles.message}>
-          <View style={styles.caller}>
-            <View style={styles.avatar}>
-              <Phone size={22} color={c.body} />
-            </View>
+      <ScrollView contentContainerStyle={[styles.thread, story && styles.storyThread]} showsVerticalScrollIndicator={false}>
+        <Animated.View key={item.id} entering={FadeInDown.duration(240).easing(easeOut)} style={[styles.message, story && styles.storyMessage]}>
+          {story ? <MessageStory story={story} channel="call" revealed={revealed} scam correct /> : null}
+          <View style={story ? styles.storyCaller : styles.caller}>
+            {story ? null : (
+              <View style={styles.avatar}>
+                <Phone size={22} color={c.body} />
+              </View>
+            )}
             <Text style={styles.callerName}>Unknown number</Text>
             <Text style={styles.channel}>Sign {index + 1} of {callSigns.length}</Text>
           </View>
           <View>
-            <View style={styles.bubble}>
-              <Text style={styles.bubbleText}>{item.heard}</Text>
+            <View style={[styles.bubble, story && styles.storyBubble]}>
+              <Text style={[styles.bubbleText, story && styles.storyText]}>{item.heard}</Text>
             </View>
             {revealed ? (
               <Animated.View
-                entering={reduceMotion ? FadeIn.duration(150) : ZoomIn.springify().damping(14).stiffness(220)}
+                entering={reduceMotion ? FadeIn.duration(150) : ZoomIn.springify().damping(20).stiffness(220)}
                 style={styles.stampSlot}
                 pointerEvents="none">
                 <View style={styles.stamp}>
@@ -127,13 +133,18 @@ const styles = StyleSheet.create({
   segment: { flex: 1, height: 4, borderRadius: 2, backgroundColor: c.line },
   thread: { flexGrow: 1, justifyContent: "center", paddingVertical: 24, gap: 36 },
   message: { gap: 16 },
+  storyBubble: { paddingVertical: 14 },
+  storyText: { fontSize: 17, lineHeight: 24 },
+  storyThread: { paddingVertical: 12, gap: 38 },
+  storyMessage: { gap: 10 },
+  storyCaller: { flexDirection: "row", alignItems: "baseline", justifyContent: "center", gap: 8 },
   caller: { alignItems: "center", gap: 2 },
   avatar: { width: 52, height: 52, borderRadius: 26, backgroundColor: c.raised, alignItems: "center", justifyContent: "center", marginBottom: 6 },
   callerName: { color: c.ink, fontSize: 17, fontFamily: font.bold },
   channel: { color: c.muted, fontSize: 13, fontFamily: font.regular },
   bubble: { backgroundColor: c.raised, borderRadius: 26, borderBottomLeftRadius: 8, borderCurve: "continuous", paddingHorizontal: 20, paddingVertical: 18, marginRight: 24 },
   bubbleText: { color: c.ink, fontSize: 19, lineHeight: 28, fontFamily: font.regular },
-  stampSlot: { position: "absolute", right: 0, bottom: -18 },
+  stampSlot: { position: "absolute", right: 4, bottom: -28 },
   stamp: { transform: [{ rotate: "-8deg" }], borderWidth: 3, borderColor: c.danger, borderRadius: 12, borderCurve: "continuous", paddingHorizontal: 12, paddingVertical: 4, backgroundColor: "#000000" },
   stampText: { color: c.danger, fontSize: 18, letterSpacing: 1.5, fontFamily: font.bold },
   answer: { ...card, padding: 20, gap: 10 },

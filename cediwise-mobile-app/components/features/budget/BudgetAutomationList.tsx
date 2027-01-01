@@ -40,12 +40,6 @@ export function BudgetAutomationList() {
 
   const rows = [
     {
-      title: "Move unspent money to Savings",
-      description: "At the end of each cycle, without asking first.",
-      value: mode === "auto_apply_safe_rules",
-      onChange: (on: boolean) => save(() => budget.updateBudgetEngineMode(modeAfterSwitch(mode, "autoSave", on))),
-    },
-    {
       title: "Show budget suggestions",
       description: "Ideas for moving money between your limits.",
       value: mode !== "manual_off",

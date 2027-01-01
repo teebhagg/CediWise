@@ -54,9 +54,8 @@ export type RebalancePreview = {
   totalBefore: number;
   totalAfter: number;
   takeHome: number;
-  /** Optional note when preferences, recurring, or AI shaped the plan */
+  /** Shown when the plan still does not fit, or when preferences shaped it. */
   note?: string;
-  usedAI?: boolean;
   lockedCategoryIds?: Set<string>;
   proposedByCategoryId?: Map<string, number>;
   mergeIntoWinner?: Map<string, string>;
@@ -305,49 +304,44 @@ function rowKey(bucket: BudgetBucket, name: string): string {
   return `${bucket}:${name}`;
 }
 
+/** The least each category can be set to: what is already spent in it, including any duplicate folded into it. */
+function alreadySpentFloors(
+  categories: BudgetCategory[],
+  mergeIntoWinner: Map<string, string>,
+  deleteCategoryIds: Set<string>,
+  ctx?: RebalanceContext,
+): Map<string, number> {
+  const floors = new Map<string, number>();
+  for (const cat of categories) {
+    const id = mergeIntoWinner.get(cat.id) ?? cat.id;
+    if (deleteCategoryIds.has(id)) continue;
+    floors.set(id, (floors.get(id) ?? 0) + Math.max(0, ctx?.spentByCategoryId?.[cat.id] ?? 0));
+  }
+  return floors;
+}
+
 function trimFlexibleOverflow(
   categories: BudgetCategory[],
   proposed: Map<string, number>,
-  validation: BudgetPlanValidationResult,
+  takeHome: number,
   lockedCategoryIds: Set<string>,
+  floors: Map<string, number>,
   ctx?: RebalanceContext,
   profileCtx?: CategoryProfileContext,
 ): void {
-  const takeHome = validation.takeHome;
   let overflow = totalFromProposed(categories, proposed) - takeHome;
-  if (overflow <= 0.01) return;
-
-  const tryTrim = (cat: BudgetCategory, amount: number) => {
-    const current = proposed.get(cat.id) ?? cat.limitAmount;
-    const minLimit =
-      isUtilityCategoryName(cat.name) && lockedCategoryIds.has(cat.id)
-        ? current
-        : 0;
-    const next = Math.max(minLimit, Math.round((current - amount) * 100) / 100);
-    proposed.set(cat.id, next);
-    return current - next;
-  };
 
   for (const bucket of trimBucketOrder(ctx)) {
-    if (overflow <= 0) break;
-    const bucketOverflow =
-      validation.buckets[bucket].overflow > 0
-        ? validation.buckets[bucket].overflow
-        : 0;
-    let target = bucketOverflow > 0 ? bucketOverflow : overflow;
-
     const candidates = categories
       .filter((c) => c.bucket === bucket && !isProtectedFromTrim(c, lockedCategoryIds))
       .sort((a, b) => trimOrder(a, ctx, profileCtx) - trimOrder(b, ctx, profileCtx));
 
     for (const cat of candidates) {
-      if (target <= 0 && overflow <= 0) break;
+      if (overflow <= 0.01) return;
       const current = proposed.get(cat.id) ?? cat.limitAmount;
-      if (current <= 0) continue;
-      const cut = Math.min(current, Math.max(target, overflow));
-      const trimmed = tryTrim(cat, cut);
-      target -= trimmed;
-      overflow -= trimmed;
+      const cut = Math.min(overflow, Math.max(0, current - (floors.get(cat.id) ?? 0)));
+      proposed.set(cat.id, Math.round((current - cut) * 100) / 100);
+      overflow -= cut;
     }
   }
 }
@@ -458,17 +452,48 @@ export function buildRebalancePreview(
     proposed.set(id, 0);
   }
 
+  const floors = alreadySpentFloors(categories, mergeIntoWinner, deleteCategoryIds, ctx);
+  for (const cat of categories) {
+    // A limit the user set, or a fixed bill, stays as it is.
+    if (lockedCategoryIds.has(cat.id)) continue;
+    proposed.set(cat.id, Math.max(proposed.get(cat.id) ?? 0, floors.get(cat.id) ?? 0));
+  }
+
   trimFlexibleOverflow(
     categories,
     proposed,
-    validation,
+    takeHome,
     lockedCategoryIds,
+    floors,
     ctx,
     profileCtx,
   );
 
+  // Money the distribution did not place goes back to Others, up to its limit, then to savings.
+  let unplaced =
+    Math.min(takeHome, validation.totalPlanned) - totalFromProposed(categories, proposed, deleteCategoryIds);
+  const giveTo = (cat: BudgetCategory | undefined, most: number) => {
+    if (!cat || unplaced <= 0.01) return;
+    const current = proposed.get(cat.id) ?? 0;
+    const added = Math.max(0, Math.min(unplaced, most - current));
+    proposed.set(cat.id, Math.round((current + added) * 100) / 100);
+    unplaced -= added;
+  };
+  const open = categories.filter(
+    (c) => !lockedCategoryIds.has(c.id) && !mergeIntoWinner.has(c.id) && !deleteCategoryIds.has(c.id),
+  );
+  const others = open.find((c) => isWantsOthersCategoryName(c.bucket, c.name));
+  giveTo(others, others?.limitAmount ?? 0);
+  giveTo(open.find((c) => c.bucket === "savings"), Infinity);
+
   const totalAfter = totalFromProposed(categories, proposed, deleteCategoryIds);
-  const note = formatProfileRelevanceNote(profileCtx) ?? undefined;
+  const stillOver = totalAfter - takeHome;
+  const note = [
+    stillOver > 0.01
+      ? `This is still ₵${formatCurrency(stillOver)} above your take-home pay. Lower a limit you set yourself, or a regular bill, to make it fit.`
+      : null,
+    formatProfileRelevanceNote(profileCtx),
+  ].filter(Boolean).join(" ") || undefined;
 
   return {
     rows: buildRows(
@@ -488,99 +513,6 @@ export function buildRebalancePreview(
     mergeIntoWinner,
     profileContext: profileCtx,
     deleteCategoryIds: [...deleteCategoryIds],
-  };
-}
-
-export type AIRebalanceAdjustment = {
-  categoryId: string;
-  proposedLimit: number;
-};
-
-export type AIRebalanceResult = {
-  adjustments: AIRebalanceAdjustment[];
-  rationale?: string;
-};
-
-/** Merge AI-proposed limits (non-locked categories only). */
-export function mergeAIRebalancePreview(
-  categories: BudgetCategory[],
-  base: RebalancePreview,
-  ai: AIRebalanceResult,
-  lockedCategoryIds?: Set<string>,
-): RebalancePreview {
-  const locked =
-    lockedCategoryIds ?? base.lockedCategoryIds ?? new Set<string>();
-  const proposed = new Map<string, number>();
-
-  for (const cat of categories) {
-    proposed.set(
-      cat.id,
-      base.proposedByCategoryId?.get(cat.id) ?? cat.limitAmount,
-    );
-  }
-
-  for (const adj of ai.adjustments) {
-    const cat = categories.find((c) => c.id === adj.categoryId);
-    if (!cat || isProtectedFromTrim(cat, locked)) continue;
-    proposed.set(
-      adj.categoryId,
-      Math.max(0, Math.round(adj.proposedLimit * 100) / 100),
-    );
-  }
-
-  let totalAfter = totalFromProposed(categories, proposed);
-  if (totalAfter > base.takeHome + 0.01) {
-    let overflow = totalAfter - base.takeHome;
-    const flexible = categories
-      .filter((c) => !isProtectedFromTrim(c, locked))
-      .sort((a, b) => trimOrder(a) - trimOrder(b));
-
-    for (const cat of flexible) {
-      if (overflow <= 0.01) break;
-      const current = proposed.get(cat.id) ?? 0;
-      const minLimit =
-        isUtilityCategoryName(cat.name) && locked.has(cat.id) ? current : 0;
-      const cut = Math.min(current - minLimit, overflow);
-      if (cut <= 0) continue;
-      proposed.set(
-        cat.id,
-        Math.max(minLimit, Math.round((current - cut) * 100) / 100),
-      );
-      overflow -= cut;
-    }
-    totalAfter = totalFromProposed(categories, proposed);
-  }
-
-  if (base.mergeIntoWinner?.size) {
-    consolidateProposedDuplicates(categories, proposed, base.mergeIntoWinner);
-    totalAfter = totalFromProposed(
-      categories,
-      proposed,
-      new Set(base.deleteCategoryIds ?? []),
-    );
-  }
-
-  const deleteIds = new Set(base.deleteCategoryIds ?? []);
-
-  return {
-    rows: buildRows(
-      categories,
-      proposed,
-      locked,
-      base.mergeIntoWinner ?? new Map(),
-      base.profileContext ?? { lifeStage: null },
-      deleteIds,
-    ),
-    totalBefore: base.totalBefore,
-    totalAfter: totalFromProposed(categories, proposed, deleteIds),
-    takeHome: base.takeHome,
-    note: ai.rationale ?? base.note,
-    usedAI: true,
-    lockedCategoryIds: locked,
-    proposedByCategoryId: proposed,
-    mergeIntoWinner: base.mergeIntoWinner,
-    profileContext: base.profileContext,
-    deleteCategoryIds: base.deleteCategoryIds,
   };
 }
 

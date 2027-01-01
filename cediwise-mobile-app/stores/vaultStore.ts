@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isAutoApplySafeRules } from "@/utils/budgetEngine";
 import { create } from "zustand";
 
 import type { BudgetMutation, BudgetState, VaultDeposit, VaultSummary } from "@/types/budget";
@@ -191,7 +192,9 @@ async function readEndedCycleTotals(
       hasPendingAggregateMutations(latest.queue?.items ?? [])) return null;
   const after = await loadBudgetQueue(userId);
   if (hasPendingAggregateMutations(after.items)) return null;
-  return { revision, incomeRevision, totalsByCycle: new Map(result.cycles.map((cycle) => [cycle.cycleId, cycle.exactTotal ?? String(cycle.total)])) };
+  return { revision, incomeRevision, totalsByCycle: new Map(result.cycles
+    // With nothing logged, what was left over is unknown.
+    .filter((cycle) => cycle.count > 0).map((cycle) => [cycle.cycleId, cycle.exactTotal ?? String(cycle.total)])) };
 }
 
 function mergeBackfillDeposits(
@@ -327,7 +330,8 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
     if (!isCurrent()) return;
 
     const budgetState = useBudgetStore.getState().state;
-    if (budgetState?.cycles?.length && !(remoteWasEmpty && hadCachedDeposits)) {
+    if (budgetState?.cycles?.length && !(remoteWasEmpty && hadCachedDeposits) &&
+        isAutoApplySafeRules(budgetState.prefs?.budgetEngineMode)) {
       try {
         const taxConfig = await getActiveTaxConfig();
         if (!isCurrent()) return;
@@ -343,6 +347,8 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
         const alreadyRecorded = new Set(deposits.filter((d) => d.source === "cycle_rollover" && d.sourceCycleId)
           .map((d) => d.sourceCycleId as string));
         const candidateCycleIds = budgetState.cycles.filter((cycle) => cycle.id !== activeCycleId &&
+          // Money left from varying pay stays in the budget to cover slow months.
+          cycle.incomeMode !== "variable" &&
           isCycleEnded(cycle, new Date()) && !alreadyRecorded.has(cycle.id)).map((cycle) => cycle.id);
         const exactTotals = await readEndedCycleTotals(userId, budgetState, candidateCycleIds);
         if (!isCurrent()) return;

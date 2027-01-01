@@ -126,6 +126,60 @@ describe("buildRebalancePreview", () => {
     expect(preview.lockedCategoryIds?.has("ecg")).toBe(true);
   });
 
+  it("uses all of take-home without overspending, and never goes below what is already spent", () => {
+    // The case where the AI cut 1,950 instead of 1,200 and left 750 unassigned.
+    const cats = ([["Rent", "needs", 1200], ["Groceries", "needs", 900], ["Transport", "needs", 700], ["Utilities", "needs", 300], ["Church giving", "needs", 200],
+      ["Dining Out", "wants", 600], ["Clothing", "wants", 400], ["Data Bundles", "wants", 200], ["Entertainment", "wants", 300], ["Savings", "savings", 900]] as const)
+      .map(([name, bucket, limitAmount]) => baseCat({ id: name, name, bucket, limitAmount }));
+    const spentByCategoryId = { Groceries: 300, Transport: 250, "Dining Out": 200, "Data Bundles": 100, "Church giving": 50 };
+    const preview = buildRebalancePreview(cats, validation(4500, cats), { recurringExpenses: [], spentByCategoryId });
+    expect(preview.totalAfter).toBeLessThanOrEqual(4500.01);
+    expect(preview.totalAfter).toBeGreaterThan(4499);
+    for (const [id, spent] of Object.entries(spentByCategoryId)) {
+      expect(preview.proposedByCategoryId?.get(id) ?? 0).toBeGreaterThanOrEqual(spent);
+    }
+  });
+
+  describe("when a limit the user set takes most of the income", () => {
+    const build = (transport: number, spent: Record<string, number>) => {
+      const cats = [
+        baseCat({ id: "g", name: "Groceries", bucket: "needs", limitAmount: 857.14 }),
+        baseCat({ id: "t", name: "Transport", bucket: "needs", limitAmount: transport, manualOverride: true }),
+        baseCat({ id: "n", name: "General", bucket: "needs", limitAmount: 285.71 }),
+        baseCat({ id: "o", name: "Others", bucket: "wants", limitAmount: 1000 }),
+        baseCat({ id: "s", name: "Savings", bucket: "savings", limitAmount: 2000 }),
+      ];
+      return buildRebalancePreview(cats, validation(5000, cats), { recurringExpenses: [], spentByCategoryId: spent });
+    };
+
+    it("cuts savings before going below what is already spent", () => {
+      const preview = build(3000, { g: 530, t: 820, o: 450 });
+      const limit = (id: string) => preview.proposedByCategoryId?.get(id) ?? 0;
+      expect(limit("t")).toBe(3000);
+      expect(limit("g")).toBeGreaterThanOrEqual(530);
+      expect(limit("o")).toBeGreaterThanOrEqual(450);
+      expect(preview.totalAfter).toBeCloseTo(5000, 2);
+    });
+
+    it("says so when the plan still cannot fit", () => {
+      const preview = build(4800, { g: 530, t: 820, o: 450 });
+      expect(preview.totalAfter).toBeGreaterThan(5000);
+      expect(preview.note).toContain("₵780.00 above your take-home pay");
+    });
+
+    it("does not remove a duplicate's spending from the plan", () => {
+      const cats = [
+        baseCat({ id: "d", name: "Data", bucket: "wants", limitAmount: 100 }),
+        baseCat({ id: "b", name: "Data Bundles", bucket: "wants", limitAmount: 100 }),
+        baseCat({ id: "t", name: "Transport", bucket: "needs", limitAmount: 4700, manualOverride: true }),
+        baseCat({ id: "s", name: "Savings", bucket: "savings", limitAmount: 500 }),
+      ];
+      const preview = buildRebalancePreview(cats, validation(5000, cats), { recurringExpenses: [], spentByCategoryId: { d: 90, b: 80 } });
+      const kept = Math.max(preview.proposedByCategoryId?.get("d") ?? 0, preview.proposedByCategoryId?.get("b") ?? 0);
+      expect(kept).toBeGreaterThanOrEqual(170);
+    });
+  });
+
   it("schedules School Fees for deletion for family without recurring", () => {
     const takeHome = 3000;
     const categories: BudgetCategory[] = [

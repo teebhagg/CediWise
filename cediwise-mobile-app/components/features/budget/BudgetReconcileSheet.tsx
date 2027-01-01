@@ -4,7 +4,7 @@ import type { BudgetPlanValidationResult } from "@/utils/budgetPlanValidation";
 import { formatViolationMessage } from "@/utils/budgetPlanValidation";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { AlertTriangle } from "lucide-react-native";
-import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 
 import type { RebalancePreview } from "@/utils/budgetRebalance";
@@ -14,7 +14,6 @@ type Props = {
   visible: boolean;
   validation: BudgetPlanValidationResult | null;
   rebalancePreview: RebalancePreview | null;
-  rebalanceLoading?: boolean;
   enforcement: "strict" | "flexible";
   onBalanceForMe: () => void | Promise<void>;
   onAdjustMyself: () => void;
@@ -31,7 +30,6 @@ export function BudgetReconcileSheet({
   visible,
   validation,
   rebalancePreview,
-  rebalanceLoading = false,
   enforcement,
   onBalanceForMe,
   onAdjustMyself,
@@ -69,7 +67,6 @@ export function BudgetReconcileSheet({
       }
       title="Budget needs adjustment"
       description={message}
-      loading={rebalanceLoading}
       primaryLabel={showRebalancePreview ? "Apply changes" : undefined}
       onPrimary={showRebalancePreview ? onApplyRebalance : undefined}
       secondaryLabel={showRebalancePreview ? "Back" : undefined}
@@ -89,6 +86,9 @@ export function BudgetReconcileSheet({
 
       {showRebalancePreview && rebalancePreview && rebalancePreview.rows.length > 0 ? (
         <>
+          <Text style={styles.detail}>
+            Worked out from your take-home pay, your bills and what you have already spent. Nothing changes until you apply it.
+          </Text>
           {rebalancePreview.note ? (
             <Text style={styles.note}>{rebalancePreview.note}</Text>
           ) : null}
@@ -118,16 +118,11 @@ export function BudgetReconcileSheet({
             variant="primary"
             size="md"
             onPress={onBalanceForMe}
-            isDisabled={rebalanceLoading}
             className="w-full h-12 rounded-xl bg-emerald-500"
           >
-            {rebalanceLoading ? (
-              <ActivityIndicator color="#020617" />
-            ) : (
-              <Button.Label className="font-semibold text-black">
-                Balance for me
-              </Button.Label>
-            )}
+            <Button.Label className="font-semibold text-black">
+              Balance for me
+            </Button.Label>
           </Button>
 
           {onAdjustSplit ? (
@@ -135,7 +130,6 @@ export function BudgetReconcileSheet({
               variant="ghost"
               size="md"
               onPress={onAdjustSplit}
-              isDisabled={rebalanceLoading}
               className="w-full h-12 rounded-xl bg-emerald-500/15 border border-emerald-500/40"
             >
               <Button.Label className="font-semibold text-emerald-300">
@@ -148,7 +142,6 @@ export function BudgetReconcileSheet({
             variant="ghost"
             size="md"
             onPress={onAdjustMyself}
-            isDisabled={rebalanceLoading}
             className="w-full h-12 rounded-xl bg-slate-600/80 border-0"
           >
             <Button.Label className="text-white font-semibold">

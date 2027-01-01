@@ -12,12 +12,13 @@ import { NoteForm } from "./note-form";
 
 export default async function SupportCasePage({ params, searchParams }: {
   params: Promise<{ caseId: string }>;
-  searchParams: Promise<{ show?: string }>;
+  searchParams: Promise<{ before?: string }>;
 }) {
   const { caseId } = await params;
-  const detail = await getSupportCaseDetail(caseId, Number((await searchParams).show) || undefined);
+  const { before } = await searchParams;
+  const detail = await getSupportCaseDetail(caseId, before);
   if (!detail) notFound();
-  const { supportCase, replyTo, blockedReason, original, notes, emails, received, hasOlder, nextShow } = detail;
+  const { supportCase, replyTo, blockedReason, original, notes, emails, received, olderBefore } = detail;
   const conversation = [
     ...received.map((email) => ({ at: email.received_at, received: email, sent: null })),
     ...emails.map((email) => ({ at: email.created_at, received: null, sent: email })),
@@ -47,7 +48,10 @@ export default async function SupportCasePage({ params, searchParams }: {
           {supportCase.user_id ? (
             <Link className="text-sm underline underline-offset-4" href={`/users/${supportCase.user_id}`}>View customer</Link>
           ) : null}
-          {blockedReason ? (
+          {before ? (
+            // The subject of a reply comes from the customer's latest email, which is not on this page.
+            <Link className="text-sm underline underline-offset-4" href={`/support-cases/${supportCase.id}`}>Back to the latest</Link>
+          ) : blockedReason ? (
             <p className="max-w-xs text-sm text-destructive">{blockedReason}</p>
           ) : replyTo ? (
             <EmailComposerDialog
@@ -88,7 +92,7 @@ export default async function SupportCasePage({ params, searchParams }: {
             <CardDescription>Emails to and from the customer, newest first.</CardDescription>
           </CardHeader>
           <CardContent>
-            {conversation.length === 0 ? <p className="text-sm text-muted-foreground">No emails on this case yet.</p> : (
+            {conversation.length === 0 ? <p className="text-sm text-muted-foreground">{before || olderBefore ? "No emails on this page." : "No emails on this case yet."}</p> : (
               <ul className="space-y-4">
                 {conversation.map(({ at, received: inbound, sent }) => inbound ? (
                   <li key={inbound.id} className="rounded-lg border bg-muted/40 p-3">
@@ -122,8 +126,8 @@ export default async function SupportCasePage({ params, searchParams }: {
             <CardDescription>Only admins see these. Notes can&apos;t be edited, and are deleted with the customer&apos;s account or 12 months after the case closes.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
-            <NoteForm caseId={supportCase.id} />
-            {notes.length === 0 ? <p className="text-sm text-muted-foreground">No notes yet.</p> : (
+            {before ? null : <NoteForm caseId={supportCase.id} />}
+            {notes.length === 0 ? <p className="text-sm text-muted-foreground">{before || olderBefore ? "No notes on this page." : "No notes yet."}</p> : (
               <ul className="space-y-4">
                 {notes.map((note) => (
                   <li key={note.id} className="border-b pb-4 last:border-0 last:pb-0">
@@ -136,11 +140,9 @@ export default async function SupportCasePage({ params, searchParams }: {
           </CardContent>
         </Card>
       </div>
-      {hasOlder ? (
+      {olderBefore ? (
         <p className="text-center text-sm">
-          {nextShow
-            ? <Link href={`/support-cases/${supportCase.id}?show=${nextShow}`} scroll={false} className="underline underline-offset-4">Show older emails and notes</Link>
-            : "Older emails and notes are not shown."}
+          <Link href={`/support-cases/${supportCase.id}?before=${encodeURIComponent(olderBefore)}`} className="underline underline-offset-4">Older emails and notes</Link>
         </p>
       ) : null}
     </div>

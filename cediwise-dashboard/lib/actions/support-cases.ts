@@ -2,6 +2,7 @@
 
 import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import { blockedAddressReason, resolveSupportCaseContact } from "@/lib/support-cases/contact";
+import { pageBoundary } from "@/lib/support-cases/activity";
 import type { InboundEmail } from "@/lib/support-cases/inbox";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
@@ -72,9 +73,8 @@ export type SupportCaseDetail = {
   emails: SupportCaseEmail[];
   /** Newest first. */
   received: InboundEmail[];
-  hasOlder: boolean;
-  /** What to ask for to see older activity, or null at the most one page can hold. */
-  nextShow: number | null;
+  /** Where the next, older page of emails and notes starts, or null on the last one. */
+  olderBefore: string | null;
 };
 
 export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
@@ -277,11 +277,9 @@ export async function updateSupportCase(input: {
 
 const CASE_COLUMNS = "id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at,contact_email,contact_name";
 const CASE_ACTIVITY_LIMIT = 100;
-// Below the API's 1,000-row limit, so the extra row that shows there is more always arrives.
-const CASE_ACTIVITY_MAX = 900;
 
-/** `show` is how many of each kind to load: notes, sent emails and received emails. */
-export async function getSupportCaseDetail(caseId: string, show = CASE_ACTIVITY_LIMIT): Promise<SupportCaseDetail | null> {
+/** Emails and notes come in pages. `before` is the `olderBefore` of the page before. */
+export async function getSupportCaseDetail(caseId: string, before?: string): Promise<SupportCaseDetail | null> {
   await requireAdminActionUser();
   if (!UUID_PATTERN.test(caseId)) return null;
   const admin = createAdminClient();
@@ -291,19 +289,22 @@ export async function getSupportCaseDetail(caseId: string, show = CASE_ACTIVITY_
   if (error) throw new Error(error.message);
   if (!row) return null;
 
-  const limit = Math.min(CASE_ACTIVITY_MAX, Math.max(CASE_ACTIVITY_LIMIT, Math.trunc(show) || 0));
+  const until = before && !Number.isNaN(Date.parse(before)) ? new Date(before).toISOString() : "infinity";
   const [contact, notes, emails, received, source] = await Promise.all([
     resolveSupportCaseContact(admin, caseId),
     admin.from("support_case_notes").select("id,author_user_id,body,created_at")
-      .eq("case_id", caseId).order("created_at", { ascending: false }).order("id", { ascending: false })
-      .limit(limit + 1),
+      .eq("case_id", caseId).lte("created_at", until)
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .limit(CASE_ACTIVITY_LIMIT + 1),
     admin.from("email_campaigns").select("id,subject,status,created_at,message_body_text")
-      .eq("source_support_case_id", caseId).order("created_at", { ascending: false })
-      .limit(limit + 1),
+      .eq("source_support_case_id", caseId).lte("created_at", until)
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .limit(CASE_ACTIVITY_LIMIT + 1),
     admin.from("support_inbound_emails")
       .select("id,case_id,from_email,from_name,subject,body_text,attachments,sender_verified,from_other_address,is_automatic,received_at,read_at")
-      .eq("case_id", caseId).order("received_at", { ascending: false }).order("id", { ascending: false })
-      .limit(limit + 1),
+      .eq("case_id", caseId).lte("received_at", until)
+      .order("received_at", { ascending: false }).order("id", { ascending: false })
+      .limit(CASE_ACTIVITY_LIMIT + 1),
     row.feedback_id
       ? admin.from("feedback").select("message:feedback_text,created_at").eq("id", row.feedback_id)
         .maybeSingle<{ message: string; created_at: string }>()
@@ -315,6 +316,13 @@ export async function getSupportCaseDetail(caseId: string, show = CASE_ACTIVITY_
   for (const result of [notes, emails, received, source]) {
     if (result.error) throw new Error(result.error.message);
   }
+
+  const { since, before: olderBefore } = pageBoundary([
+    (notes.data ?? []).map((note) => note.created_at as string),
+    (emails.data ?? []).map((email) => email.created_at as string),
+    (received.data ?? []).map((email) => email.received_at as string),
+  ], CASE_ACTIVITY_LIMIT);
+  const onPage = (at: string) => since === null || Date.parse(at) >= since;
 
   const userMap = await resolveAuthUsers([
     row.user_id,
@@ -331,16 +339,15 @@ export async function getSupportCaseDetail(caseId: string, show = CASE_ACTIVITY_
     replyTo: contact ? { name: contact.name ?? null, email: displayEmail(contact.email) } : null,
     blockedReason: contact ? await blockedAddressReason(admin, contact.email) : null,
     original: source.data ? { kind: row.feedback_id ? "feedback" : "report", ...source.data } : null,
-    hasOlder: [notes, emails, received].some((result) => (result.data ?? []).length > limit),
-    nextShow: limit < CASE_ACTIVITY_MAX ? limit + CASE_ACTIVITY_LIMIT : null,
-    notes: (notes.data ?? []).slice(0, limit).map((note) => ({
+    olderBefore,
+    notes: (notes.data ?? []).filter((note) => onPage(note.created_at)).map((note) => ({
       id: note.id,
       body: note.body,
       created_at: note.created_at,
       author: note.author_user_id ? userMap.get(note.author_user_id) ?? null : null,
     })),
-    emails: (emails.data ?? []).slice(0, limit) as SupportCaseEmail[],
-    received: (received.data ?? []).slice(0, limit) as InboundEmail[],
+    emails: ((emails.data ?? []) as SupportCaseEmail[]).filter((email) => onPage(email.created_at)),
+    received: ((received.data ?? []) as InboundEmail[]).filter((email) => onPage(email.received_at)),
   };
 }
 

@@ -1,4 +1,4 @@
-import { groqChatCompletion } from "./groqClient.ts";
+import { costAfterFailure, groqChatCompletion } from "./groqClient.ts";
 
 Deno.test("Groq requests are aborted at the configured timeout", async () => {
   const originalFetch = globalThis.fetch;
@@ -78,5 +78,42 @@ Deno.test("malformed Groq bodies use the configured fallback", async () => {
     }
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+async function withReplies(statuses: number[], run: () => Promise<void>) {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => {
+    const status = statuses.shift() ?? 500;
+    return new Response(JSON.stringify(status === 200
+      ? { choices: [{ message: { content: "{}" } }], usage: { prompt_tokens: 10, completion_tokens: 3 } }
+      : { error: { message: "refused" } }), { status });
+  };
+  try {
+    await run();
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+}
+const askWithFallback = () => groqChatCompletion({
+  apiKey: "synthetic", apiUrl: "https://groq.invalid/test", model: "openai/gpt-oss-120b", fallbackModel: "openai/gpt-oss-20b",
+  messages: [{ role: "user", content: "synthetic" }], stream: false,
+});
+
+Deno.test("a refused main model is reported as not billed; an unclear failure is not", async () => {
+  await withReplies([429, 200], async () => {
+    if ((await askWithFallback()).primaryNotBilled !== true) throw new Error("429 should be free");
+  });
+  await withReplies([500, 200], async () => {
+    if ((await askWithFallback()).primaryNotBilled !== false) throw new Error("500 may have been billed");
+  });
+});
+
+Deno.test("a failure is free only when every attempt was refused", async () => {
+  for (const [statuses, expected] of [[[429, 429], 0], [[500, 429], 5], [[429, 500], 5]] as [number[], number][]) {
+    await withReplies([...statuses], async () => {
+      const error = await askWithFallback().then(() => null, (e) => e);
+      if (costAfterFailure(error, 5) !== expected) throw new Error(`${statuses}: ${costAfterFailure(error, 5)}`);
+    });
   }
 });

@@ -5,7 +5,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/ai/cors.ts";
 import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
-import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
+import { costAfterFailure, groqChatCompletion } from "../_shared/ai/groqClient.ts";
 import { estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
 import { stripJsonFence } from "../_shared/ai/aiResponseValidation.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
@@ -146,6 +146,7 @@ Deno.serve(async (req) => {
   let modelUsed = groqModel;
   let inputTokens = 0;
   let outputTokens = 0;
+  let primaryNotBilled: boolean | undefined;
 
   const consentBeforeProvider = await checkAIConsent(admin, userData.user.id);
   if (!consentBeforeProvider.consented || consentBeforeProvider.unavailable) {
@@ -180,6 +181,7 @@ Deno.serve(async (req) => {
     modelUsed = res.model;
     inputTokens = res.inputTokens;
     outputTokens = res.outputTokens;
+    primaryNotBilled = res.primaryNotBilled;
   } catch (e) {
     if (providerAttempted) {
       await settleAICost(admin, {
@@ -188,7 +190,7 @@ Deno.serve(async (req) => {
         model: groqModel,
         inputTokens: null,
         outputTokens: null,
-        costUsd: reservedUsd,
+        costUsd: costAfterFailure(e, reservedUsd),
         responseTimeMs: Date.now() - started,
         status: "error",
       }).catch((settlementError) => {
@@ -218,7 +220,7 @@ Deno.serve(async (req) => {
       outputTokens,
       costUsd: estimateGroqCostWithFallbackAllowance(
         groqModel, modelUsed, inputTokens, outputTokens,
-        SYSTEM_PROMPT.length + userPrompt.length, 1200,
+        SYSTEM_PROMPT.length + userPrompt.length, 1200, primaryNotBilled,
       ),
       responseTimeMs: Date.now() - started,
       status: "error",
@@ -237,7 +239,7 @@ Deno.serve(async (req) => {
     outputTokens,
     costUsd: estimateGroqCostWithFallbackAllowance(
       groqModel, modelUsed, inputTokens, outputTokens,
-      SYSTEM_PROMPT.length + userPrompt.length, 1200,
+      SYSTEM_PROMPT.length + userPrompt.length, 1200, primaryNotBilled,
     ),
     responseTimeMs: Date.now() - started,
   });

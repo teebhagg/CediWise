@@ -2,7 +2,7 @@
  * ai-chat — tier-limited conversational AI with SSE output (Groq streaming in, chunked JSON out).
  */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
-import { makeStreamUnescaper, salvagePartialText } from "../_shared/ai/chatStreamText.ts";
+import { isActionReply, makeStreamUnescaper, replyFromStreamError, salvagePartialText } from "../_shared/ai/chatStreamText.ts";
 import {
   assembleUserContext,
 } from "../_shared/ai/aiContextAssembly.ts";
@@ -16,7 +16,9 @@ import {
   formatExtractionMessage,
   MEMORY_EXTRACTION_PROMPT,
 } from "../_shared/ai/aiPromptTemplates.ts";
+import { resolveChatAction } from "../_shared/ai/aiActionResolution.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
+import { recentHistory, worthRemembering } from "../_shared/ai/aiMemoryGate.ts";
 import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import {
   calendarDateInTimeZone,
@@ -24,11 +26,13 @@ import {
 import {
   chatLimitForTier,
 } from "../_shared/ai/aiTierLimits.ts";
-import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
+import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, estimateTokens, reserveAICost, releaseAICost, settleAICost, wasNotBilled } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { AI_CONSENT_POLICY_VERSION, monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
-import { mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
+import { capSessionSummaries, lastingAIMemoryEntries, mergeAIMemoryEntries, mergeLastingAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
+
+declare const EdgeRuntime: { waitUntil(promise: Promise<unknown>): void } | undefined;
 
 type GroqStreamDelta = {
   choices?: Array<{ delta?: { content?: string }; finish_reason?: string | null }>;
@@ -103,7 +107,13 @@ async function readGroqStreamToText(
         try {
           const json = JSON.parse(data) as GroqStreamDelta & {
             usage?: { prompt_tokens?: number; completion_tokens?: number };
+            error?: { code?: string };
           };
+          if (json.error) {
+            const recovered = replyFromStreamError(json.error);
+            if (recovered) full = recovered;
+            else console.error("Groq stream error:", json.error.code ?? "unknown");
+          }
           if (json.usage) {
             inputTokens = Number(json.usage.prompt_tokens ?? inputTokens) || inputTokens;
             outputTokens = Number(json.usage.completion_tokens ?? outputTokens) ||
@@ -114,7 +124,7 @@ async function readGroqStreamToText(
             full += piece;
 
             if (onToken) {
-              if (!isStreamingText && !textDone) {
+              if (!isStreamingText && !textDone && !isActionReply(full)) {
                 // If we see "text":" start streaming
                 const match = full.match(/"text"\s*:\s*"/);
                 if (match) {
@@ -138,7 +148,7 @@ async function readGroqStreamToText(
                     onToken(initialPiece);
                   }
                 }
-              } else {
+              } else if (isStreamingText) {
                 let unescapedQuoteIdx = -1;
                 for (let i = 0; i < piece.length; i++) {
                   if (piece[i] === '"' && (i === 0 || piece[i-1] !== '\\')) {
@@ -300,7 +310,7 @@ Deno.serve(async (req) => {
     historyRes,
     assembledCtx,
   ] = await Promise.all([
-    admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).gte("created_at", new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).order("created_at", { ascending: true }).limit(24),
+    admin.from("ai_chat_history").select("role, content").eq("user_id", userId).eq("session_id", sessionId).gte("created_at", new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString()).order("created_at", { ascending: false }).order("role", { ascending: true }).limit(10),
     (isSmeChat ? assembleSmeContext(admin, userId) : assembleUserContext(admin, userId)).catch(e => ({ error: e })),
   ]);
 
@@ -329,8 +339,8 @@ Deno.serve(async (req) => {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }
-  const historyRows = historyRes.data;
-  const memoryRow = ('memoryRow' in assembledCtx) ? assembledCtx.memoryRow : null;
+  // Newest 10 were fetched; put them back in order. A turn's two rows share a timestamp, so role breaks the tie.
+  const historyRows = historyRes.data?.slice().reverse();
   const limit = chatLimitForTier(effective);
   const reservationId = crypto.randomUUID();
   const { data: reservationResult, error: reservationError } = await admin.rpc(
@@ -398,12 +408,7 @@ Deno.serve(async (req) => {
 
   const msgs = [
     { role: "system" as const, content: systemPrompt },
-    ...historyMessages.slice(-20).map((m: { role: "user" | "assistant"; content: string }) =>
-      ({
-        role: m.role,
-        content: m.content.slice(0, 8000),
-      })
-    ),
+    ...recentHistory(historyMessages),
     { role: "user" as const, content: userMessage },
   ];
 
@@ -474,10 +479,12 @@ Deno.serve(async (req) => {
   }
 
   let groqRes: Response;
+  let primaryNotBilled = false;
   try {
     groqRes = await streamGroq(groqModel);
     modelUsed = groqModel;
     if (!groqRes.ok && groqFallback !== groqModel) {
+      primaryNotBilled = wasNotBilled(groqRes.status);
       groqRes = await streamGroq(groqFallback);
       modelUsed = groqFallback;
     }
@@ -506,6 +513,7 @@ Deno.serve(async (req) => {
     );
   }
   if (!groqRes.ok) {
+    const nothingBilled = wasNotBilled(groqRes.status) && (primaryNotBilled || modelUsed === groqModel);
     await admin.rpc("release_ai_chat_message", { p_request_id: reservationId });
     await settleAICost(admin, {
       requestId: costRequestId,
@@ -513,7 +521,7 @@ Deno.serve(async (req) => {
       model: modelUsed,
       inputTokens: null,
       outputTokens: null,
-      costUsd: reservedUsd,
+      costUsd: nothingBilled ? 0 : reservedUsd,
       responseTimeMs: Date.now() - started,
       status: "error",
     }).catch((settlementError) => console.error("AI chat cost settlement failed", safeAIErrorName(settlementError)));
@@ -556,10 +564,10 @@ Deno.serve(async (req) => {
       }
       inputTokens = inputTokens > 0
         ? inputTokens
-        : Math.ceil(msgs.reduce((length, message) => length + message.content.length, 0) * 2);
+        : estimateTokens(msgs.reduce((length, message) => length + message.content.length, 0));
       outputTokens = outputTokens > 0
         ? outputTokens
-        : dynamicMaxTokens;
+        : Math.min(dynamicMaxTokens, estimateTokens(rawCompletion.length) + 200); // 200 covers unseen reasoning
       const { error: completionError } = await admin.rpc("complete_ai_chat_message", { p_request_id: reservationId });
       if (completionError) {
         console.error("AI usage completion update failed:", safeAIErrorName(completionError));
@@ -579,6 +587,7 @@ Deno.serve(async (req) => {
             outputTokens,
             msgs.reduce((length, message) => length + message.content.length, 0),
             dynamicMaxTokens,
+            primaryNotBilled,
           ),
           responseTimeMs: Date.now() - started,
         });
@@ -597,17 +606,26 @@ Deno.serve(async (req) => {
         const salvaged = salvagePartialText(rawCompletion);
         parsed = {
           type: "text",
-          text: salvaged ?? "I had a little trouble with that one. Could you try rephrasing your question? I'm here to help.",
+          text: (isActionReply(rawCompletion)
+            ? "I couldn't finish preparing that change, so nothing was saved. Please ask me again."
+            : salvaged) ?? "I had a little trouble with that one. Could you try rephrasing your question? I'm here to help.",
         };
       }
 
       const validated = chatResponseSchema.safeParse(parsed);
       const message = validated.success
-        ? validated.data
+        ? resolveChatAction(
+          validated.data,
+          "catalog" in assembledCtx ? assembledCtx.catalog : { categories: [], debts: [] },
+          { actionsAllowed: !isSmeChat, today: usageDate },
+        )
         : {
           type: "text" as const,
           text: "That didn't come through clearly on my end. Please try asking in a different way — I want to give you the best answer.",
         };
+
+      // Lets the app record what the user did with this proposal, on any device.
+      const actionId = message.type === "action" ? crypto.randomUUID() : null;
 
       const backgroundPersistence = async () => {
         try {
@@ -621,18 +639,33 @@ Deno.serve(async (req) => {
               user_content: userMessage,
               assistant_content: JSON.stringify(message),
               user_metadata: { tz },
-              assistant_metadata: { model: modelUsed },
+              assistant_metadata: { model: modelUsed, ...(actionId ? { action_id: actionId } : {}) },
             },
           });
           if (chatPersistError) throw chatPersistError;
           if (chatPersisted !== true) return;
 
           // R13: Conditional memory extraction
-          if (userMessage.length > 25 || rawCompletion.length > 250) {
+          if ((userMessage.length > 25 || rawCompletion.length > 250) && worthRemembering(userMessage)) {
+            // Read here, not from the request's context: business chats load no memory, and saving
+            // from an empty copy would erase everything already remembered.
+            const readMemory = async () => {
+              const { data, error } = await admin.from("ai_user_context")
+                .select("summary, summary_updated_at, preferences, key_facts, session_summaries")
+                .eq("user_id", userId).eq("context_type", "general").maybeSingle();
+              if (error) throw error;
+              return data;
+            };
+            const known = await readMemory();
+            const remembered = [
+              ...lastingAIMemoryEntries(known?.key_facts),
+              ...lastingAIMemoryEntries(known?.preferences),
+            ].map((entry) => entry.value);
             const extractionRequestId = crypto.randomUUID();
             const extractionMessage = formatExtractionMessage(
               historyMessages,
               userMessage,
+              remembered,
             );
             const extractionPromptCharacters = MEMORY_EXTRACTION_PROMPT.length + extractionMessage.length;
             const extractionMaxOutputTokens = 500;
@@ -665,6 +698,7 @@ Deno.serve(async (req) => {
                 body: JSON.stringify({
                   model: "openai/gpt-oss-20b",
                   max_tokens: 500,
+                  reasoning_effort: "low",
                   messages: [
                     { role: "system", content: MEMORY_EXTRACTION_PROMPT },
                     { role: "user", content: extractionMessage },
@@ -712,7 +746,7 @@ Deno.serve(async (req) => {
               : "";
             const extractionInputTokens = Number(extJson?.usage?.prompt_tokens) > 0
               ? Number(extJson.usage.prompt_tokens)
-              : Math.ceil(extractionPromptCharacters * 2);
+              : estimateTokens(extractionPromptCharacters);
             const extractionOutputTokens = Number(extJson?.usage?.completion_tokens) > 0
               ? Number(extJson.usage.completion_tokens)
               : extractionMaxOutputTokens;
@@ -736,29 +770,34 @@ Deno.serve(async (req) => {
               : [];
             const extractedPreferences = boundedStrings(extracted.preferences);
             const extractedFacts = boundedStrings(extracted.key_facts);
+            const outdated = boundedStrings(extracted.outdated);
             const extractedSummary = typeof extracted.session_summary === "string"
               ? extracted.session_summary.trim().slice(0, 1000)
               : "";
+            // Read again: another chat may have saved while the model was working.
+            const memoryRow = await readMemory();
             const memoryUpdatedAt = new Date().toISOString();
-            const newPrefs = mergeAIMemoryEntries(
+            const newPrefs = mergeLastingAIMemoryEntries(
               memoryRow?.preferences,
               extractedPreferences,
               new Date(memoryUpdatedAt),
+              outdated,
             );
-            const newFacts = mergeAIMemoryEntries(
+            const newFacts = mergeLastingAIMemoryEntries(
               memoryRow?.key_facts,
               extractedFacts,
               new Date(memoryUpdatedAt),
+              outdated,
             );
-            const freshSummaries = mergeAIMemoryEntries(
+            const freshSummaries = capSessionSummaries(mergeAIMemoryEntries(
               memoryRow?.session_summaries,
               extractedSummary ? [extractedSummary] : [],
               new Date(memoryUpdatedAt),
-            ).slice(-10);
+            ));
             const previousSummary = typeof memoryRow?.summary === "string" ? memoryRow.summary : "";
             const summary = extractedSummary || previousSummary || "User is managing their finances with CediWise AI.";
 
-            await admin.rpc("persist_ai_content", {
+            const { error: memorySaveError } = await admin.rpc("persist_ai_content", {
               p_user_id: userId,
               p_policy_version: AI_CONSENT_POLICY_VERSION,
               p_content_kind: "user_context",
@@ -772,6 +811,7 @@ Deno.serve(async (req) => {
                 summary_updated_at: extractedSummary ? memoryUpdatedAt : memoryRow?.summary_updated_at ?? memoryUpdatedAt,
               },
             });
+            if (memorySaveError) throw memorySaveError;
           } else {
               await settleAICost(admin, {
                 requestId: extractionRequestId,
@@ -779,7 +819,7 @@ Deno.serve(async (req) => {
                 model: "openai/gpt-oss-20b",
                 inputTokens: null,
                 outputTokens: null,
-                costUsd: extractionReservedUsd,
+                costUsd: wasNotBilled(extRes.status) ? 0 : extractionReservedUsd,
                 responseTimeMs: Date.now() - started,
                 status: "error",
               });
@@ -797,16 +837,20 @@ Deno.serve(async (req) => {
         }
       };
 
-      // Fire and forget
-      backgroundPersistence().catch((error) => {
+      // Runs after the reply, but the platform must be told to keep the function alive until it is saved.
+      const persistence = backgroundPersistence().catch((error) => {
         console.error("Async persistence/memory failed:", safeAIErrorName(error));
       });
+      if (typeof EdgeRuntime !== "undefined") EdgeRuntime.waitUntil(persistence);
 
+      // Action wording is not streamed as it is written. Installed apps only show streamed text, so send the checked wording.
+      if (message.type === "action") controller.enqueue(enc.encode(sseLine({ type: "token", text: message.text })));
       controller.enqueue(
         enc.encode(
           sseLine({
             type: "done",
             message,
+            ...(actionId ? { action_id: actionId } : {}),
             usage: {
               remaining: Math.max(0, limit - used),
               limit,

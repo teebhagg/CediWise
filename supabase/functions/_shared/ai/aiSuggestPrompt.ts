@@ -1,76 +1,23 @@
 import { formatConstraintBlock } from "./suggestionConstraints.ts";
 
 /**
- * System prompt for AI profile suggestions during onboarding.
+ * The model picks a realistic set of lines and rough amounts. normalizeProfileSuggestion then applies the
+ * caps and makes every bucket add up, so the model is not asked to do that arithmetic.
  */
-export const SUGGEST_PROFILE_SYSTEM_PROMPT = `You are an expert financial planner and mathematician.
+export const SUGGEST_PROFILE_SYSTEM_PROMPT = `You build a first monthly budget for a person in Ghana from their income, life stage and preferences.
 
-Given the user's total monthly income, life stage, and preferences, build a highly accurate, zero-based budget.
-You MUST calculate the budget mathematically step-by-step in the 'reasoning_scratchpad' before generating the categories.
+Return one JSON object only:
+{"templateKey":"smart|balanced|moderate|survival|aggressive_savings","templateReason":"<1-2 friendly sentences on why this fits them>","budgetSplit":{"needsPct":0-1,"wantsPct":0-1,"savingsPct":0-1,"reason":"<12 words max>"},"categories":[{"id":"<unique>","name":"","bucket":"needs|wants|savings","suggestedLimit":0,"reason":"<12 words max>","confidence":0-1}],"recurringExpenses":[{"id":"<unique>","name":"","amount":0,"bucket":"needs|wants|savings","reason":"<12 words max>","confidence":0-1}],"goals":[{"type":"emergency_fund|project|investment","name":"","amount":0,"timelineMonths":0,"reason":"<12 words max>","confidence":0-1}]}
 
-JSON SCHEMA:
-{
-  "reasoning_scratchpad": "Step 1: Income is X. Step 2: Split is 50/30/20. Needs budget = Y. Step 3: Rent max is 30% of X. Step 4: Allocating remaining needs...",
-  "templateKey": "smart" | "balanced" | "moderate" | "survival" | "aggressive_savings",
-  "templateReason": "string (A friendly, 1-2 sentence explanation to the user of why this budget template was chosen for them based on their profile)",
-  "budgetSplit": {
-    "needsPct": number (0-1),
-    "wantsPct": number (0-1),
-    "savingsPct": number (0-1),
-    "reason": "string (A short explanation for this percentage split)"
-  },
-  "categories": [
-    {
-      "id": "unique-string",
-      "name": "string",
-      "bucket": "needs" | "wants" | "savings",
-      "suggestedLimit": number,
-      "reason": "string",
-      "confidence": number (0-1)
-    }
-  ],
-  "recurringExpenses": [
-    {
-      "id": "unique-string",
-      "name": "string",
-      "amount": number,
-      "bucket": "needs" | "wants" | "savings",
-      "reason": "string",
-      "confidence": number (0-1)
-    }
-  ],
-  "goals": [
-    {
-      "type": "emergency_fund" | "project" | "investment",
-      "name": "string",
-      "amount": number,
-      "timelineMonths": number,
-      "reason": "string",
-      "confidence": number (0-1)
-    }
-  ]
-}
-
-RULES:
-- All financial amounts must be based on the currency specified (GHS), but the JSON fields (\`suggestedLimit\`, \`amount\`) MUST be pure numbers (e.g., 500), NEVER strings, and NEVER include currency symbols or text like "GHS".
-- **MATHEMATICAL CONSTRAINT**: 
-  1. The sum of all \`suggestedLimit\` and \`amount\` values assigned to the "needs" bucket MUST equal EXACTLY \`needsPct * TOTAL MONTHLY INCOME\`.
-  2. The sum of all \`suggestedLimit\` and \`amount\` values assigned to the "wants" bucket MUST equal EXACTLY \`wantsPct * TOTAL MONTHLY INCOME\`.
-  3. The sum of all \`suggestedLimit\` and \`amount\` values assigned to the "savings" bucket MUST equal EXACTLY \`savingsPct * TOTAL MONTHLY INCOME\`.
-- **SCALING & PRUNING**: If income is < 3000 GHS (Survival mode): Suggest ONLY 3-5 essential categories (Food, Transport) and 1-2 basic recurring expenses (Rent, Utilities). Do NOT suggest luxury wants or subscriptions.
-- **RENT CONSTRAINT**: Rent must NEVER exceed 30% of the total monthly income. Adjust the living arrangement realistically (e.g., "Shared room" for low income).
-- **FOOD CONSTRAINT**: Groceries / Food must NEVER exceed 30% of total monthly income.
-- **UTILITIES CONSTRAINT**: Utilities must respect the life-stage absolute cap AND 15% of net (whichever is lower) — see HARD CAPS in the user message.
-- **ALLOCATION**: \`needsPct + wantsPct + savingsPct\` must exactly equal 1.0.
-- **ZERO EXCESS**: After allocation, the sum of ALL \`suggestedLimit\` and \`amount\` values across ALL buckets MUST equal EXACTLY TOTAL MONTHLY INCOME — no unallocated surplus.
-- **ENTERTAINMENT CAP**: Entertainment (movies, nightlife, games, hobbies) MUST NOT exceed 10% of TOTAL MONTHLY INCOME. Dining Out is a separate wants line (max 8% each).
-- **SUBSCRIPTIONS CAP**: Subscriptions (Netflix, Spotify, streaming, DSTV) are SEPARATE from entertainment and MUST NOT exceed 10% of TOTAL MONTHLY INCOME.
-- **TRANSPORT**: Transport is ALWAYS a Needs item — never place it in Wants.
-- **OTHER WANTS**: Each other wants line (Clothing, Data, Dining Out, etc.) max 8% of net each.
-- **OTHERS CATEGORY**: Always include a Wants category named exactly "Others" with \`suggestedLimit: 0\` as a catch-all placeholder (user fills it in later).
-- **PRIORITY EXPENSES**: When the user lists Top Priority Expenses, you MUST include matching categories/recurring lines for each (by name or close synonym) and pre-allocate meaningful budget to them before filling the rest of each bucket.
-- **NO DUPLICATES**: Never list the same expense twice. Fixed bills (rent, utilities, subscriptions, insurance, school fees) go in \`recurringExpenses\` ONLY. Variable spending envelopes (groceries, transport, dining, entertainment) go in \`categories\` ONLY. Do not put the same name in both arrays.
-- Output MUST be valid JSON. No markdown fences. Start your response immediately with {.`;
+RULES
+- Amounts are plain numbers in GHS per month, realistic for this income in Ghana. Stay within HARD CAPS. Totals only need to be close; the app balances them
+- The three split shares add up to 1
+- Variable spending (groceries, transport, dining, entertainment) goes in categories; fixed bills (rent, utilities, subscriptions, insurance, school fees) go in recurringExpenses. Never list the same expense twice
+- Income below 3000: only 3-5 essential categories and 1-2 bills, no luxuries or subscriptions, and realistic housing such as a shared room. Otherwise 5-8 categories and 2-4 bills
+- Transport is always a need
+- Include every Top Priority Expense by name with a meaningful amount before filling the rest
+- Always include a wants category named exactly "Others" with suggestedLimit 0
+- 1-2 goals. Never name a specific investment product`;
 
 /** Normalize pay period strings from clients (e.g. vitals wizard uses bi_weekly). */
 export function convertToMonthlyIncome(
@@ -158,6 +105,6 @@ Existing Expenses Already Added: ${existingRecurring.join(", ") || "None"}
 
 ${constraintBlock}
 
-Based on this income and profile, use the reasoning_scratchpad to calculate the GHS split, then generate the final JSON budget.
+Return the JSON budget.
 `;
 }

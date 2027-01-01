@@ -55,7 +55,7 @@ Deno.serve(async (req) => {
   if ((body as Record<string, unknown> | null)?.memory === true) {
     const [profile, memory] = await Promise.all([
       admin.from("profiles").select(MEMORY_PROFILE_COLUMNS).eq("id", userData.user.id).maybeSingle(),
-      admin.from("ai_user_context").select("preferences, key_facts").eq("user_id", userData.user.id).eq("context_type", "general").maybeSingle(),
+      admin.from("ai_user_context").select("preferences, key_facts, session_summaries").eq("user_id", userData.user.id).eq("context_type", "general").maybeSingle(),
     ]);
     const failed = profile.error || memory.error;
     return new Response(JSON.stringify(failed ? { error: "memory_unavailable" } : { memory_md: buildMemoryMarkdown(profile.data, memory.data) }), {

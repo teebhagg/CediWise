@@ -33,6 +33,12 @@ export function estimateMaximumGroqCostUsd(
   );
 }
 
+/** Refused before the model runs (bad key, too large, rate limit), so nothing is billed. A 400 can follow a failed generation. */
+export const wasNotBilled = (status: number) => [401, 403, 404, 413, 429].includes(status);
+
+/** Used only when the provider reports no usage. Chats measure about 3.6 characters per token. */
+export const estimateTokens = (characters: number) => Math.ceil(Math.max(0, characters) / 3);
+
 /**
  * Include a conservative allowance for a failed primary request when a fallback
  * model succeeded. The provider may have processed the first request even when
@@ -45,9 +51,10 @@ export function estimateGroqCostWithFallbackAllowance(
   outputTokens: number,
   promptCharacters: number,
   maxOutputTokens: number,
+  primaryNotBilled = false,
 ): number {
   const resultCost = estimateGroqCostUsd(resultModel, inputTokens, outputTokens);
-  if (resultModel === primaryModel) return resultCost;
+  if (resultModel === primaryModel || primaryNotBilled) return resultCost;
   return resultCost + estimateMaximumGroqCostUsd(promptCharacters, maxOutputTokens, [primaryModel]);
 }
 

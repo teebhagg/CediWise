@@ -5,15 +5,14 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assembleUserContext } from "../_shared/ai/aiContextAssembly.ts";
 import { estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
 import { ANALYSIS_SYSTEM_PROMPT } from "../_shared/ai/aiPromptTemplates.ts";
-import {
-  analysisResponseSchema,
-  stripJsonFence,
-} from "../_shared/ai/aiResponseValidation.ts";
+import { analysisDraftSchema, analysisInput, completeAnalysis, type Finding } from "../_shared/ai/aiAnalysisResult.ts";
+import type { CycleForecast } from "../_shared/ai/aiContextFacts.ts";
+import { stripJsonFence } from "../_shared/ai/aiResponseValidation.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
 import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { sha256Hex } from "../_shared/ai/hash.ts";
-import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
+import { costAfterFailure, groqChatCompletion } from "../_shared/ai/groqClient.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
@@ -90,10 +89,14 @@ Deno.serve(async (req) => {
 
   let contextText = "";
   let cycleId: string | null = null;
+  let forecast: CycleForecast | null = null;
+  let findings: Finding[] = [];
   try {
     const assembled = await assembleUserContext(admin, userId);
-    contextText = assembled.text;
+    contextText = analysisInput(assembled.findings, assembled.memory);
     cycleId = assembled.cycleId;
+    forecast = assembled.forecast;
+    findings = assembled.findings;
   } catch (e) {
     console.error("[ai-analyze-budget] Context assembly failed", safeAIErrorName(e));
     return new Response(
@@ -102,7 +105,14 @@ Deno.serve(async (req) => {
     );
   }
 
-  const inputHash = await sha256Hex(contextText);
+  if (!forecast) {
+    return new Response(JSON.stringify({ error: "no_budget_cycle" }), {
+      status: 409,
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+  }
+
+  const inputHash = await sha256Hex(`v3\n${contextText}`); // Older saved results hold facts written by the model.
   const { data: cacheHit } = await admin
     .from("ai_analysis_cache")
     .select("result, model_used, expires_at")
@@ -202,6 +212,7 @@ Deno.serve(async (req) => {
       groqResult.outputTokens,
       ANALYSIS_SYSTEM_PROMPT.length + contextText.length,
       1200,
+      groqResult.primaryNotBilled,
     );
     await settleAICost(admin, {
       requestId,
@@ -223,7 +234,7 @@ Deno.serve(async (req) => {
     }
 
     const parsed = JSON.parse(stripJsonFence(groqResult.content));
-    const validated = analysisResponseSchema.parse(parsed);
+    const validated = completeAnalysis(analysisDraftSchema.parse(parsed).r, findings, forecast);
 
     const { error: cacheError } = await admin.rpc("persist_ai_content", {
       p_user_id: userId,
@@ -260,7 +271,7 @@ Deno.serve(async (req) => {
           model: groqModel,
           inputTokens: null,
           outputTokens: null,
-          costUsd: reservedUsd,
+          costUsd: costAfterFailure(e, reservedUsd),
           responseTimeMs: elapsed,
           status: "error",
         });

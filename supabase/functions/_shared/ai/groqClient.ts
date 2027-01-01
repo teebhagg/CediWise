@@ -1,3 +1,5 @@
+import { estimateTokens, wasNotBilled } from "./aiCostTracker.ts";
+
 export type GroqMessage =
   | { role: "system" | "user" | "assistant"; content: string };
 
@@ -6,7 +8,15 @@ export type GroqCompletionResult = {
   inputTokens: number;
   outputTokens: number;
   model: string;
+  /** The main model refused before running, so only the backup was billed. */
+  primaryNotBilled?: boolean;
 };
+
+/** Refused before any model ran, so there is nothing to charge. */
+export class GroqNotBilledError extends Error {}
+
+/** What to record when a request fails: nothing if it was refused, the reserved amount if we cannot tell. */
+export const costAfterFailure = (error: unknown, reservedUsd: number) => error instanceof GroqNotBilledError ? 0 : reservedUsd;
 
 export async function groqChatCompletion(opts: {
   apiKey: string;
@@ -49,7 +59,8 @@ export async function groqChatCompletion(opts: {
         typeof json?.error?.message === "string"
           ? json.error.message
           : JSON.stringify(json);
-      throw new Error(`Groq ${res.status}: ${msg}`);
+      const text = `Groq ${res.status}: ${msg}`;
+      throw wasNotBilled(res.status) ? new GroqNotBilledError(text) : new Error(text);
     }
     const choice = json?.choices?.[0];
     const content = choice?.message?.content ?? "";
@@ -58,7 +69,7 @@ export async function groqChatCompletion(opts: {
     const reportedOutputTokens = Number(usage.completion_tokens ?? 0) || 0;
     const inputTokens = reportedInputTokens > 0
       ? reportedInputTokens
-      : Math.ceil(opts.messages.reduce((total, message) => total + message.content.length, 0) * 2);
+      : estimateTokens(opts.messages.reduce((total, message) => total + message.content.length, 0));
     const outputTokens = reportedOutputTokens > 0
       ? reportedOutputTokens
       // Reasoning tokens may not be included in visible message content.
@@ -76,7 +87,14 @@ export async function groqChatCompletion(opts: {
   } catch (e) {
     if (e instanceof Error && e.message === "AI consent is no longer active") throw e;
     if (opts.fallbackModel && opts.fallbackModel !== opts.model) {
-      return await attempt(opts.fallbackModel);
+      const primaryNotBilled = e instanceof GroqNotBilledError;
+      try {
+        return { ...await attempt(opts.fallbackModel), primaryNotBilled };
+      } catch (fallbackError) {
+        // Only free when both were refused.
+        if (fallbackError instanceof GroqNotBilledError && !primaryNotBilled) throw new Error(fallbackError.message);
+        throw fallbackError;
+      }
     }
     throw e;
   }

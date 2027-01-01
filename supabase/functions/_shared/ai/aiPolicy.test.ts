@@ -4,7 +4,7 @@ import {
   isWithinPushQuietHours,
   localCalendarDate,
 } from "./aiPolicy.ts";
-import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd } from "./aiCostTracker.ts";
+import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, estimateTokens, wasNotBilled } from "./aiCostTracker.ts";
 
 Deno.test("AI policy has the approved current version and monthly ceiling", () => {
   if (AI_CONSENT_POLICY_VERSION !== "2026-12-17-v1" || AI_MONTHLY_COST_CAP_USD !== 0.1) {
@@ -58,4 +58,22 @@ Deno.test("fallback settlement reserves the ambiguous primary attempt cost", () 
   if (Math.abs(cost - (primaryWorstCase + fallbackActual)) > 0.000001) {
     throw new Error(`Fallback cost allowance was not included: ${cost}`);
   }
+});
+
+Deno.test("a rejected request is free, an unclear failure is not", () => {
+  for (const status of [401, 403, 404, 413, 429]) if (!wasNotBilled(status)) throw new Error(`${status} should be free`);
+  for (const status of [200, 400, 500, 502, 503]) if (wasNotBilled(status)) throw new Error(`${status} may have been billed`);
+});
+
+Deno.test("falling back after a rejected request costs only the backup model", () => {
+  const args = ["openai/gpt-oss-120b", "openai/gpt-oss-20b", 2_748, 138, 10_000, 1_024] as const;
+  const cost = estimateGroqCostWithFallbackAllowance(...args, true);
+  if (cost !== estimateGroqCostUsd("openai/gpt-oss-20b", 2_748, 138)) throw new Error(`charged ${cost}`);
+  if (!(estimateGroqCostWithFallbackAllowance(...args) > cost)) throw new Error("unclear failures keep the allowance");
+});
+
+Deno.test("missing usage is estimated near the real size, and never below it", () => {
+  // Measured chats: about 3.6 characters per token. Three keeps a margin without charging seven times too much.
+  const estimated = estimateTokens(10_000);
+  if (estimated < 2_750 || estimated > 4_000) throw new Error(`estimated ${estimated}`);
 });

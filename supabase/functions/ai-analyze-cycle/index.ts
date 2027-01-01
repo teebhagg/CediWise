@@ -6,11 +6,11 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { corsHeaders } from "../_shared/ai/cors.ts";
 import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
-import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
+import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost, estimateTokens, wasNotBilled } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
-import { freshAIMemoryEntries, freshAIMemorySummary, memoryEntryText, mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
+import { capSessionSummaries, freshAIMemoryEntries, lastingAIMemoryEntries, freshAIMemorySummary, memoryEntryText, mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
       });
     }
   } else {
-    const jwt = authHeader.slice("Bearer ".length).trim();
+    const jwt = (authHeader ?? "").slice("Bearer ".length).trim();
     const { data: userData, error: userErr } = await admin.auth.getUser(jwt);
     if (userErr || !userData.user) {
       return new Response(JSON.stringify({ error: "Unauthorized" }), {
@@ -136,6 +136,11 @@ Deno.serve(async (req) => {
     });
   }
 
+  const skipped = (reason: string) =>
+    new Response(JSON.stringify({ success: true, cycle_id, insight: "", skipped: reason }), {
+      headers: { ...corsHeaders, "Content-Type": "application/json" },
+    });
+
   try {
     const started = Date.now();
 
@@ -173,6 +178,8 @@ Deno.serve(async (req) => {
       });
     }
 
+    if (txns.length === 0) return skipped("nothing_logged");
+
     // 4. Assemble Data
     let needsSpent = 0, wantsSpent = 0, savingsSpent = 0;
     const spentByCat: Record<string, number> = {};
@@ -189,29 +196,54 @@ Deno.serve(async (req) => {
       }
     }
 
-    const monthLabel = new Date(cycle.start_date).toLocaleString('default', { month: 'short', year: 'numeric' });
+    // Cycles start on payday, so the month of the start date can be the wrong one.
+    const monthLabel = `${cycle.start_date} to ${cycle.end_date}`;
+
+    // Checked before paying for an answer that would be thrown away.
+    const readMemory = async () => {
+      const { data, error } = await admin
+        .from("ai_user_context")
+        .select("session_summaries, summary, summary_updated_at, updated_at, preferences, key_facts")
+        .eq("user_id", user_id)
+        .eq("context_type", "general")
+        .maybeSingle();
+      if (error) {
+        console.error("[ai-analyze-cycle] ai_user_context select failed", safeAIErrorName(error));
+        throw new Error("ai_user_context read failed");
+      }
+      return data;
+    };
+    const now = new Date();
+    const saved = freshAIMemoryEntries((await readMemory())?.session_summaries, now);
+    if (saved.some((entry) => memoryEntryText(entry)?.startsWith(`[CYCLE INSIGHT - ${monthLabel}]`))) {
+      return skipped("already_saved");
+    }
+
     let dataString = `Cycle: ${monthLabel}\n`;
-    dataString += `Spent: Needs: ₵${needsSpent}, Wants: ₵${wantsSpent}, Savings: ₵${savingsSpent}\n`;
+    dataString += `Spent: Needs ₵${needsSpent.toFixed(2)}, Wants ₵${wantsSpent.toFixed(2)}. Put aside for savings: ₵${savingsSpent.toFixed(2)}\n`;
     dataString += `Category Breakdown:\n`;
     
     for (const cat of categories) {
       const spent = spentByCat[cat.id] || 0;
       const lim = Number(cat.limit_amount) || 0;
-      dataString += `- ${cat.name} (${cat.bucket}): spent ₵${spent} / limit ₵${lim}\n`;
+      dataString += cat.bucket === "savings"
+        ? `- ${cat.name}: put aside ₵${spent.toFixed(2)}, goal ₵${lim.toFixed(2)}\n`
+        : `- ${cat.name}: spent ₵${spent.toFixed(2)}, limit ₵${lim.toFixed(2)}\n`;
     }
 
     // 5. LLM Analysis
     const prompt = `You are a financial analysis agent.
 Analyze the following completed budget cycle data.
 Identify 1-2 behavioral trends, overspending areas, or successes.
-Compress this into a SINGLE dense sentence of facts and insights.
+Putting aside more than a savings goal is a success, never overspending.
+Compress this into a SINGLE plain sentence of at most 35 words, using only the figures below.
 Do NOT use markdown. Do NOT use newlines. Use the ₵ symbol for GHS.
 
 Data:
 ${dataString}`;
 
     requestId = crypto.randomUUID();
-    reservedUsd = estimateMaximumGroqCostUsd(prompt.length, 150, [groqModel]);
+    reservedUsd = estimateMaximumGroqCostUsd(prompt.length, 400, [groqModel]);
     const aiTier = await getAITier(admin, user_id);
     if (aiTier.unavailable) {
       return new Response(JSON.stringify({ error: "ai_plan_unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -267,7 +299,9 @@ ${dataString}`;
           model: groqModel,
           messages: [{ role: "user", content: prompt }],
           temperature: 0.3,
-          max_tokens: 150,
+          max_tokens: 400,
+          // Without this the model can spend the whole limit thinking and answer nothing.
+          reasoning_effort: "low",
         }),
         signal: timeoutSignal,
       });
@@ -308,7 +342,7 @@ ${dataString}`;
         model: groqModel,
         inputTokens: null,
         outputTokens: null,
-        costUsd: reservedUsd,
+        costUsd: wasNotBilled(res.status) ? 0 : reservedUsd,
         responseTimeMs: Date.now() - started,
         status: "error",
       });
@@ -323,10 +357,10 @@ ${dataString}`;
     // Usage tracking
     const inputTokens = Number(json.usage?.prompt_tokens) > 0
       ? Number(json.usage.prompt_tokens)
-      : Math.ceil(prompt.length * 2);
+      : estimateTokens(prompt.length);
     const outputTokens = Number(json.usage?.completion_tokens) > 0
       ? Number(json.usage.completion_tokens)
-      : 150;
+      : 400;
     const elapsed = Date.now() - started;
 
     const costUsd = estimateGroqCostUsd(groqModel, inputTokens, outputTokens);
@@ -349,54 +383,38 @@ ${dataString}`;
       });
     }
 
+    if (!rawInsight) throw new Error("empty_insight");
+
     // 6. Upsert ai_user_context (insert row if missing)
     const insightStr = `[CYCLE INSIGHT - ${monthLabel}]: ${rawInsight}`;
 
-    const { data: ctx, error: ctxFetchErr } = await admin
-      .from("ai_user_context")
-      .select("session_summaries, summary, summary_updated_at, updated_at, preferences, key_facts")
-      .eq("user_id", user_id)
-      .eq("context_type", "general")
-      .maybeSingle();
+    // Read again: the person may have edited or cleared their memory meanwhile.
+    const ctx = await readMemory();
+    const merged = capSessionSummaries(mergeAIMemoryEntries(
+      freshAIMemoryEntries(ctx?.session_summaries, now),
+      [insightStr],
+      now,
+    ));
+    const summary = freshAIMemorySummary(ctx?.summary, ctx?.summary_updated_at, ctx?.updated_at, now);
 
-    if (ctxFetchErr) {
-      console.error("[ai-analyze-cycle] ai_user_context select failed", safeAIErrorName(ctxFetchErr));
-      throw new Error("ai_user_context read failed");
-    }
+    const { data: upserted, error: upsertErr } = await admin.rpc("persist_ai_content", {
+      p_user_id: user_id,
+      p_policy_version: AI_CONSENT_POLICY_VERSION,
+      p_content_kind: "user_context",
+      p_payload: {
+        expected_consent_event_id: aiConsent.eventId,
+        context_type: "general",
+        summary: summary ?? "User is managing their finances with CediWise AI.",
+        summary_updated_at: summary ? ctx?.summary_updated_at ?? ctx?.updated_at : now.toISOString(),
+        preferences: lastingAIMemoryEntries(ctx?.preferences),
+        key_facts: lastingAIMemoryEntries(ctx?.key_facts),
+        session_summaries: merged,
+      },
+    });
 
-    const now = new Date();
-    const existing = freshAIMemoryEntries(ctx?.session_summaries, now);
-    const isDuplicate = existing.some(
-      (entry) => memoryEntryText(entry)?.startsWith(`[CYCLE INSIGHT - ${monthLabel}]`),
-    );
-
-    if (!isDuplicate) {
-      const merged = mergeAIMemoryEntries(
-        existing,
-        [insightStr],
-        now,
-      ).slice(-20);
-      const summary = freshAIMemorySummary(ctx?.summary, ctx?.summary_updated_at, ctx?.updated_at, now);
-
-      const { data: upserted, error: upsertErr } = await admin.rpc("persist_ai_content", {
-        p_user_id: user_id,
-        p_policy_version: AI_CONSENT_POLICY_VERSION,
-        p_content_kind: "user_context",
-        p_payload: {
-          expected_consent_event_id: aiConsent.eventId,
-          context_type: "general",
-          summary: summary ?? "User is managing their finances with CediWise AI.",
-          summary_updated_at: summary ? ctx?.summary_updated_at ?? ctx?.updated_at : now.toISOString(),
-          preferences: freshAIMemoryEntries(ctx?.preferences, now),
-          key_facts: freshAIMemoryEntries(ctx?.key_facts, now),
-          session_summaries: merged,
-        },
-      });
-
-      if (upsertErr || upserted !== true) {
-        console.error("[ai-analyze-cycle] ai_user_context upsert failed", safeAIErrorName(upsertErr));
-        throw new Error("ai_user_context upsert failed");
-      }
+    if (upsertErr || upserted !== true) {
+      console.error("[ai-analyze-cycle] ai_user_context upsert failed", safeAIErrorName(upsertErr));
+      throw new Error("ai_user_context upsert failed");
     }
 
     return new Response(JSON.stringify({ success: true, cycle_id, insight: rawInsight }), {

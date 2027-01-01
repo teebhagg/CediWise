@@ -130,3 +130,18 @@ Deno.test("normalizeProfileSuggestion keeps total at or below net income", () =>
   const total = (result.categories ?? []).reduce((s, c) => s + c.suggestedLimit, 0);
   assertEquals(total <= income, true);
 });
+
+Deno.test("savings always have a line, so no income is left without a home", () => {
+  const result = normalizeProfileSuggestion({
+    templateKey: "balanced",
+    budgetSplit: { needsPct: 0.55, wantsPct: 0.17, savingsPct: 0.28 },
+    categories: [
+      { id: "a", name: "Transport", bucket: "needs", suggestedLimit: 900 },
+      { id: "b", name: "Entertainment", bucket: "wants", suggestedLimit: 300 },
+    ],
+    recurringExpenses: [],
+    goals: [],
+  }, 4_500, "young_professional");
+  const savings = result.categories.filter((c) => c.bucket === "savings");
+  if (savings.length !== 1 || savings[0].name !== "Savings" || savings[0].suggestedLimit !== 1_260) throw new Error(JSON.stringify(savings));
+});

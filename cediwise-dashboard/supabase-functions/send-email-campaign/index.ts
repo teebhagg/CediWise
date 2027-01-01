@@ -17,6 +17,7 @@ type Campaign = {
   cta_label: string | null;
   cta_url: string | null;
   status: "queued" | "sending" | "sent" | "failed" | "partial_failed";
+  in_reply_to_message_id: string | null;
 };
 
 type Recipient = {
@@ -32,6 +33,10 @@ type SenderConfig = {
   senderEmail: string;
   logoUrl: string;
 };
+
+// Stop well before the platform's time limit. The dashboard calls again while
+// `remaining` is above zero.
+const SEND_BUDGET_MS = 40_000;
 
 function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -257,6 +262,9 @@ Deno.serve(async (req) => {
     const supabaseUrl = Deno.env.get("SUPABASE_URL");
     const resendApiKey = Deno.env.get("RESEND_API_KEY");
     const emailFromAddress = Deno.env.get("EMAIL_FROM_ADDRESS");
+    // With a reply domain, replies reach the dashboard inbox and identify the
+    // email they answer. Without one they go to the mailbox below, as before.
+    const replyDomain = Deno.env.get("EMAIL_REPLY_DOMAIN");
     const emailReplyTo = Deno.env.get("EMAIL_REPLY_TO") || "joshua.ansah@cediwise.app";
 
     if (!supabaseUrl || !serviceRoleKey || !resendApiKey || !emailFromAddress) {
@@ -272,7 +280,7 @@ Deno.serve(async (req) => {
 
     const { data: campaign, error: campaignError } = await admin
       .from("email_campaigns")
-      .select("id,template_key,subject,message_body,message_body_html,message_body_text,cta_label,cta_url,status")
+      .select("id,template_key,subject,message_body,message_body_html,message_body_text,cta_label,cta_url,status,in_reply_to_message_id")
       .eq("id", campaignId)
       .maybeSingle<Campaign>();
 
@@ -308,6 +316,7 @@ Deno.serve(async (req) => {
     }
 
     const rows = (recipients ?? []) as Array<Recipient>;
+    const startedAt = Date.now();
 
     let attempted = 0;
     let success = 0;
@@ -315,6 +324,7 @@ Deno.serve(async (req) => {
     let suppressed = 0;
 
     for (let index = 0; index < rows.length; index++) {
+      if (Date.now() - startedAt > SEND_BUDGET_MS) break;
       const recipient = rows[index];
       if (recipient.newsletter_subscriber_id) {
         const { data: activeSubscriber, error: subscriberError } = await admin
@@ -337,24 +347,83 @@ Deno.serve(async (req) => {
           continue;
         }
       }
-      attempted += 1;
+      const { data: blocked, error: blockedError } = await admin
+        .from("email_suppressions")
+        .select("reason")
+        .eq("email", recipient.email.toLowerCase())
+        .maybeSingle<{ reason: string }>();
+      if (blockedError) throw blockedError;
+      if (blocked) {
+        suppressed += 1;
+        await admin
+          .from("email_recipients")
+          .update({
+            delivery_status: "suppressed",
+            error_code: "address_blocked",
+            error_message: blocked.reason === "complaint"
+              ? "Not sent: this person marked an earlier email as spam."
+              : blocked.reason === "bounce"
+                ? "Not sent: an earlier email to this address bounced."
+                : "Not sent: this address is blocked in Resend.",
+          })
+          .eq("id", recipient.id)
+          .eq("delivery_status", "queued");
+        continue;
+      }
       const rendered = await renderEmailTemplate(campaign, recipient, sender);
 
-      const resendRes = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${resendApiKey}`,
-        },
-        body: JSON.stringify({
-          from: fromAddress,
-          to: [recipient.email],
-          reply_to: emailReplyTo,
-          subject: rendered.subject,
-          html: rendered.html,
-          text: rendered.text,
-        }),
-      });
+      // Claim the recipient before sending, so an overlapping run skips them and
+      // a crash leaves an explicit unknown outcome instead of a silent resend.
+      const { data: claimed, error: claimError } = await admin
+        .from("email_recipients")
+        .update({
+          delivery_status: "failed",
+          error_code: "outcome_unknown",
+          error_message: "Sending started but no result was recorded.",
+        })
+        .eq("id", recipient.id)
+        .eq("delivery_status", "queued")
+        .select("id")
+        .maybeSingle();
+      if (claimError) throw claimError;
+      if (!claimed) continue;
+      attempted += 1;
+
+      let resendRes: Response;
+      try {
+        resendRes = await fetch("https://api.resend.com/emails", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${resendApiKey}`,
+            "Idempotency-Key": `email-recipient/${recipient.id}`,
+          },
+          body: JSON.stringify({
+            from: fromAddress,
+            to: [recipient.email],
+            reply_to: replyDomain
+              ? `reply+${recipient.id.replaceAll("-", "")}@${replyDomain}`
+              : emailReplyTo,
+            subject: rendered.subject,
+            html: rendered.html,
+            text: rendered.text,
+            // Lets a bounce or complaint find this recipient.
+            tags: [{ name: "recipient_id", value: recipient.id }],
+            ...(campaign.in_reply_to_message_id
+              ? {
+                headers: {
+                  "In-Reply-To": campaign.in_reply_to_message_id,
+                  References: campaign.in_reply_to_message_id,
+                },
+              }
+              : {}),
+          }),
+        });
+      } catch (error) {
+        console.error("Resend request failed", error);
+        failed += 1;
+        continue;
+      }
 
       if (!resendRes.ok) {
         const text = await resendRes.text();
@@ -368,16 +437,20 @@ Deno.serve(async (req) => {
           })
           .eq("id", recipient.id);
       } else {
-        const payload = await resendRes.json();
+        const payload = await resendRes.json().catch(() => null);
         success += 1;
         await admin
           .from("email_recipients")
           .update({
             delivery_status: "sent",
+            error_code: null,
+            error_message: null,
             provider_message_id: typeof payload?.id === "string" ? payload.id : null,
             sent_at: new Date().toISOString(),
           })
-          .eq("id", recipient.id);
+          .eq("id", recipient.id)
+          // A bounce can be reported before this runs, and must not be overwritten.
+          .eq("error_code", "outcome_unknown");
       }
 
       if (index < rows.length - 1) {
@@ -385,16 +458,33 @@ Deno.serve(async (req) => {
       }
     }
 
-    const status = failed === 0 ? "sent" : success > 0 ? "partial_failed" : "failed";
+    // Totals cover the whole campaign, including earlier batches and retries.
+    const countRecipients = async (statuses: Array<string>) => {
+      const { count, error } = await admin
+        .from("email_recipients")
+        .select("id", { count: "exact", head: true })
+        .eq("campaign_id", campaignId)
+        .in("delivery_status", statuses);
+      if (error) throw error;
+      return count ?? 0;
+    };
+    const [remaining, totalSent, totalFailed] = await Promise.all([
+      countRecipients(["queued"]),
+      countRecipients(["sent"]),
+      countRecipients(["failed", "bounced", "complained"]),
+    ]);
+    const status = remaining > 0
+      ? "sending"
+      : totalFailed === 0 ? "sent" : totalSent > 0 ? "partial_failed" : "failed";
 
     await admin
       .from("email_campaigns")
       .update({
         status,
-        success_count: success,
-        failure_count: failed,
-        sent_at: new Date().toISOString(),
-        error_message: failed > 0 ? "One or more emails failed" : null,
+        success_count: totalSent,
+        failure_count: totalFailed,
+        sent_at: remaining > 0 ? null : new Date().toISOString(),
+        error_message: remaining === 0 && totalFailed > 0 ? "One or more emails failed" : null,
       })
       .eq("id", campaignId);
 
@@ -404,6 +494,7 @@ Deno.serve(async (req) => {
       success,
       failed,
       suppressed,
+      remaining,
       status,
     });
   } catch (error) {

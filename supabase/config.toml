@@ -390,6 +390,10 @@ verify_jwt = true
 [functions.paystack-webhook]
 verify_jwt = false
 
+# Resend authenticates webhook requests with its Svix signature headers in the function.
+[functions.resend-webhook]
+verify_jwt = false
+
 [functions.billing-paystack-manage-link]
 verify_jwt = true
 
@@ -404,6 +408,10 @@ verify_jwt = true
 
 [functions.tax-source-preview]
 verify_jwt = true
+
+# Cron and the dashboard server authenticate with x-internal-service-token in the function.
+[functions.check-push-receipts]
+verify_jwt = false
 
 # Cron-only: reject user/anon JWT at the gateway; caller must send x-internal-service-token.
 [functions.generate-reminders]

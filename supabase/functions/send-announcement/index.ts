@@ -28,7 +28,7 @@ type CampaignRow = {
   title: string;
   body: string;
   deep_link: string | null;
-  audience_type: "all" | "single_user" | "selected_group";
+  audience_type: "all" | "single_user" | "selected_group" | "outdated_devices";
   target_user_id: string | null;
   status: string;
   updated_at: string;
@@ -51,6 +51,7 @@ type PushDeviceRow = {
   user_id: string;
   expo_push_token: string;
   is_active: boolean;
+  platform: string;
   app_version: string | null;
 };
 
@@ -139,6 +140,11 @@ Deno.serve(async (req) => {
     const pending = deliveries.filter((row) => isSafeToResumeAnnouncementDelivery(row.status)).slice(0, 100);
     const deepLink = isLocalDeepLink(campaign.deep_link) ? campaign.deep_link : "/";
     if (pending.length > 0) {
+      const latestVersions = campaign.audience_type === "outdated_devices" ? await loadLatestVersions(supabase) : null;
+      const alreadyUpdated = (device: PushDeviceRow) => {
+        const latest = latestVersions?.get(device.platform);
+        return latest !== undefined && isVersionAtLeast(device.app_version, latest);
+      };
       await assertCampaignLease(supabase, campaign.id, leaseUpdatedAt);
       const devices = await loadPushDevices(supabase, pending.map((row) => row.push_device_id));
       const deviceById = new Map(devices.map((device) => [device.id, device]));
@@ -149,6 +155,7 @@ Deno.serve(async (req) => {
         const reason = !device || !device.is_active ? ["device_inactive", "Device was inactive at dispatch."]
           : device.expo_push_token !== delivery.expo_push_token ? ["token_changed", "Device token changed after preview."]
           : campaign.audience_type === "selected_group" && !isVersionAtLeast(device.app_version, TARGETED_MINIMUM_VERSION) ? ["client_incompatible", "Device app is below the targeted inbox minimum version."]
+          : alreadyUpdated(device) ? ["already_updated", "Device already has the latest app version."]
           : null;
         if (reason) skipped.push({ id: delivery.id, from_status: "pending", status: "skipped", error_code: reason[0], error_message: reason[1], updated_at: new Date().toISOString() });
         else ready.push({ delivery, device: device! });
@@ -167,7 +174,7 @@ Deno.serve(async (req) => {
       const latestById = new Map(latestDevices.map((device) => [device.id, device]));
       const sendable = ready.filter(({ delivery }) => {
         const device = latestById.get(delivery.push_device_id);
-        return !!device?.is_active && device.expo_push_token === delivery.expo_push_token &&
+        return !!device?.is_active && device.expo_push_token === delivery.expo_push_token && !alreadyUpdated(device) &&
           (campaign.audience_type !== "selected_group" || isVersionAtLeast(device.app_version, TARGETED_MINIMUM_VERSION));
       });
       const now = new Date().toISOString();
@@ -371,12 +378,18 @@ async function loadPushDevices(supabase: ReturnType<typeof createClient>, ids: s
   for (let offset = 0; offset < ids.length; offset += 100) {
     const { data, error } = await supabase
       .from("push_devices")
-      .select("id,user_id,expo_push_token,is_active,app_version")
+      .select("id,user_id,expo_push_token,is_active,platform,app_version")
       .in("id", ids.slice(offset, offset + 100));
     if (error) throw error;
     devices.push(...((data ?? []) as PushDeviceRow[]));
   }
   return devices;
+}
+
+async function loadLatestVersions(supabase: ReturnType<typeof createClient>): Promise<Map<string, string>> {
+  const { data, error } = await supabase.from("app_versions").select("platform,version").eq("is_active", true);
+  if (error) throw error;
+  return new Map((data ?? []).map((row: { platform: string; version: string }) => [row.platform, row.version]));
 }
 
 async function assertCampaignLease(supabase: ReturnType<typeof createClient>, campaignId: string, leaseUpdatedAt: string) {

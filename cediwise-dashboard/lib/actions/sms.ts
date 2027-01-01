@@ -263,35 +263,13 @@ async function sendQueuedSms(
     if (index < rows.length - 1) await sleep(SEND_DELAY_MS);
   }
 
-  const countRecipients = async (status: "queued" | "sent" | "failed") => {
-    const { count, error: countError } = await admin
-      .from("sms_recipients")
-      .select("id", { count: "exact", head: true })
-      .eq("campaign_id", campaignId)
-      .eq("delivery_status", status);
-    if (countError) throw new Error(countError.message);
-    return count ?? 0;
-  };
-  const [remaining, successCount, failureCount] = await Promise.all([
-    countRecipients("queued"),
-    countRecipients("sent"),
-    countRecipients("failed"),
-  ]);
-  await admin
-    .from("sms_campaigns")
-    .update({
-      success_count: successCount,
-      failure_count: failureCount,
-      status: remaining > 0
-        ? "sending"
-        : failureCount === 0 ? "sent" : successCount === 0 ? "failed" : "partial_failed",
-      sent_at: remaining > 0 ? null : new Date().toISOString(),
-    })
-    .eq("id", campaignId);
+  const { data: totals, error: totalsError } = await admin.rpc("refresh_sms_campaign_totals", { p_campaign_id: campaignId });
+  if (totalsError) throw new Error(totalsError.message);
 
   revalidatePath("/sms");
   revalidatePath("/users");
-  return { successCount, failureCount, remaining };
+  const { sent, failed, remaining } = totals as { sent: number; failed: number; remaining: number };
+  return { successCount: sent, failureCount: failed, remaining };
 }
 
 export async function queueSmsCampaign(input: QueueSmsCampaignInput) {
@@ -331,8 +309,16 @@ export async function queueSmsCampaign(input: QueueSmsCampaignInput) {
   );
   if (recipientsError) throw new Error(recipientsError.message);
 
-  const result = await sendQueuedSms(admin, campaign.id, validated.message);
-  return { campaignId: campaign.id, queued: validated.recipients.length, ...result };
+  const queued = validated.recipients.length;
+  try {
+    return { campaignId: campaign.id, queued, ...(await sendQueuedSms(admin, campaign.id, validated.message)) };
+  } catch (cause) {
+    // Some people may have been texted already. The caller needs the campaign, so that
+    // it is continued rather than sent again as a new one.
+    console.error("SMS sending stopped", cause);
+    revalidatePath("/sms");
+    return { campaignId: campaign.id, queued, successCount: 0, failureCount: 0, remaining: 0, stopped: true as const };
+  }
 }
 
 /** Send the people still queued. Anyone already sent to, or failed, is left alone. */

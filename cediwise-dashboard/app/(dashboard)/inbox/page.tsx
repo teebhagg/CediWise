@@ -4,6 +4,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { listInboundEmails } from "@/lib/actions/inbox";
 import { formatAccraTime } from "@/lib/emails/labels";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ReadToggle } from "./read-toggle";
 
 const PER_PAGE = 25;
@@ -15,6 +16,8 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   const { data, total } = await listInboundEmails(page, PER_PAGE, unreadOnly);
   const pageCount = Math.max(1, Math.ceil(total / PER_PAGE));
   const href = (next: number, unread = unreadOnly) => `/inbox?page=${next}${unread ? "&show=unread" : ""}`;
+  // Marking the last message on a page as read can leave that page past the end.
+  if (page > pageCount) redirect(href(pageCount));
   const tab = (active: boolean) => active ? "font-medium" : "text-muted-foreground underline underline-offset-4";
 
   return (

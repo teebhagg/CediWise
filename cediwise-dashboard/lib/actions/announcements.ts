@@ -379,16 +379,15 @@ async function findRecentReminder(admin: ReturnType<typeof createAdminClient>): 
     .eq("audience_type", "outdated_devices")
     .neq("status", "draft")
     .gte("queued_at", new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString())
-    .order("queued_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order("queued_at", { ascending: false });
   if (error) throw new Error(error.message);
-  if (!data) return undefined;
-  const attemptedCount = Number(data.attempted_count ?? 0);
-  const unfinished = attemptedCount + Number(data.skipped_count ?? 0) < Number(data.eligible_device_count ?? 0);
-  // A reminder that reached nobody, such as one sent without a push token, is no reason to wait.
-  if (attemptedCount === 0 && !unfinished) return undefined;
-  return { campaignId: data.id, sentAt: data.queued_at, attemptedCount, unfinished };
+  for (const campaign of data ?? []) {
+    const attemptedCount = Number(campaign.attempted_count ?? 0);
+    const unfinished = attemptedCount + Number(campaign.skipped_count ?? 0) < Number(campaign.eligible_device_count ?? 0);
+    // A reminder that reached nobody, such as one sent without a push token, is no reason to wait.
+    if (attemptedCount > 0 || unfinished) return { campaignId: campaign.id, sentAt: campaign.queued_at, attemptedCount, unfinished };
+  }
+  return undefined;
 }
 
 export async function getAnnouncementPreviewAudience(

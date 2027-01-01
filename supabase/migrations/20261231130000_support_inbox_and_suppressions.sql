@@ -50,6 +50,33 @@ ALTER TABLE public.email_suppressions ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.email_suppressions FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.email_suppressions TO service_role;
 
+-- When each address was last unblocked. Resend retries failed webhooks, so an old block
+-- can arrive after the unblock that followed it. Kept for 30 days.
+CREATE TABLE private.email_suppression_removals (
+  email text PRIMARY KEY,
+  removed_at timestamptz NOT NULL
+);
+ALTER TABLE private.email_suppression_removals ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON private.email_suppression_removals FROM PUBLIC, anon, authenticated, service_role;
+
+-- created_at holds the time of the newest event that blocked the address.
+CREATE FUNCTION private.block_email(p_email text, p_reason text, p_at timestamptz)
+RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('email-suppression:' || p_email, 0));
+  IF EXISTS (SELECT 1 FROM private.email_suppression_removals WHERE email = p_email AND removed_at >= p_at) THEN
+    RETURN;
+  END IF;
+  INSERT INTO public.email_suppressions AS s (email, reason, created_at) VALUES (p_email, p_reason, p_at)
+  ON CONFLICT (email) DO UPDATE SET created_at = greatest(s.created_at, excluded.created_at);
+END;
+$$;
+REVOKE ALL ON FUNCTION private.block_email(text, text, timestamptz) FROM PUBLIC, anon, authenticated, service_role;
+
 -- Files a received email under the right case, or opens one. Returns the case ID,
 -- or NULL for an automatic message that matches no case. Safe to repeat.
 CREATE FUNCTION private.record_inbound_support_email(p_email jsonb)
@@ -100,10 +127,10 @@ BEGIN
     SELECT * INTO v_case FROM public.support_cases WHERE id = v_recipient.case_id AND status <> 'closed' FOR UPDATE;
   ELSE
     v_contact := v_from;
-    -- Only a verified sender is linked to an account: From addresses can be forged.
-    IF v_verified THEN
-      SELECT id INTO v_user_id FROM auth.users WHERE email = v_from ORDER BY created_at LIMIT 1;
-    END IF;
+  END IF;
+  -- Only a verified sender is linked to an account: From addresses can be forged.
+  IF v_user_id IS NULL AND v_verified AND v_from = v_contact THEN
+    SELECT id INTO v_user_id FROM auth.users WHERE email = v_from ORDER BY created_at LIMIT 1;
   END IF;
 
   -- 2. Otherwise continue this customer's most recent case that is not closed.
@@ -120,6 +147,10 @@ BEGIN
     FOR UPDATE;
   END IF;
   v_case_id := v_case.id;
+  -- Someone who wrote in before registering: link the case, so deleting the account clears it.
+  IF v_case_id IS NOT NULL AND v_case.user_id IS NULL AND v_user_id IS NOT NULL THEN
+    UPDATE public.support_cases SET user_id = v_user_id WHERE id = v_case_id;
+  END IF;
 
   -- 3. Otherwise open a case.
   IF v_case_id IS NULL AND NOT v_automatic THEN
@@ -164,6 +195,9 @@ AS $$
 DECLARE
   v_status text := p_event->>'status';
   v_reason text := nullif(p_event->>'blockReason', '');
+  v_at timestamptz := coalesce((p_event->>'eventAt')::timestamptz, statement_timestamp());
+  v_recipient_id uuid;
+  v_campaign_id uuid;
   v_recipient public.email_recipients%ROWTYPE;
 BEGIN
   IF coalesce(auth.role(), '') <> 'service_role' THEN
@@ -174,18 +208,24 @@ BEGIN
   END IF;
 
   IF v_reason IS NOT NULL THEN
-    INSERT INTO public.email_suppressions (email, reason)
-    SELECT DISTINCT lower(btrim(address)), v_reason
-    FROM jsonb_array_elements_text(p_event->'emails') AS address
-    WHERE btrim(address) <> ''
-    ON CONFLICT (email) DO NOTHING;
+    -- Sorted, so two events for the same addresses lock them in the same order.
+    PERFORM private.block_email(blocked.email, v_reason, v_at)
+    FROM (
+      SELECT DISTINCT lower(btrim(address)) AS email
+      FROM jsonb_array_elements_text(p_event->'emails') AS address
+      WHERE btrim(address) <> '' ORDER BY 1
+    ) AS blocked;
   END IF;
 
   -- The tag is present even if the event beats the sender's own bookkeeping.
-  SELECT * INTO v_recipient FROM public.email_recipients
+  SELECT id, campaign_id INTO v_recipient_id, v_campaign_id FROM public.email_recipients
   WHERE id = nullif(p_event->>'recipientId', '')::uuid
      OR provider_message_id = p_event->>'providerEmailId'
-  LIMIT 1 FOR UPDATE;
+  LIMIT 1;
+  -- Campaign first, then recipient. Events for one campaign take turns, so each counts
+  -- the ones before it.
+  PERFORM 1 FROM public.email_campaigns WHERE id = v_campaign_id FOR UPDATE;
+  SELECT * INTO v_recipient FROM public.email_recipients WHERE id = v_recipient_id FOR UPDATE;
   -- A complaint is final; a late bounce event must not hide it.
   IF NOT FOUND OR v_recipient.delivery_status = 'complained' THEN RETURN; END IF;
 
@@ -213,22 +253,27 @@ END;
 $$;
 
 -- Keeps the block list in step with Resend's own suppression list.
-CREATE FUNCTION private.set_email_suppression(p_email text, p_reason text)
+CREATE FUNCTION private.set_email_suppression(p_email text, p_reason text, p_event_at timestamptz)
 RETURNS void
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = ''
 AS $$
+DECLARE
+  v_email text := lower(btrim(p_email));
+  v_at timestamptz := coalesce(p_event_at, statement_timestamp());
 BEGIN
   IF coalesce(auth.role(), '') <> 'service_role' THEN
     RAISE EXCEPTION 'service role required' USING ERRCODE = '42501';
   END IF;
-  IF p_reason IS NULL THEN
-    DELETE FROM public.email_suppressions WHERE email = lower(btrim(p_email));
-  ELSE
-    INSERT INTO public.email_suppressions (email, reason) VALUES (lower(btrim(p_email)), p_reason)
-    ON CONFLICT (email) DO NOTHING;
+  IF p_reason IS NOT NULL THEN
+    PERFORM private.block_email(v_email, p_reason, v_at);
+    RETURN;
   END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('email-suppression:' || v_email, 0));
+  INSERT INTO private.email_suppression_removals AS r (email, removed_at) VALUES (v_email, v_at)
+  ON CONFLICT (email) DO UPDATE SET removed_at = greatest(r.removed_at, excluded.removed_at);
+  DELETE FROM public.email_suppressions WHERE email = v_email AND created_at <= v_at;
 END;
 $$;
 
@@ -236,16 +281,16 @@ CREATE FUNCTION public.record_inbound_support_email(p_email jsonb) RETURNS uuid
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.record_inbound_support_email(p_email); $$;
 CREATE FUNCTION public.record_email_delivery_event(p_event jsonb) RETURNS void
 LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.record_email_delivery_event(p_event); $$;
-CREATE FUNCTION public.set_email_suppression(p_email text, p_reason text) RETURNS void
-LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.set_email_suppression(p_email, p_reason); $$;
+CREATE FUNCTION public.set_email_suppression(p_email text, p_reason text, p_event_at timestamptz DEFAULT NULL) RETURNS void
+LANGUAGE sql SECURITY INVOKER SET search_path = '' AS $$ SELECT private.set_email_suppression(p_email, p_reason, p_event_at); $$;
 
 REVOKE ALL ON FUNCTION private.record_inbound_support_email(jsonb), private.record_email_delivery_event(jsonb),
-  private.set_email_suppression(text, text), public.record_inbound_support_email(jsonb),
-  public.record_email_delivery_event(jsonb), public.set_email_suppression(text, text)
+  private.set_email_suppression(text, text, timestamptz), public.record_inbound_support_email(jsonb),
+  public.record_email_delivery_event(jsonb), public.set_email_suppression(text, text, timestamptz)
   FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.record_inbound_support_email(jsonb), private.record_email_delivery_event(jsonb),
-  private.set_email_suppression(text, text), public.record_inbound_support_email(jsonb),
-  public.record_email_delivery_event(jsonb), public.set_email_suppression(text, text)
+  private.set_email_suppression(text, text, timestamptz), public.record_inbound_support_email(jsonb),
+  public.record_email_delivery_event(jsonb), public.set_email_suppression(text, text, timestamptz)
   TO service_role;
 
 CREATE INDEX email_recipients_provider_message_idx
@@ -283,6 +328,7 @@ BEGIN
   -- Automatic messages that never belonged to a case.
   DELETE FROM public.support_inbound_emails
   WHERE case_id IS NULL AND received_at <= statement_timestamp() - interval '30 days';
+  DELETE FROM private.email_suppression_removals WHERE removed_at <= statement_timestamp() - interval '30 days';
   RETURN v_deleted;
 END;
 $$;

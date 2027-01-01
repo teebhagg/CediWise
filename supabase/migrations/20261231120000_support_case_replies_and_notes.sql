@@ -81,6 +81,36 @@ REVOKE ALL ON FUNCTION public.admin_add_support_case_note(uuid, uuid, text, uuid
 GRANT EXECUTE ON FUNCTION private.admin_add_support_case_note(uuid, uuid, text, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.admin_add_support_case_note(uuid, uuid, text, uuid) TO service_role;
 
+-- After a reply, an active case waits on the customer. The status is checked under the row
+-- lock, so a case an admin closes while the email is sending stays closed.
+CREATE FUNCTION private.admin_mark_support_case_waiting(p_case_id uuid, p_actor_user_id uuid, p_request_key uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_case public.support_cases%ROWTYPE;
+BEGIN
+  IF coalesce(auth.role(), '') <> 'service_role' THEN
+    RAISE EXCEPTION 'service role required' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_case FROM public.support_cases WHERE id = p_case_id FOR UPDATE;
+  IF v_case.status IN ('open', 'in_progress') THEN
+    PERFORM private.admin_update_support_case(p_case_id,
+      jsonb_build_object('status', 'waiting', 'requestKey', p_request_key), v_case.reason_code, p_actor_user_id);
+  END IF;
+  RETURN coalesce((SELECT status = 'waiting' FROM public.support_cases WHERE id = p_case_id), false);
+END;
+$$;
+CREATE FUNCTION public.admin_mark_support_case_waiting(p_case_id uuid, p_actor_user_id uuid, p_request_key uuid)
+RETURNS boolean LANGUAGE sql SECURITY INVOKER SET search_path = ''
+AS $$ SELECT private.admin_mark_support_case_waiting(p_case_id, p_actor_user_id, p_request_key); $$;
+REVOKE ALL ON FUNCTION private.admin_mark_support_case_waiting(uuid, uuid, uuid),
+  public.admin_mark_support_case_waiting(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION private.admin_mark_support_case_waiting(uuid, uuid, uuid),
+  public.admin_mark_support_case_waiting(uuid, uuid, uuid) TO service_role;
+
 -- Cases outlive a deleted account for the 12-month retention period, but notes are
 -- free text and may describe the person, so they go when the account does.
 CREATE FUNCTION private.delete_support_case_notes_on_user_erasure()

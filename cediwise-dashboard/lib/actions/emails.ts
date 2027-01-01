@@ -380,16 +380,26 @@ async function dispatchEmailCampaign(
 
   if (!response.ok) {
     const message = await response.text();
-    await admin
-      .from("email_campaigns")
-      .update({ status: "failed", error_message: message.slice(0, 300) })
-      .eq("id", campaignId);
+    // It can fail after the last email went out. Then the recount is the true result.
+    const { data: totals } = await admin.rpc("refresh_email_campaign_totals", { p_campaign_id: campaignId });
+    if (!totals || totals.remaining > 0) {
+      await admin
+        .from("email_campaigns")
+        .update({ status: "failed", error_message: message.slice(0, 300) })
+        .eq("id", campaignId);
+    }
     throw new Error("Email campaign queued but sending failed to start.");
   }
 
   const result = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   const count = (key: string) => (typeof result[key] === "number" ? (result[key] as number) : 0);
-  return { failed: count("failed"), remaining: count("remaining"), skipped: count("suppressed") };
+  return {
+    failed: count("failed"),
+    remaining: count("remaining"),
+    skipped: count("suppressed"),
+    // Everyone this campaign has not reached, including failures a retry leaves out.
+    undelivered: count("total_failed"),
+  };
 }
 
 export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
@@ -480,7 +490,17 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
     throw new Error(recipientsError.message);
   }
 
-  const { failed, remaining, skipped } = await dispatchEmailCampaign(admin, campaign.id);
+  let result: Awaited<ReturnType<typeof dispatchEmailCampaign>>;
+  try {
+    result = await dispatchEmailCampaign(admin, campaign.id);
+  } catch (cause) {
+    // Some people may have been emailed already. The caller needs the campaign, so that
+    // it is continued rather than sent again as a new one.
+    console.error("Email sending stopped", cause);
+    revalidatePath("/emails");
+    return { campaignId: campaign.id, queued: validated.recipients.length, failed: 0, remaining: 0, skipped: 0, stopped: true as const };
+  }
+  const { failed, remaining, skipped } = result;
 
   // The email has gone out by now, so a status problem must not look like a
   // failed send. The campaign ID doubles as the update's retry key.
@@ -532,7 +552,8 @@ export async function resumeEmailCampaign(campaignId: string, retryFailed = fals
     const unknownCutoff = new Date(Date.now() - UNKNOWN_OUTCOME_RETRY_MS).toISOString();
     const { error: retryError } = await admin
       .from("email_recipients")
-      .update({ delivery_status: "queued", error_code: null, error_message: null })
+      // error_code stays: the sender uses it to refuse an unknown result that has become too old.
+      .update({ delivery_status: "queued" })
       .eq("campaign_id", campaignId)
       .eq("delivery_status", "failed")
       // Resend accepted "provider_failed" emails, so repeating the same request
@@ -548,7 +569,13 @@ export async function resumeEmailCampaign(campaignId: string, retryFailed = fals
     .eq("delivery_status", "queued");
   if (countError) throw new Error(countError.message);
   if (!count && campaign.status !== "queued" && campaign.status !== "sending") {
-    return { failed: 0, remaining: 0, skipped: 0, attempted: 0 };
+    const { count: undelivered, error: undeliveredError } = await admin
+      .from("email_recipients")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .in("delivery_status", ["failed", "bounced", "complained"]);
+    if (undeliveredError) throw new Error(undeliveredError.message);
+    return { failed: 0, remaining: 0, skipped: 0, attempted: 0, undelivered: undelivered ?? 0 };
   }
 
   const { error: statusError } = await admin

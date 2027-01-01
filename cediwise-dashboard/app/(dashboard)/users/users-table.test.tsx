@@ -179,6 +179,17 @@ describe("UsersTable selection", () => {
     expect(listMatchingUserContacts).toHaveBeenCalledWith({ tier: "free" });
   });
 
+  it("does not bring the selection back when it was cleared during the lookup", async () => {
+    let finish: (contacts: unknown[]) => void = () => {};
+    listMatchingUserContacts.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    render(<UsersTable {...props} users={users} filters={{ tier: "free" }} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Test User" }));
+    fireEvent.click(screen.getByRole("button", { name: "Select all 2 matching" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    await act(async () => finish([users[0], phoneOnly]));
+    expect(screen.queryByText(/selected across all pages/)).not.toBeInTheDocument();
+  });
+
   it("offers push only when targeted push is on, and carries the selection over", () => {
     const off = render(<UsersTable {...props} users={users} filters={{}} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Select Test User" }));

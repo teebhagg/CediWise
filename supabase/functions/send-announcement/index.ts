@@ -146,6 +146,9 @@ Deno.serve(async (req) => {
         const latest = latestVersions?.get(device.platform);
         return latest !== undefined && isVersionAtLeast(device.app_version, latest);
       };
+      // Publishing a release switches the old one off first. Until the new one is in,
+      // nobody can say who is outdated, so those devices stay unsent for a later resume.
+      const awaitingRelease = (device: PushDeviceRow) => latestVersions !== null && !latestVersions.has(device.platform);
       await assertCampaignLease(supabase, campaign.id, leaseUpdatedAt);
       const devices = await loadPushDevices(supabase, pending.map((row) => row.push_device_id));
       const deviceById = new Map(devices.map((device) => [device.id, device]));
@@ -158,6 +161,7 @@ Deno.serve(async (req) => {
           : campaign.audience_type === "selected_group" && !isVersionAtLeast(device.app_version, TARGETED_MINIMUM_VERSION) ? ["client_incompatible", "Device app is below the targeted inbox minimum version."]
           : alreadyUpdated(device) ? ["already_updated", "Device already has the latest app version."]
           : null;
+        if (!reason && awaitingRelease(device!)) continue;
         if (reason) skipped.push({ id: delivery.id, from_status: "pending", status: "skipped", error_code: reason[0], error_message: reason[1], updated_at: new Date().toISOString() });
         else ready.push({ delivery, device: device! });
       }
@@ -377,7 +381,9 @@ async function loadPushDevices(supabase: ReturnType<typeof createClient>, ids: s
 async function loadLatestVersions(supabase: ReturnType<typeof createClient>): Promise<Map<string, string>> {
   const { data, error } = await supabase.from("app_versions").select("platform,version").eq("is_active", true);
   if (error) throw error;
-  return new Map((data ?? []).map((row: { platform: string; version: string }) => [row.platform, row.version]));
+  return new Map((data ?? [])
+    .filter((row: { version: string }) => isVersionAtLeast(row.version, "0"))
+    .map((row: { platform: string; version: string }) => [row.platform, row.version]));
 }
 
 async function assertCampaignLease(supabase: ReturnType<typeof createClient>, campaignId: string, leaseUpdatedAt: string) {

@@ -59,7 +59,7 @@ describe("email campaigns", () => {
   });
 
   function caseAdmin(status: string, email = "customer@example.test") {
-    const rpc = vi.fn().mockResolvedValue({ data: null, error: null });
+    const rpc = vi.fn().mockResolvedValue({ data: true, error: null });
     const admin = createFakeAdmin(
       { support_cases: [{ id: CASE, user_id: USER, feedback_id: null, website_report_id: null, status, reason_code: "billing_question" }] },
       { rpc, auth: { admin: { getUserById: async () => ({ data: { user: { id: USER, email, user_metadata: { name: "Ama" } } }, error: null }) } } },
@@ -75,23 +75,43 @@ describe("email campaigns", () => {
     });
     expect(admin.tables.email_recipients).toMatchObject([{ email: "customer@example.test", recipient_name: "Ama", user_id: USER }]);
     expect(admin.tables.email_campaigns).toMatchObject([{ source_support_case_id: CASE }]);
-    expect(rpc).toHaveBeenCalledWith("admin_update_support_case", {
-      p_case_id: CASE,
-      p_changes: { status: "waiting", requestKey: result.campaignId },
-      p_reason_code: "billing_question",
-      p_actor_user_id: "admin-1",
+    expect(rpc).toHaveBeenCalledWith("admin_mark_support_case_waiting", {
+      p_case_id: CASE, p_actor_user_id: "admin-1", p_request_key: result.campaignId,
     });
     expect(result.caseMovedToWaiting).toBe(true);
   });
 
-  it.each([
-    ["the case is resolved", "resolved", 0],
-    ["the email failed", "open", 1],
-  ])("leaves the case status alone when %s", async (_label, status, failed) => {
-    const { rpc } = caseAdmin(status);
-    fetchMock.mockResolvedValue(reply({ failed, remaining: 0 }));
+  it("leaves the case status alone when the email failed", async () => {
+    const { rpc } = caseAdmin("open");
+    fetchMock.mockResolvedValue(reply({ failed: 1, remaining: 0 }));
     await queueEmailCampaign({ ...message, source: "support_case", supportCaseId: CASE });
     expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not claim a case moved when the database left it closed", async () => {
+    const { rpc } = caseAdmin("closed");
+    rpc.mockResolvedValue({ data: false, error: null });
+    await expect(queueEmailCampaign({ ...message, source: "support_case", supportCaseId: CASE })).resolves.toMatchObject({ caseMovedToWaiting: false });
+  });
+
+  it("returns the campaign when the first dispatch fails after an email was accepted", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const admin = createFakeAdmin();
+    createAdminClient.mockReturnValue(admin);
+    fetchMock.mockImplementationOnce(async () => {
+      admin.tables.email_recipients[0].delivery_status = "sent";
+      return { ok: false, text: async () => "count failed" };
+    });
+    const result = await queueEmailCampaign({
+      ...message, audienceType: "selected_users", source: "users_tab",
+      recipients: [{ email: "a@example.test" }, { email: "b@example.test" }],
+    });
+    expect(result).toMatchObject({ campaignId: admin.tables.email_campaigns[0].id, queued: 2, stopped: true });
+    expect(admin.tables.email_campaigns).toMatchObject([{ status: "failed", error_message: "count failed" }]);
+
+    await resumeEmailCampaign(result.campaignId);
+    expect(admin.tables.email_campaigns).toHaveLength(1);
+    expect(admin.tables.email_recipients.map((row) => row.delivery_status)).toEqual(["sent", "queued"]);
   });
 
   it("refuses a case reply to a customer who only has a phone account", async () => {
@@ -125,7 +145,7 @@ describe("email campaigns", () => {
     const admin = createFakeAdmin({
       website_reports: [{ id: REPORT, reporter_name: "Kofi", reporter_email: "kofi@example.test" }],
       support_cases: [{ id: CASE, website_report_id: REPORT, status: "waiting", reason_code: "other" }],
-    });
+    }, { rpc: vi.fn().mockResolvedValue({ data: true, error: null }) });
     createAdminClient.mockReturnValue(admin);
     await queueEmailCampaign({ ...message, source: "website_report", websiteReportId: REPORT });
     expect(admin.tables.email_recipients).toMatchObject([{ email: "kofi@example.test" }]);
@@ -143,9 +163,9 @@ describe("email campaigns", () => {
     await resumeEmailCampaign(CAMPAIGN, true);
     expect(rpc).toHaveBeenCalledTimes(updates);
     if (updates) {
-      expect(rpc).toHaveBeenCalledWith("admin_update_support_case", expect.objectContaining({
-        p_case_id: CASE, p_changes: { status: "waiting", requestKey: CAMPAIGN }, p_actor_user_id: "admin-1",
-      }));
+      expect(rpc).toHaveBeenCalledWith("admin_mark_support_case_waiting", {
+        p_case_id: CASE, p_actor_user_id: "admin-1", p_request_key: CAMPAIGN,
+      });
     }
   });
 
@@ -166,6 +186,27 @@ describe("email campaigns", () => {
     createAdminClient.mockReturnValue(admin);
     await expect(resumeEmailCampaign(CAMPAIGN, true)).resolves.toMatchObject({ attempted: 1 });
     expect(admin.tables.email_recipients.filter((row) => row.delivery_status === "queued").map((row) => row.id)).toEqual(["rejected"]);
+  });
+
+  it("keeps the unknown-result marker while a retry waits in the queue", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const admin = createFakeAdmin({
+      email_campaigns: [{ id: CAMPAIGN, status: "failed" }],
+      email_recipients: [{ id: "r1", campaign_id: CAMPAIGN, delivery_status: "failed", error_code: "outcome_unknown", created_at: new Date().toISOString() }],
+    });
+    createAdminClient.mockReturnValue(admin);
+    fetchMock.mockResolvedValue({ ok: false, text: async () => "offline" });
+    await expect(resumeEmailCampaign(CAMPAIGN, true)).rejects.toThrow("failed to start");
+    expect(admin.tables.email_recipients).toMatchObject([{ delivery_status: "queued", error_code: "outcome_unknown" }]);
+  });
+
+  it("reports everyone not reached, including failures a retry leaves out", async () => {
+    createAdminClient.mockReturnValue(createFakeAdmin({
+      email_campaigns: [{ id: CAMPAIGN, status: "partial_failed" }],
+      email_recipients: [{ id: "r1", campaign_id: CAMPAIGN, delivery_status: "failed", error_code: "http_500" }],
+    }));
+    fetchMock.mockResolvedValue(reply({ failed: 0, remaining: 0, total_failed: 1 }));
+    await expect(resumeEmailCampaign(CAMPAIGN, true)).resolves.toMatchObject({ failed: 0, attempted: 1, undelivered: 1 });
   });
 
   it("does not turn an old newsletter into a mailing list", async () => {
@@ -206,6 +247,20 @@ describe("SMS campaigns", () => {
     const phones = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body).to);
     expect(new Set(phones).size).toBe(60);
     expect(phones).toHaveLength(60);
+  });
+
+  it("returns the campaign when the recount fails, so continuing texts nobody twice", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const admin = createFakeAdmin();
+    vi.spyOn(admin, "rpc").mockResolvedValueOnce({ data: null, error: { message: "offline" } } as never);
+    createAdminClient.mockReturnValue(admin);
+    fetchMock.mockResolvedValue(reply({ success: true, data: { messageId: "m" } }));
+    const result = await queueSmsCampaign({
+      templateKey: "general_update", message: "Hi", audienceType: "single", source: "users_tab", recipients: [{ phone: "+233200000000" }],
+    });
+    expect(result).toMatchObject({ campaignId: admin.tables.sms_campaigns[0].id, stopped: true });
+    await expect(resumeSmsCampaign(result.campaignId)).resolves.toEqual({ successCount: 1, failureCount: 0, remaining: 0 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it("records a lost request as failed instead of leaving it to be resent", async () => {

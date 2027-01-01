@@ -242,6 +242,7 @@ export function EmailComposerDialog({
         websiteReportId: websiteReportId ?? null,
       });
       created = true;
+      if (result.stopped) throw new Error("Sending stopped");
 
       let { failed, remaining, skipped } = result;
       while (remaining > 0) {

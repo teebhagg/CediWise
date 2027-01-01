@@ -17,7 +17,8 @@ export async function listInboundEmails(page = 1, perPage = 25, unreadOnly = fal
     .order("received_at", { ascending: false })
     .order("id", { ascending: false })
     .range(from, from + perPage - 1);
-  if (error) throw new Error(error.message);
+  // Past the end of the list. The total is then reported as 0, which sends the page back to the first one.
+  if (error && error.code !== "PGRST103") throw new Error(error.message);
   return { data: (data ?? []) as InboundEmail[], total: count ?? 0 };
 }
 

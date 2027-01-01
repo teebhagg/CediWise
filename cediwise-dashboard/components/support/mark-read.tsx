@@ -7,7 +7,11 @@ import { useEffect } from "react";
 export function MarkRead({ ids }: { ids: string[] }) {
   const key = ids.join(",");
   useEffect(() => {
-    if (key) setInboundEmailsRead(key.split(",")).catch((error) => console.error("Could not mark messages as read", error));
+    async function markRead() {
+      const unread = key ? key.split(",") : [];
+      for (let index = 0; index < unread.length; index += 100) await setInboundEmailsRead(unread.slice(index, index + 100));
+    }
+    markRead().catch((error) => console.error("Could not mark messages as read", error));
   }, [key]);
   return null;
 }

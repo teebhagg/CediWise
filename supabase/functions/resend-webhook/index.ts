@@ -13,6 +13,7 @@ import {
   isAutomaticEmail,
   parseDeliveryEvent,
   routeInboundAddress,
+  storableText,
   verifyResendSignature,
 } from "../_shared/resendWebhook.ts";
 
@@ -23,8 +24,9 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
 
+const text = (value: unknown, maxLength: number) => storableText(String(value ?? ""), maxLength);
 const strings = (value: unknown): string[] => (Array.isArray(value) ? value.map(String) : []);
-const bareAddress = (value: string) => (/<([^>]+)>/.exec(value)?.[1] ?? value).trim().toLowerCase();
+const bareAddress = (value: string) => (/<([^<>]+)>/.exec(value)?.[1] ?? value).trim().toLowerCase();
 
 Deno.serve(async (req) => {
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -43,9 +45,11 @@ Deno.serve(async (req) => {
   if (!trusted) return json({ error: "Invalid signature" }, 401);
 
   try {
-    const event = JSON.parse(rawBody) as { type?: string; data?: Record<string, unknown> };
+    const event = JSON.parse(rawBody) as { type?: string; created_at?: string; data?: Record<string, unknown> };
     const type = event.type ?? "";
     const data = event.data ?? {};
+    // Retries keep the original time, which is how the database ignores an outdated one.
+    const eventAt = event.created_at ?? null;
     const admin = createClient(supabaseUrl, serviceRoleKey, {
       auth: { autoRefreshToken: false, persistSession: false },
     });
@@ -56,6 +60,7 @@ Deno.serve(async (req) => {
       const { error } = await admin.rpc("set_email_suppression", {
         p_email: email,
         p_reason: type === "suppression.removed" ? null : SUPPRESSION_REASONS[String(data.origin)] ?? "manual",
+        p_event_at: eventAt,
       });
       if (error) throw error;
       return json({ ok: true });
@@ -63,7 +68,7 @@ Deno.serve(async (req) => {
 
     const delivery = parseDeliveryEvent(type, data);
     if (delivery) {
-      const { error } = await admin.rpc("record_email_delivery_event", { p_event: delivery });
+      const { error } = await admin.rpc("record_email_delivery_event", { p_event: { ...delivery, eventAt } });
       if (error) throw error;
       return json({ ok: true });
     }
@@ -90,7 +95,7 @@ Deno.serve(async (req) => {
     if (!response.ok) throw new Error(`Could not fetch received email: HTTP ${response.status}`);
     const email = (await response.json()) as Record<string, unknown>;
     const headers = email.headers as Record<string, unknown> | null;
-    const text = typeof email.text === "string" && email.text.trim()
+    const body = typeof email.text === "string" && email.text.trim()
       ? email.text.trim()
       : htmlToPlainText(typeof email.html === "string" ? email.html : "");
 
@@ -98,15 +103,14 @@ Deno.serve(async (req) => {
       p_email: {
         providerEmailId: emailId,
         recipientId: route.recipientId,
-        messageId: email.message_id ?? data.message_id ?? null,
+        messageId: text(email.message_id ?? data.message_id, 998),
         fromEmail: from,
-        fromName: displayNameFromHeader(headerValue(headers, "from")),
-        subject: email.subject ?? data.subject ?? "",
-        // Postgres text cannot hold NUL characters.
-        bodyText: text.replaceAll("\u0000", "").slice(0, MAX_BODY_LENGTH),
+        fromName: text(displayNameFromHeader(headerValue(headers, "from")), 200),
+        subject: text(email.subject ?? data.subject, 500),
+        bodyText: text(body, MAX_BODY_LENGTH),
         attachments: (Array.isArray(email.attachments) ? email.attachments : []).map((item) => ({
           id: item.id,
-          filename: item.filename ?? "Attachment",
+          filename: text(item.filename ?? "Attachment", 255),
           contentType: item.content_type ?? null,
           size: item.size ?? null,
         })),

@@ -8,7 +8,7 @@ ALTER TABLE public.announcement_campaigns
   ADD CONSTRAINT announcement_campaigns_audience_type_check
   CHECK (audience_type = ANY (ARRAY['all', 'single_user', 'selected_group', 'outdated_devices']));
 
--- '0.4' -> {0,4,0}. NULL when the text is not a version, so unknown versions never match.
+-- '0.4' -> {0,4,0,0}, compared part by part like isVersionAtLeast in the push sender. NULL when the text is not a version, so unknown versions never match.
 CREATE OR REPLACE FUNCTION public.app_version_parts(p_version text)
 RETURNS integer[]
 LANGUAGE sql
@@ -16,7 +16,7 @@ IMMUTABLE
 SET search_path = ''
 AS $$
   SELECT CASE WHEN p_version ~ '^\d{1,6}(\.\d{1,6}){0,3}$'
-    THEN (string_to_array(p_version || '.0.0', '.')::integer[])[1:3] END
+    THEN (string_to_array(p_version || '.0.0.0', '.')::integer[])[1:4] END
 $$;
 
 -- Same as 20261231140000 with the outdated_devices audience added. Existing grants stay.

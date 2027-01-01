@@ -1,6 +1,25 @@
 type Row = Record<string, unknown>;
 type Filter = (row: Row) => boolean;
 
+/** Splits on commas that are not inside brackets. */
+const splitConditions = (text: string) => text.match(/(?:[^,()]|\([^()]*(?:\([^()]*\)[^()]*)*\))+/g) ?? [];
+
+/** The few PostgREST conditions the actions use. Anything else fails the test, so a changed query is noticed. */
+function parseCondition(text: string): Filter {
+  const all = /^and\((.*)\)$/.exec(text);
+  if (all) {
+    const predicates = splitConditions(all[1]).map(parseCondition);
+    return (row) => predicates.every((matches) => matches(row));
+  }
+  const [, column, operator, value] = /^(\w+)\.(is|eq|gt|not\.in)\.(.+)$/.exec(text) ?? [];
+  if (operator === "is" && value === "null") return (row) => row[column] == null;
+  if (operator === "eq") return (row) => row[column] === value;
+  if (operator === "gt") return (row) => row[column] != null && String(row[column]) > value;
+  // As in SQL, a missing value is neither in nor out of the list.
+  if (operator === "not.in") return (row) => row[column] != null && !value.slice(1, -1).split(",").includes(String(row[column]));
+  throw new Error(`Unsupported condition: ${text}`);
+}
+
 /** Minimal in-memory stand-in for the Supabase queries the messaging actions use. */
 export function createFakeAdmin(tables: Record<string, Row[]> = {}, extra: Record<string, unknown> = {}) {
   let nextId = 0;
@@ -33,12 +52,11 @@ export function createFakeAdmin(tables: Record<string, Row[]> = {}, extra: Recor
       },
       update(value: Row) { mode = "update"; patch = value; return builder; },
       eq(column: string, value: unknown) { filters.push((row) => row[column] === value); return builder; },
+      neq(column: string, value: unknown) { filters.push((row) => row[column] !== value); return builder; },
       in(column: string, values: unknown[]) { filters.push((row) => values.includes(row[column])); return builder; },
-      /** Supports only the "retry failed" condition; its cutoff is the last value. */
       or(condition: string) {
-        const cutoff = condition.split("created_at.gt.")[1].replace(/\)$/, "");
-        filters.push((row) => row.error_code !== "provider_failed" &&
-          (row.error_code !== "outcome_unknown" || String(row.created_at) > cutoff));
+        const predicates = splitConditions(condition).map(parseCondition);
+        filters.push((row) => predicates.some((matches) => matches(row)));
         return builder;
       },
       order() { return builder; },
@@ -51,5 +69,14 @@ export function createFakeAdmin(tables: Record<string, Row[]> = {}, extra: Recor
     return builder;
   }
 
-  return { from, tables, ...extra };
+  /** The campaign recounts. Tests pass their own `rpc` for anything else. */
+  async function rpc(name: string, { p_campaign_id }: { p_campaign_id?: string } = {}) {
+    const kind = /^refresh_(email|sms)_campaign_totals$/.exec(name)?.[1];
+    if (!kind) throw new Error(`Unsupported function: ${name}`);
+    const count = (...statuses: string[]) => (tables[`${kind}_recipients`] ?? [])
+      .filter((row) => row.campaign_id === p_campaign_id && statuses.includes(String(row.delivery_status))).length;
+    return { data: { remaining: count("queued"), sent: count("sent"), failed: count("failed", "bounced", "complained") }, error: null };
+  }
+
+  return { from, tables, rpc, ...extra };
 }

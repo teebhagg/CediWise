@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(17);
+SELECT plan(23);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password) VALUES
   ('00000000-0000-0000-0000-000000009901', 'authenticated', 'authenticated', 'case-note-user@example.invalid', ''),
@@ -15,6 +15,15 @@ SELECT ok(NOT has_table_privilege('anon', 'public.support_case_notes', 'select')
 SELECT ok(NOT has_table_privilege('authenticated', 'public.support_case_notes', 'select'), 'app users cannot read notes');
 SELECT ok(has_table_privilege('service_role', 'public.support_case_notes', 'select'), 'the dashboard can read notes');
 SELECT ok(NOT has_table_privilege('service_role', 'public.support_case_notes', 'insert, update, delete'), 'the dashboard cannot bypass the note RPC');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.admin_mark_support_case_waiting(uuid,uuid,uuid)', 'execute'), 'app users cannot change a case');
+SELECT ok(public.admin_mark_support_case_waiting((SELECT case_id FROM note_case), '00000000-0000-0000-0000-000000009902', '00000000-0000-0000-0000-000000009911'), 'an open case moves to waiting after a reply');
+SELECT ok(public.admin_mark_support_case_waiting((SELECT case_id FROM note_case), '00000000-0000-0000-0000-000000009902', '00000000-0000-0000-0000-000000009912'), 'a waiting case stays waiting');
+SELECT is((SELECT count(*)::integer FROM public.support_case_events WHERE case_id = (SELECT case_id FROM note_case) AND event_type = 'updated'), 1, 'only the real change is logged');
+UPDATE public.support_cases SET status = 'closed', closed_at = now() WHERE id = (SELECT case_id FROM note_case);
+SELECT ok(NOT public.admin_mark_support_case_waiting((SELECT case_id FROM note_case), '00000000-0000-0000-0000-000000009902', '00000000-0000-0000-0000-000000009913'), 'a closed case is not moved');
+SELECT ok((SELECT status = 'closed' AND closed_at IS NOT NULL FROM public.support_cases WHERE id = (SELECT case_id FROM note_case)), 'a case closed during the send stays closed');
+UPDATE public.support_cases SET status = 'open', closed_at = NULL WHERE id = (SELECT case_id FROM note_case);
+
 SELECT ok(NOT has_function_privilege('anon', 'public.admin_add_support_case_note(uuid,uuid,text,uuid)', 'execute'), 'anon cannot add notes');
 SELECT ok(NOT has_function_privilege('authenticated', 'public.admin_add_support_case_note(uuid,uuid,text,uuid)', 'execute'), 'app users cannot add notes');
 

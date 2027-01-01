@@ -1,6 +1,6 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import {
-  displayNameFromHeader, htmlToPlainText, isAutomaticEmail, parseDeliveryEvent, routeInboundAddress, verifyResendSignature,
+  displayNameFromHeader, htmlToPlainText, isAutomaticEmail, parseDeliveryEvent, routeInboundAddress, storableText, verifyResendSignature,
 } from "./resendWebhook.ts";
 
 // Published example from the Resend and Svix documentation.
@@ -48,6 +48,24 @@ Deno.test("reads names and turns HTML into text", () => {
   assertEquals(displayNameFromHeader('"Ama Mensah" <ama@example.test>'), "Ama Mensah");
   assertEquals(displayNameFromHeader("ama@example.test"), null);
   assertEquals(htmlToPlainText("<style>p{}</style><p>Hi &amp; hello</p><div>Line<br>two</div><script>x()</script>"), "Hi & hello\nLine\ntwo");
+});
+
+Deno.test("reads hostile HTML in reasonable time", () => {
+  for (const part of ["<", "<style", "<a", " ", "</p ", "&#", "<head><title"]) {
+    const started = performance.now();
+    htmlToPlainText(part.repeat(1_000_000));
+    const elapsed = performance.now() - started;
+    assertEquals(elapsed < 2_000, true, `${JSON.stringify(part)} took ${Math.round(elapsed)}ms`);
+  }
+  assertEquals(htmlToPlainText("<STYLE>x</style ><p>Kept</p><style>never closed"), "Kept\nnever closed");
+  assertEquals(htmlToPlainText(`${"<b></b>".repeat(20_000)}<p>After lots of markup</p>`), "After lots of markup");
+});
+
+Deno.test("keeps only text that Postgres can store", () => {
+  assertEquals(storableText(`${"a".repeat(4)}😀`, 5), "aaaa");
+  assertEquals(storableText("a😀b", 50), "a😀b");
+  assertEquals(storableText("a\u0000b\ud83dc", 50), "ab\ufffdc");
+  assertEquals(htmlToPlainText("a&#xD800;b&#128512;"), "ab😀");
 });
 
 Deno.test("blocks permanent bounces and complaints, not temporary ones", () => {

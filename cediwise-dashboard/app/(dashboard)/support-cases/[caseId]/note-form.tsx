@@ -25,7 +25,8 @@ export function NoteForm({ caseId }: { caseId: string }) {
     try {
       await addSupportCaseNote({ noteId: pending.current.id, caseId, body: text });
       pending.current = null;
-      setBody("");
+      // Keep anything typed while this note was saving.
+      setBody((current) => current === body ? "" : current);
       router.refresh();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not save the note.");

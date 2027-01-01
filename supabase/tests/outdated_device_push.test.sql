@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(12);
+SELECT plan(14);
 
 UPDATE public.app_versions SET is_active = false;
 INSERT INTO public.app_versions (platform, version, is_active, requires_update) VALUES
@@ -30,7 +30,9 @@ SELECT throws_like($$SELECT public.create_announcement_campaign_snapshot('T', 'B
   '00000000-0000-0000-0000-000000009801', '00000000-0000-0000-0000-000000009822', repeat('a', 64))$$, '%client-selected%', 'the caller cannot choose the devices');
 SELECT lives_ok($$SELECT public.create_announcement_campaign_snapshot('T', 'B', NULL, 'all', NULL, 2, NULL, NULL, NULL,
   '00000000-0000-0000-0000-000000009801', '00000000-0000-0000-0000-000000009823', repeat('a', 64))$$, 'broadcasts still work');
-SELECT is(public.app_version_parts('0.4'), ARRAY[0,4,0], 'short versions are padded');
+SELECT is(public.app_version_parts('0.4'), ARRAY[0,4,0,0], 'short versions are padded');
+SELECT ok(public.app_version_parts('1.0.0.1') < public.app_version_parts('1.0.0.2'), 'a fourth part counts');
+SELECT ok(public.app_version_parts('1.0.0') < public.app_version_parts('1.0.0.2'), 'a missing fourth part is older');
 SELECT is(public.app_version_parts('beta'), NULL, 'text that is not a version has no parts');
 
 UPDATE public.announcement_campaigns c SET status = 'sent', sent_at = now() FROM o WHERE c.id = o.campaign_id;

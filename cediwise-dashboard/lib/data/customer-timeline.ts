@@ -24,8 +24,9 @@ const PUSH_STATUS_LABELS: Record<string, string> = {
   unknown: "Result unknown",
 };
 
-const PER_SOURCE_LIMIT = 50;
 const TIMELINE_LIMIT = 50;
+// One more than is shown, so a single long source is enough to say there is more.
+const PER_SOURCE_LIMIT = TIMELINE_LIMIT + 1;
 
 type Campaign<T> = T | T[] | null;
 const one = <T,>(value: Campaign<T>): T | null => (Array.isArray(value) ? value[0] ?? null : value);
@@ -65,10 +66,10 @@ export async function listCustomerTimeline(
       .eq("user_id", userId).eq("is_eligible_for_inbox", true).neq("announcement_campaigns.status", "draft")
       .order("created_at", newest).limit(PER_SOURCE_LIMIT),
     // Update reminders go to devices, not to the in-app inbox, so they have no recipient row.
-    admin.from("announcement_deliveries")
-      .select("push_devices!inner(user_id),announcement_campaigns!inner(id,title,body,status,created_at)")
-      .eq("push_devices.user_id", userId).eq("announcement_campaigns.audience_type", "outdated_devices")
-      .neq("announcement_campaigns.status", "draft")
+    // Read from campaigns, so someone with several phones gets one row for each reminder.
+    admin.from("announcement_campaigns")
+      .select("id,title,body,status,created_at,announcement_deliveries!inner(push_devices!inner(user_id))")
+      .eq("announcement_deliveries.push_devices.user_id", userId).eq("audience_type", "outdated_devices").neq("status", "draft")
       .order("created_at", newest).limit(PER_SOURCE_LIMIT),
     admin.from("app_version_changes").select("id,platform,from_version,to_version,changed_at").eq("user_id", userId)
       .order("changed_at", newest).limit(PER_SOURCE_LIMIT),
@@ -129,9 +130,9 @@ export async function listCustomerTimeline(
     });
   }
   const read = new Set((pushReads.data ?? []).map((row) => row.campaign_id));
-  const groupCampaigns = [...(groupPushes.data ?? []), ...(updatePushes.data ?? [])]
+  const groupCampaigns = (groupPushes.data ?? [])
     .flatMap((row) => one(row.announcement_campaigns as Campaign<PushCampaign>) ?? []);
-  for (const row of [...((pushes.data ?? []) as PushCampaign[]), ...groupCampaigns]) {
+  for (const row of [...((pushes.data ?? []) as PushCampaign[]), ...groupCampaigns, ...((updatePushes.data ?? []) as PushCampaign[])]) {
     add({
       key: `push:${row.id}`,
       kind: "Push",

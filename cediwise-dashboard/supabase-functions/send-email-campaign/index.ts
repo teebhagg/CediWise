@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { hasTrustedDispatchAuthorization } from "./dispatch-auth.ts";
+import { isPastRetryWindow } from "./retry-window.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -26,6 +27,8 @@ type Recipient = {
   newsletter_subscriber_id: string | null;
   email: string;
   recipient_name: string | null;
+  error_code: string | null;
+  created_at: string;
 };
 
 type SenderConfig = {
@@ -303,7 +306,7 @@ Deno.serve(async (req) => {
 
     const { data: recipients, error: recipientsError } = await admin
       .from("email_recipients")
-      .select("id,user_id,newsletter_subscriber_id,email,recipient_name")
+      .select("id,user_id,newsletter_subscriber_id,email,recipient_name,error_code,created_at")
       .eq("campaign_id", campaignId)
       .eq("delivery_status", "queued");
 
@@ -370,6 +373,17 @@ Deno.serve(async (req) => {
           .eq("delivery_status", "queued");
         continue;
       }
+      // A retry can wait in the queue past the time Resend would recognise it.
+      if (isPastRetryWindow(recipient)) {
+        failed += 1;
+        const { error: expiredError } = await admin
+          .from("email_recipients")
+          .update({ delivery_status: "failed", error_message: "Not sent again: an earlier attempt has no recorded result and may have arrived." })
+          .eq("id", recipient.id)
+          .eq("delivery_status", "queued");
+        if (expiredError) throw expiredError;
+        continue;
+      }
       const rendered = await renderEmailTemplate(campaign, recipient, sender);
 
       // Claim the recipient before sending, so an overlapping run skips them and
@@ -432,7 +446,8 @@ Deno.serve(async (req) => {
           .from("email_recipients")
           .update({
             delivery_status: "failed",
-            error_code: `http_${resendRes.status}`,
+            // An earlier attempt may still have arrived, so keep its 24-hour limit.
+            error_code: recipient.error_code === "outcome_unknown" ? "outcome_unknown" : `http_${resendRes.status}`,
             error_message: text.slice(0, 300),
           })
           .eq("id", recipient.id);
@@ -459,34 +474,8 @@ Deno.serve(async (req) => {
     }
 
     // Totals cover the whole campaign, including earlier batches and retries.
-    const countRecipients = async (statuses: Array<string>) => {
-      const { count, error } = await admin
-        .from("email_recipients")
-        .select("id", { count: "exact", head: true })
-        .eq("campaign_id", campaignId)
-        .in("delivery_status", statuses);
-      if (error) throw error;
-      return count ?? 0;
-    };
-    const [remaining, totalSent, totalFailed] = await Promise.all([
-      countRecipients(["queued"]),
-      countRecipients(["sent"]),
-      countRecipients(["failed", "bounced", "complained"]),
-    ]);
-    const status = remaining > 0
-      ? "sending"
-      : totalFailed === 0 ? "sent" : totalSent > 0 ? "partial_failed" : "failed";
-
-    await admin
-      .from("email_campaigns")
-      .update({
-        status,
-        success_count: totalSent,
-        failure_count: totalFailed,
-        sent_at: remaining > 0 ? null : new Date().toISOString(),
-        error_message: remaining === 0 && totalFailed > 0 ? "One or more emails failed" : null,
-      })
-      .eq("id", campaignId);
+    const { data: totals, error: totalsError } = await admin.rpc("refresh_email_campaign_totals", { p_campaign_id: campaignId });
+    if (totalsError) throw totalsError;
 
     return jsonResponse({
       campaign_id: campaignId,
@@ -494,8 +483,9 @@ Deno.serve(async (req) => {
       success,
       failed,
       suppressed,
-      remaining,
-      status,
+      remaining: totals.remaining,
+      total_failed: totals.failed,
+      status: totals.status,
     });
   } catch (error) {
     console.error("send-email-campaign failed", error);

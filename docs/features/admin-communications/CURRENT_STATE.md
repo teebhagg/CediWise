@@ -9,6 +9,7 @@
 
 - **Audiences:** Selections on the Users page persist across pages and filters (`users/selection-store.ts`). "Select all matching" loads up to 1,000 contacts for the active filters (`listMatchingUserContacts`). Bulk sends ask for confirmation with the recipient count; SMS also shows an approximate billed-message count.
 - **Batches:** `send-email-campaign` and `lib/actions/sms.ts` stop after about 40 seconds and report who is still waiting. The composer continues automatically; an interrupted send is continued from `/emails/[campaignId]` or `/sms`.
+- **Stopped sends:** If sending stops after the campaign exists, the composer hides Send and points to the campaign, so nobody is sent a second copy. Totals are recounted under a lock (`refresh_email_campaign_totals`, `refresh_sms_campaign_totals`), so overlapping sends cannot save older counts.
 - **Duplicate protection:** Each recipient is claimed before sending. Email also uses a Resend idempotency key, which Resend keeps for 24 hours, so failures with an unknown outcome are retried only within 23 hours. AgooSMS has no such protection, so unknown SMS outcomes are never resent.
 - **Email history:** `/emails/[campaignId]` shows content, per-recipient status, Retry failed, and Email these people again. The last excludes bounced, complained and suppressed recipients, and is refused for newsletters.
 - **Newsletter defect fixed:** `validateInput` dropped `newsletterSubscriberId`, which removed the unsubscribe link and skipped the last-minute unsubscribe check. Newsletter sends now require `NEWSLETTER_UNSUBSCRIBE_SECRET` on the Edge Function, matching the website's value.
@@ -22,12 +23,13 @@
 - **Receiving:** `supabase/functions/resend-webhook` checks Resend's signature, then handles `email.received`, `email.bounced`, `email.complained`, `email.suppressed`, `email.failed`, `suppression.added` and `suppression.removed`. Repeated events are harmless.
 - **Routing:** With `EMAIL_REPLY_DOMAIN` set, each outgoing email has its own `reply+<recipient id>@<domain>` address. `support@<domain>` also opens cases. Other addresses at that domain are ignored. Without the variable, replies go to `EMAIL_REPLY_TO` as before.
 - **Filing:** A reply joins the case it answers, otherwise the customer's latest case that is not closed, otherwise a new case. It reopens waiting and resolved cases. Automatic replies never open or reopen a case.
+- **Earlier cases:** If someone wrote in before registering, their open case is linked to the account at their next verified email. Until then, deleting the account does not remove it.
 - **Sender checks:** A sender is linked to an account only through a private reply address or a DMARC pass. The case shows a warning for unverified senders and for replies from a different address. Case replies always go to the original contact.
 - **Content:** Only plain text (up to 50,000 characters) and attachment names are stored. Attachments are opened in Resend.
-- **Blocked addresses:** Permanent bounces, complaints and Resend suppressions are kept in `email_suppressions` and skipped by the sender. Removing a suppression in Resend unblocks the address here.
+- **Blocked addresses:** Permanent bounces, complaints and Resend suppressions are kept in `email_suppressions` and skipped by the sender. Removing a suppression in Resend unblocks the address here. Events are ordered by their own time, so a delayed retry cannot undo a newer change; unblock times are kept for 30 days.
 - **Retention:** Replies are deleted with the case (12 months after closure) or when the linked account is deleted. Automatic messages without a case are deleted after 30 days. Replies from people without a linked account, and blocked addresses, are not removed by account deletion.
 
-**Release order:** migrations `20261231120000` and `20261231130000`, then the `send-email-campaign` and `resend-webhook` functions, then the dashboard, then the Resend setup below.
+**Release order:** migrations `20261231120000`, `20261231130000` and `20261231190000`, then the `send-email-campaign` and `resend-webhook` functions, then the dashboard, then the Resend setup below.
 
 **Resend setup:**
 
@@ -52,6 +54,7 @@
 - **Audience `outdated_devices`:** `create_announcement_campaign_snapshot` picks active devices below their platform's active `app_versions` row. Unreadable versions are left out. It does not use the targeted-push settings, because those exist to protect the in-app inbox and this audience never writes to it. Migration `20261231160000_outdated_device_push.sql` must follow `20261231140000`.
 - **Batches:** One confirmation sends at most 100 devices. The composer says how many are left; **Resume unsent devices** on the campaign report sends the next batch.
 - **Version recheck:** `send-announcement` skips a device that reached the latest version after the preview (`already_updated`). The recorded version can still lag an upgrade by up to 24 hours, so a few upgraded phones may be reminded.
+- **Release gap:** If a platform has no active release when sending, its devices stay unsent and can be resumed later.
 - **Repeat warning:** The preview warns, without blocking, when an update reminder was sent in the last 7 days, and says to resume it if devices are still unsent.
 - **Receipts:** `check-push-receipts` reads Expo's receipts for accepted pushes aged 15 minutes to 24 hours and stores `receipt_status` on `announcement_deliveries`. `DeviceNotRegistered` turns the device off unless it has been seen since the push. Migration `20261231170000_push_receipts.sql` schedules it every 30 minutes; **Check delivery now** on the campaign report does the same by hand. Receipts confirm that Apple or Google took the message, not that it was shown.
 - **Cron prerequisite:** The job needs the vault secrets `project_url` and `cron_secret`. Neither existed in production on 2027-01-01 (read-only check), so `subscription-janitor-report` is also recorded as succeeded while doing nothing.

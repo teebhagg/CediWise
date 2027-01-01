@@ -111,6 +111,10 @@ export default async function UserDetailPage({
   const timeline = await listCustomerTimeline(admin, {
     userId: user.id,
     email: getEmailContact({ email: user.email ?? null }),
+  }).catch((error) => {
+    // The rest of the profile must stay usable.
+    console.error("Could not load the customer history", error);
+    return null;
   });
 
   const p = profile as Record<string, unknown> | null;
@@ -180,7 +184,7 @@ export default async function UserDetailPage({
         </div>
       </div>
 
-      <CustomerTimeline {...timeline} />
+      <CustomerTimeline timeline={timeline} />
 
       {announcementsEnabled && (
         <Card>

@@ -101,6 +101,8 @@ describe("AnnouncementComposer", () => {
     expect(confirmAnnouncementCampaign).not.toHaveBeenCalled();
     fireEvent.click(await screen.findByRole("button", { name: "Confirm and send to 368 devices" }));
     expect(await screen.findByRole("status")).toHaveTextContent("268 still to send");
+    // The rest is resumed from the campaign. A second confirmation would have no counts to report.
+    expect(screen.getByRole("button", { name: "Confirm and send to 368 devices" })).toBeDisabled();
   });
 
   it("warns when a reminder went out recently, without blocking the send", async () => {

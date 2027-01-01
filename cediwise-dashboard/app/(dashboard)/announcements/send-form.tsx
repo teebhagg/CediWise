@@ -61,6 +61,8 @@ export function AnnouncementComposer({
   const [previewAudienceLoading, setPreviewAudienceLoading] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [confirmLoading, setConfirmLoading] = useState(false);
+  // Sending has started, so the rest is resumed from the campaign and not confirmed again.
+  const [started, setStarted] = useState(false);
   const [expiredPreviewCampaignId, setExpiredPreviewCampaignId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -166,6 +168,7 @@ export function AnnouncementComposer({
     previewRequestRevision.current += 1;
     setPreviewLoading(false);
     setPreview(null);
+    setStarted(false);
     setPreviewAudience(null);
     setPreviewAudiencePage(1);
     setExpiredPreviewCampaignId(null);
@@ -185,6 +188,7 @@ export function AnnouncementComposer({
     if (preview) {
       previewKey.current = null;
       setPreview(null);
+      setStarted(false);
     }
     setError(null);
     setStatusMessage(null);
@@ -221,7 +225,7 @@ export function AnnouncementComposer({
   }
 
   async function handleConfirm() {
-    if (!preview?.campaignId || !preview.canConfirm || previewExpired) return;
+    if (!preview?.campaignId || !preview.canConfirm || previewExpired || started) return;
     setConfirmLoading(true);
     setError(null);
     setStatusMessage(null);
@@ -234,8 +238,13 @@ export function AnnouncementComposer({
         } else {
           setStatusMessage(result.error);
         }
+      } else if (result.accepted === undefined) {
+        // Already confirmed once, for example when the first answer was lost.
+        setStarted(true);
+        setStatusMessage(`Campaign status: ${result.status}. Open it in Recent campaigns to see the results.`);
       } else {
-        const providerAccepted = result.accepted ?? 0;
+        setStarted(true);
+        const providerAccepted = result.accepted;
         const parts = [`Campaign status: ${result.status}.`, `Provider accepted ${providerAccepted} device${providerAccepted === 1 ? "" : "s"}.`];
         if (result.rejected) parts.push(`${result.rejected} rejected.`);
         if (result.skipped) parts.push(`${result.skipped} skipped.`);
@@ -521,7 +530,7 @@ export function AnnouncementComposer({
               <Button
                 type="button"
                 onClick={handleConfirm}
-                disabled={!preview.canConfirm || previewExpired || confirmLoading || previewLoading || previewAudienceLoading || (preview.audienceType === "selected_group" && !previewAudience)}
+                disabled={!preview.canConfirm || previewExpired || started || confirmLoading || previewLoading || previewAudienceLoading || (preview.audienceType === "selected_group" && !previewAudience)}
               >
                 {confirmLoading ? "Queueing…" : `Confirm and send to ${preview.eligibleDeviceCount} devices`}
               </Button>

@@ -106,20 +106,11 @@ export async function markSupportCaseWaiting(
   actorUserId: string,
   requestKey: string,
 ): Promise<boolean> {
-  const { data, error } = await admin
-    .from("support_cases").select("status,reason_code").eq("id", caseId)
-    .maybeSingle<{ status: string; reason_code: string }>();
-  if (error || !data) {
-    console.error("Could not read the support case after a reply", error);
-    return false;
-  }
-  if (data.status !== "open" && data.status !== "in_progress") return data.status === "waiting";
-  const { error: updateError } = await admin.rpc("admin_update_support_case", {
+  const { data, error } = await admin.rpc("admin_mark_support_case_waiting", {
     p_case_id: caseId,
-    p_changes: { status: "waiting", requestKey },
-    p_reason_code: data.reason_code,
     p_actor_user_id: actorUserId,
+    p_request_key: requestKey,
   });
-  if (updateError) console.error("Could not move the support case to waiting", updateError);
-  return !updateError;
+  if (error) console.error("Could not move the support case to waiting", error);
+  return !error && data === true;
 }

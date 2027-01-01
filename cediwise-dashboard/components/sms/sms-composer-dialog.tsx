@@ -111,6 +111,7 @@ export function SmsComposerDialog({
       });
 
       created = true;
+      if (result.stopped) throw new Error("Sending stopped");
 
       let { successCount, failureCount, remaining } = result;
       while (remaining > 0) {

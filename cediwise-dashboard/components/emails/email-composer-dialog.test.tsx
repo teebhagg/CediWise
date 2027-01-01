@@ -44,6 +44,15 @@ describe("EmailComposerDialog", () => {
     expect(screen.queryByRole("button", { name: /send/i })).not.toBeInTheDocument();
   });
 
+  it("offers no second send when the first batch stops", async () => {
+    queueEmailCampaign.mockResolvedValue({ campaignId: "c1", queued: 3, failed: 0, remaining: 0, skipped: 0, stopped: true });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and send" }));
+    expect(await screen.findByText(/stopped part-way/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /send/i })).not.toBeInTheDocument();
+  });
+
   it("sends a case reply without needing the address in the browser", async () => {
     queueEmailCampaign.mockResolvedValue({ campaignId: "c1", queued: 1, failed: 0, remaining: 0, skipped: 0, caseMovedToWaiting: true });
     open({ audienceType: "single", source: "support_case", supportCaseId: "case-1", recipients: [], recipientLabel: "Ama · a***@example.test" });

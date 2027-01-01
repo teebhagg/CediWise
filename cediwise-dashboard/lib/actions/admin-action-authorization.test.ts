@@ -167,7 +167,7 @@ const adminCommunicationResults: Record<string, unknown> = {
   "email campaign queue": { campaignId: expect.any(String), queued: 1, failed: 0, remaining: 0, skipped: 0 },
   "email campaign detail": null,
   "email campaign contacts": [],
-  "email campaign resume": { attempted: 0, failed: 0, remaining: 0, skipped: 0 },
+  "email campaign resume": { attempted: 0, failed: 0, remaining: 0, skipped: 0, undelivered: 0 },
   "SMS campaign resume": { successCount: 0, failureCount: 0, remaining: 0 },
   "email campaigns": { data: [expect.objectContaining({ id: EXISTING_ID })], total: 1 },
   "email recipients": { data: [], total: 0 },
@@ -205,6 +205,7 @@ function makeSuccessfulAdminClient() {
         }),
       },
     },
+    rpc: fake.rpc,
     from: vi.fn((table: string) => {
       if (/^(email|sms)_(campaigns|recipients)$/.test(table)) return fake.from(table);
       if (table === "feedback") {

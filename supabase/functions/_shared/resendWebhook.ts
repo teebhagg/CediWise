@@ -78,25 +78,57 @@ export function isAutomaticEmail(headers: Record<string, unknown> | null | undef
 }
 
 export function displayNameFromHeader(from: string | null): string | null {
-  const name = /^\s*"?([^"<]*?)"?\s*</.exec(from ?? "")?.[1]?.trim();
+  const name = /^\s*"?([^"<]*?)"?\s*</.exec((from ?? "").slice(0, 1_000))?.[1]?.trim();
   return name && !name.includes("@") ? name : null;
 }
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
 
-/** Plain text for emails sent without a text part. The HTML itself is never stored. */
+/** Text Postgres can store: no NUL characters, and no half of a split emoji. */
+export function storableText(value: string, maxLength: number): string {
+  return value.replaceAll("\u0000", "").slice(0, maxLength).replace(/[\uD800-\uDBFF]$/, "").toWellFormed();
+}
+
+// Far more markup than 50,000 characters of visible text needs.
+const MAX_HTML_LENGTH = 1_000_000;
+
+/** Removes style, script, head and title blocks. Each part of the input is read once per tag name. */
+function removeHiddenBlocks(html: string): string {
+  const opening = /<(style|script|head|title)\b/gi;
+  const neverClosed = new Set<string>();
+  let result = "";
+  let position = 0;
+  for (let match = opening.exec(html); match; match = opening.exec(html)) {
+    const name = match[1].toLowerCase();
+    if (neverClosed.has(name)) continue;
+    const closing = new RegExp(`</${name}\\s*>`, "gi");
+    closing.lastIndex = opening.lastIndex;
+    if (!closing.exec(html)) {
+      neverClosed.add(name);
+      continue;
+    }
+    result += html.slice(position, match.index);
+    position = opening.lastIndex = closing.lastIndex;
+  }
+  return result + html.slice(position);
+}
+
+/**
+ * Plain text for emails sent without a text part. The HTML itself is never stored.
+ * Strangers choose this input, so no pattern may rescan it: that is why tags exclude `<`.
+ */
 export function htmlToPlainText(html: string): string {
-  return html
-    .replace(/<(style|script|head|title)\b[\s\S]*?<\/\1\s*>/gi, "")
+  return removeHiddenBlocks(html.slice(0, MAX_HTML_LENGTH))
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|div|h[1-6]|li|tr|blockquote)\s*>/gi, "\n")
-    .replace(/<[^>]*>/g, "")
+    .replace(/<[^<>]*>/g, "")
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (match, entity: string) => {
       if (entity[0] !== "#") return ENTITIES[entity.toLowerCase()] ?? match;
       const code = /^#x/i.test(entity) ? Number.parseInt(entity.slice(2), 16) : Number(entity.slice(1));
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : "";
+      const isCharacter = code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code <= 0xdfff);
+      return isCharacter ? String.fromCodePoint(code) : "";
     })
-    .replace(/[ \t]+\n/g, "\n")
+    .split("\n").map((line) => line.trimEnd()).join("\n")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

@@ -10,11 +10,14 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { NoteForm } from "./note-form";
 
-export default async function SupportCasePage({ params }: { params: Promise<{ caseId: string }> }) {
+export default async function SupportCasePage({ params, searchParams }: {
+  params: Promise<{ caseId: string }>;
+  searchParams: Promise<{ show?: string }>;
+}) {
   const { caseId } = await params;
-  const detail = await getSupportCaseDetail(caseId);
+  const detail = await getSupportCaseDetail(caseId, Number((await searchParams).show) || undefined);
   if (!detail) notFound();
-  const { supportCase, replyTo, blockedReason, original, notes, emails, received } = detail;
+  const { supportCase, replyTo, blockedReason, original, notes, emails, received, hasOlder, nextShow } = detail;
   const conversation = [
     ...received.map((email) => ({ at: email.received_at, received: email, sent: null })),
     ...emails.map((email) => ({ at: email.created_at, received: null, sent: email })),
@@ -133,6 +136,13 @@ export default async function SupportCasePage({ params }: { params: Promise<{ ca
           </CardContent>
         </Card>
       </div>
+      {hasOlder ? (
+        <p className="text-center text-sm">
+          {nextShow
+            ? <Link href={`/support-cases/${supportCase.id}?show=${nextShow}`} scroll={false} className="underline underline-offset-4">Show older emails and notes</Link>
+            : "Older emails and notes are not shown."}
+        </p>
+      ) : null}
     </div>
   );
 }

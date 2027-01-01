@@ -24,7 +24,7 @@ import { ArrowLeft01Icon, ArrowRight01Icon, UserSearch01Icon } from "@hugeicons/
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUserSelection } from "./selection-store";
 
 interface UsersTableProps {
@@ -60,6 +60,7 @@ export function UsersTable({
   const [search, setSearch] = useState(filters.search ?? "");
   const { selected, add, remove, clear } = useUserSelection();
   const [selectingAll, setSelectingAll] = useState(false);
+  const selectAllRequest = useRef(0);
   const [selectionError, setSelectionError] = useState<string | null>(null);
 
   const updateParams = useCallback(function updateParams(
@@ -172,15 +173,26 @@ export function UsersTable({
   }
 
   async function selectAllMatching() {
+    const request = ++selectAllRequest.current;
     setSelectionError(null);
     setSelectingAll(true);
     try {
-      add(await listMatchingUserContacts(filters));
+      const contacts = await listMatchingUserContacts(filters);
+      if (request === selectAllRequest.current) add(contacts);
     } catch (cause) {
-      setSelectionError(cause instanceof Error ? cause.message : "Could not select everyone matching.");
+      if (request === selectAllRequest.current) {
+        setSelectionError(cause instanceof Error ? cause.message : "Could not select everyone matching.");
+      }
     } finally {
-      setSelectingAll(false);
+      if (request === selectAllRequest.current) setSelectingAll(false);
     }
+  }
+
+  function clearSelection() {
+    // A lookup still running must not bring the selection back.
+    selectAllRequest.current += 1;
+    setSelectingAll(false);
+    clear();
   }
 
   return (
@@ -220,7 +232,7 @@ export function UsersTable({
                 Send Push
               </Button>
             ) : null}
-            <Button variant="ghost" size="sm" onClick={clear}>
+            <Button variant="ghost" size="sm" onClick={clearSelection}>
               Clear
             </Button>
           </div>

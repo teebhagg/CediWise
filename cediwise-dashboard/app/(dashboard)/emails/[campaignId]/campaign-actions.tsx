@@ -27,12 +27,10 @@ export function CampaignActions({
     setRunning(true);
     try {
       let result = await resumeEmailCampaign(campaignId, retryFailed);
-      let failures = result.failed;
       const attempted = result.attempted;
       while (result.remaining > 0) {
         const previous = result.remaining;
         result = await resumeEmailCampaign(campaignId);
-        failures += result.failed;
         if (result.remaining >= previous) break;
       }
       if (retryFailed && attempted === 0) {
@@ -40,7 +38,7 @@ export function CampaignActions({
       } else if (result.remaining > 0) {
         setMessage(`${result.remaining} still waiting. Try again.`);
       } else {
-        setMessage(failures > 0 ? `${failures} failed. See the reasons below.` : "Finished sending.");
+        setMessage(result.undelivered > 0 ? `${result.undelivered} not delivered. See the reasons below.` : "Finished sending.");
       }
     } catch (cause) {
       setMessage(cause instanceof Error ? cause.message : "Could not continue this email.");

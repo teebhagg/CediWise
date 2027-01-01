@@ -12,12 +12,22 @@ jest.mock("@/utils/supabase", () => ({
   supabase: {
     auth: { getSession: async () => ({ data: { session: { user: { id: mockSession } } }, error: null }) },
     from: (table: string) => {
+      let after = "";
+      let limit = 1000; // The API never returns more than this.
+      const answer = (): Reply => {
+        const reply = mockRows[table] ?? { data: [], error: null };
+        if (!Array.isArray(reply.data)) return reply;
+        const rows = (reply.data as { id: string }[]).filter(({ id }) => id > after);
+        return { ...reply, data: rows.slice(0, limit) };
+      };
       const query: Record<string, unknown> = {
+        gt: (_column: string, id: string) => { after = id; return query; },
+        limit: (count: number) => { limit = Math.min(limit, count); return query; },
         upsert: async (row: Record<string, unknown>) => { upserts.push(row); return mockUpsertReply; },
         then: (done: (reply: Reply) => unknown, fail: (e: unknown) => unknown) =>
-          Promise.resolve(mockRows[table] ?? { data: [], error: null }).then(done, fail),
+          Promise.resolve(answer()).then(done, fail),
       };
-      for (const name of ["select", "eq", "gte", "or"]) query[name] = () => query;
+      for (const name of ["select", "eq", "gte", "or", "order"]) query[name] = () => query;
       return query;
     },
   },
@@ -102,6 +112,19 @@ it("reads older entries, and clears everything for a deleted account", async () 
   expect(store().entries).toEqual([{ id: "t", amount: 300, cycleId: "c", occurredAt: "2027-01-12T09:00:00Z" }]);
   await clearMoneyProjectsForDeletedAccount("user-a");
   expect((await AsyncStorage.getAllKeys()).filter((key) => key.includes("money_project"))).toEqual([]);
+});
+
+it.each([500, 1_000, 2_345])("reads all %i rent entries, past the API's row limit", async (count) => {
+  await store().init("user-a");
+  mockRows = {
+    money_projects: { data: [{ id: "p", status: "active", monthly_rent: 500, advance_months: 6, saved_before: 0, due_date: "2027-09-10", started_at: "2027-01-10T09:00:00Z" }], error: null },
+    budget_transactions: { data: Array.from({ length: count }, (_, index) => ({
+      id: String(index).padStart(6, "0"), amount: "2.00", cycle_id: "c", occurred_at: "2027-01-12T09:00:00Z",
+    })), error: null },
+  };
+  await store().refresh();
+  expect(new Set(store().entries.map(({ id }) => id)).size).toBe(count);
+  expect(store().entries).toHaveLength(count);
 });
 
 it("keeps the same refresh function after new data arrives, so a screen can refresh on focus without looping", async () => {

@@ -23,6 +23,8 @@ export type RentProject = {
 
 const DOMAIN = "money_project";
 const READ_TIMEOUT_MS = 10_000;
+// Below the API's limit of 1,000 rows, which cuts longer answers short without an error.
+const PAGE_SIZE = 500;
 const cacheKey = (userId: string) => `@cediwise_money_project:${userId}`;
 
 type ProjectMutation = OutboxMutation & { domain: typeof DOMAIN; kind: "save_money_project"; payload: RentProject };
@@ -105,16 +107,21 @@ async function fetchEntries(userId: string, startedAt: string): Promise<RentEntr
   if (categories.error) throw categories.error;
   const orphaned = `and(category_id.is.null,note.eq."${RENT_CATEGORY_NAME}")`;
   const ids = (categories.data ?? []).map((row) => String(row.id));
-  const { data, error } = await withReadTimeout(
-    supabase.from("budget_transactions").select("id, amount, cycle_id, occurred_at")
+  const entries: RentEntry[] = [];
+  for (;;) {
+    let page = supabase.from("budget_transactions").select("id, amount, cycle_id, occurred_at")
       .eq("user_id", userId).eq("bucket", "savings").gte("occurred_at", startedAt)
-      .or(ids.length > 0 ? `category_id.in.(${ids.join(",")}),${orphaned}` : orphaned),
-    READ_TIMEOUT_MS,
-  );
-  if (error) throw error;
-  return (data ?? []).map((row) => ({
-    id: String(row.id), amount: Number(row.amount), cycleId: String(row.cycle_id), occurredAt: String(row.occurred_at),
-  }));
+      .or(ids.length > 0 ? `category_id.in.(${ids.join(",")}),${orphaned}` : orphaned);
+    // Continue after the last id, so an entry deleted meanwhile cannot make the next page skip one.
+    const last = entries.at(-1);
+    if (last) page = page.gt("id", last.id);
+    const { data, error } = await withReadTimeout(page.order("id").limit(PAGE_SIZE), READ_TIMEOUT_MS);
+    if (error) throw error;
+    entries.push(...(data ?? []).map((row) => ({
+      id: String(row.id), amount: Number(row.amount), cycleId: String(row.cycle_id), occurredAt: String(row.occurred_at),
+    })));
+    if ((data ?? []).length < PAGE_SIZE) return entries;
+  }
 }
 
 type MoneyProjectsStore = {

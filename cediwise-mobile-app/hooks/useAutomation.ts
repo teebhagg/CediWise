@@ -16,6 +16,7 @@ import { listAutomaticChanges } from "@/utils/automaticChanges";
 import { recapReminder } from "@/utils/autopilot";
 import { autoLogStep, billEntry, billReminders, findDueBills, type DueBill } from "@/utils/billSchedule";
 import { undoCycleRollover, type CycleRollover } from "@/utils/budgetCycleAutoRollover";
+import { ensureTransactionDeleted } from "@/utils/budgetMutationRecovery";
 import { toLocalDateYmd } from "@/utils/recurringHelpers";
 import { reportError } from "@/utils/telemetry";
 
@@ -147,7 +148,8 @@ export function useAutomationUndo() {
       ]);
     }, "Your Savings total is back to what it was."),
     undoBill: (bill: LoggedBill) => run(async () => {
-      if (useBudgetStore.getState().state?.transactions.some(({ id }) => id === bill.id)) await deleteTransaction(bill.id);
+      // The entry may be older than what this phone keeps, or not loaded yet, so the account is checked too.
+      await ensureTransactionDeleted(bill.id, useBudgetStore.getState().queue?.items ?? [], deleteTransaction);
       useAutomationStore.getState().save((saved) => ({
         loggedBills: saved.loggedBills.map((old) => (old.id === bill.id ? { ...old, undone: true } : old)),
       }));

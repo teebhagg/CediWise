@@ -1,9 +1,65 @@
 # CW-ADM-03 — Admin communications and campaigns
 
-**Last reviewed:** 2026-12-11
+**Last reviewed:** 2027-01-01
 **Evidence status:** Local source includes the approved push campaign workflow described below, and scoped auth tests reject non-admin email/SMS and push actions before privileged access. The recipient-membership migration is in the local migration ledger; runtime RLS remains unverified. The local admin UI was checked for email preview/validation, empty notifications and announcement reports; a PostgreSQL UUID validation defect in announcement reports was fixed and tested. This work is not deployed. Provider credentials, actual provider acceptance, device display and deployed reachability were not validated.
 
+## Email, SMS and customer support (2026-12-31)
+
+**Verified locally** against a separate throwaway Supabase stack with a fake email provider. Not deployed, not applied to any existing database, and no real email or SMS was sent. The SMS changes are covered by unit tests only.
+
+- **Audiences:** Selections on the Users page persist across pages and filters (`users/selection-store.ts`). "Select all matching" loads up to 1,000 contacts for the active filters (`listMatchingUserContacts`). Bulk sends ask for confirmation with the recipient count; SMS also shows an approximate billed-message count.
+- **Batches:** `send-email-campaign` and `lib/actions/sms.ts` stop after about 40 seconds and report who is still waiting. The composer continues automatically; an interrupted send is continued from `/emails/[campaignId]` or `/sms`.
+- **Duplicate protection:** Each recipient is claimed before sending. Email also uses a Resend idempotency key, which Resend keeps for 24 hours, so failures with an unknown outcome are retried only within 23 hours. AgooSMS has no such protection, so unknown SMS outcomes are never resent.
+- **Email history:** `/emails/[campaignId]` shows content, per-recipient status, Retry failed, and Email these people again. The last excludes bounced, complained and suppressed recipients, and is refused for newsletters.
+- **Newsletter defect fixed:** `validateInput` dropped `newsletterSubscriberId`, which removed the unsubscribe link and skipped the last-minute unsubscribe check. Newsletter sends now require `NEWSLETTER_UNSUBSCRIBE_SECRET` on the Edge Function, matching the website's value.
+- **Replies:** Support-case and website-report replies resolve the recipient on the server. A successful reply moves an open or in-progress case to waiting.
+- **Still open:** Ordinary bulk email and SMS have no opt-out link or consent record.
+
+### Customer replies, bounces and complaints (2026-12-31)
+
+**Verified locally** with signed test webhooks and a fake provider. Not deployed. No DNS record, Resend setting or secret was changed, and real mail has not been received.
+
+- **Receiving:** `supabase/functions/resend-webhook` checks Resend's signature, then handles `email.received`, `email.bounced`, `email.complained`, `email.suppressed`, `email.failed`, `suppression.added` and `suppression.removed`. Repeated events are harmless.
+- **Routing:** With `EMAIL_REPLY_DOMAIN` set, each outgoing email has its own `reply+<recipient id>@<domain>` address. `support@<domain>` also opens cases. Other addresses at that domain are ignored. Without the variable, replies go to `EMAIL_REPLY_TO` as before.
+- **Filing:** A reply joins the case it answers, otherwise the customer's latest case that is not closed, otherwise a new case. It reopens waiting and resolved cases. Automatic replies never open or reopen a case.
+- **Sender checks:** A sender is linked to an account only through a private reply address or a DMARC pass. The case shows a warning for unverified senders and for replies from a different address. Case replies always go to the original contact.
+- **Content:** Only plain text (up to 50,000 characters) and attachment names are stored. Attachments are opened in Resend.
+- **Blocked addresses:** Permanent bounces, complaints and Resend suppressions are kept in `email_suppressions` and skipped by the sender. Removing a suppression in Resend unblocks the address here.
+- **Retention:** Replies are deleted with the case (12 months after closure) or when the linked account is deleted. Automatic messages without a case are deleted after 30 days. Replies from people without a linked account, and blocked addresses, are not removed by account deletion.
+
+**Release order:** migrations `20261231120000` and `20261231130000`, then the `send-email-campaign` and `resend-webhook` functions, then the dashboard, then the Resend setup below.
+
+**Resend setup:**
+
+1. Add a subdomain such as `reply.cediwise.app` in Resend, enable receiving, and add the MX record it shows. Do not add it to `cediwise.app` itself, which receives mail through Zoho.
+2. Create a webhook to `https://<project>.supabase.co/functions/v1/resend-webhook` with the seven events above.
+3. Set the function secrets `RESEND_WEBHOOK_SECRET` (from that webhook) and `EMAIL_REPLY_DOMAIN`. `RESEND_API_KEY` must be allowed to read received emails; a sending-only key is not enough.
+4. Send a test email, reply to it, and confirm it appears in `/inbox`. Set `EMAIL_REPLY_DOMAIN` only once the MX record is verified, or replies will be lost.
+
 ## Push campaign implementation status
+
+**Update 2026-12-31, verified locally on a throwaway stack with a fake push provider (not deployed, no physical device):**
+
+- **Defect fixed:** `create_announcement_campaign_snapshot` failed for every audience (all, single user, selected group) with `column reference "campaign_id" is ambiguous`. Migration `20261231140000_fix_announcement_snapshot_ambiguity.sql` replaces it. Any database that has `20261029175915` without this fix cannot prepare or send a push. Covered by 9 pgTAP assertions.
+- **Users page:** Selected users can be sent a push. **Send Push** opens the announcement composer with those people already chosen; preview and confirmation are still required. The button is hidden while targeted push is off (`lib/announcements/targeting.ts`).
+- **Customer history:** Profiles list single-user and selected-group pushes, with "Read in the app" once the customer opens them. Broadcasts to everyone, and group sends the customer was not eligible for, are left out.
+- **Checked end to end:** three users selected, two eligible, exactly two provider calls; an account on app version 0.3.2 was excluded.
+- `send-announcement` skips every device unless its `EXPO_ACCESS_TOKEN` secret is set.
+
+**Update 2027-01-01, update reminders (verified locally the same way; not deployed):**
+
+- **Versions in use:** `/app-updates` counts active `push_devices` per app version and platform against each platform's latest version (`lib/app-version-usage.ts`). People who never allowed notifications are not counted, and removed apps stay until a push receipt reports them.
+- **Audience `outdated_devices`:** `create_announcement_campaign_snapshot` picks active devices below their platform's active `app_versions` row. Unreadable versions are left out. It does not use the targeted-push settings, because those exist to protect the in-app inbox and this audience never writes to it. Migration `20261231160000_outdated_device_push.sql` must follow `20261231140000`.
+- **Batches:** One confirmation sends at most 100 devices. The composer says how many are left; **Resume unsent devices** on the campaign report sends the next batch.
+- **Version recheck:** `send-announcement` skips a device that reached the latest version after the preview (`already_updated`). The recorded version can still lag an upgrade by up to 24 hours, so a few upgraded phones may be reminded.
+- **Repeat warning:** The preview warns, without blocking, when an update reminder was sent in the last 7 days, and says to resume it if devices are still unsent.
+- **Receipts:** `check-push-receipts` reads Expo's receipts for accepted pushes aged 15 minutes to 24 hours and stores `receipt_status` on `announcement_deliveries`. `DeviceNotRegistered` turns the device off unless it has been seen since the push. Migration `20261231170000_push_receipts.sql` schedules it every 30 minutes; **Check delivery now** on the campaign report does the same by hand. Receipts confirm that Apple or Google took the message, not that it was shown.
+- **Cron prerequisite:** The job needs the vault secrets `project_url` and `cron_secret`. Neither existed in production on 2027-01-01 (read-only check), so `subscription-janitor-report` is also recorded as succeeded while doing nothing.
+- **Release order:** migrations `20261231140000`, `20261231160000`, `20261231170000`, `20261231180000`; then `send-announcement` and `check-push-receipts`; then the dashboard, whose campaign report and customer profiles read the new columns and table.
+- **What a phone records:** `syncExpoPushToken` writes `push_devices.app_version` in place, at most once every 24 hours and only with notification permission. The previous version is overwritten there.
+- **Upgrade history:** A trigger on `push_devices` writes each version change to `app_version_changes` (migration `20261231180000_app_version_history.sql`), and customer profiles show it in Customer history. It starts on the day it is deployed and dates a change by when the phone reported it. An app reinstalled with a new push token counts as a new device, so that upgrade is not recorded. Rows are deleted with the account. Covered by 8 pgTAP assertions.
+- **Observed in production (read-only, 2027-01-01):** `20261029175915` is applied and its function body matches the defective version, so no push can be prepared until `20261231140000` is applied. 370 of 372 active devices were below the latest version, 0.4.1; 29 of those were seen in the previous 30 days.
+- **Checks:** 12 pgTAP assertions; end to end, 132 of 135 devices were outdated and each received exactly one push over two batches. Receipts, the version recheck and the repeat warning were checked end to end with a fake Expo service.
 
 **Verified in local source:** The announcements dashboard supports broadcast, manually selected users and one-time filter snapshots. The composer requires a server-created, 15-minute preview before confirmation; selection and filters are validated again server-side. Selected groups are capped at 1,000 candidate users, and only active devices on or above the configured minimum app version are included. Each user must have at least one eligible active registered device to enter the group inbox audience.
 

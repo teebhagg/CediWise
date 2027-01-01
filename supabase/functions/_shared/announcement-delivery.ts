@@ -117,6 +117,20 @@ export function classifyExpoResponse(
   });
 }
 
+const APP_VERSION = /^\d{1,6}(?:\.\d{1,6}){0,3}$/;
+
+/** Missing parts count as zero, as in the database's app_version_parts: 1 equals 1.0.0. */
+export function isVersionAtLeast(version: string | null, minimum: string): boolean {
+  if (!version || !APP_VERSION.test(version) || !APP_VERSION.test(minimum)) return false;
+  const left = version.split(".").map(Number);
+  const right = minimum.split(".").map(Number);
+  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
+    const difference = (left[index] ?? 0) - (right[index] ?? 0);
+    if (difference !== 0) return difference > 0;
+  }
+  return true;
+}
+
 /** Expo suggests waiting 15 minutes, and deletes receipts after 24 hours. */
 export const RECEIPT_MIN_AGE_MS = 15 * 60 * 1000;
 export const RECEIPT_MAX_AGE_MS = 24 * 60 * 60 * 1000;

@@ -6,6 +6,7 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   classifyExpoResponse,
   isSafeToResumeAnnouncementDelivery,
+  isVersionAtLeast,
   summarizeAnnouncementDeliveries,
   shouldCreateLegacyAnnouncementSnapshot,
   prepareAnnouncementDeliveryUpdate,
@@ -296,19 +297,6 @@ class AmbiguousDeliveryClaimError extends Error {}
 
 function targetedPushReady() {
   return TARGETED_PUSH_ENABLED && /^\d+(?:\.\d+){1,3}$/.test(TARGETED_MINIMUM_VERSION);
-}
-
-function isVersionAtLeast(version: string | null, minimum: string) {
-  if (!version || !/^\d+(?:\.\d+){1,3}$/.test(version) || !/^\d+(?:\.\d+){1,3}$/.test(minimum)) return false;
-  const left = version.split(".").map(Number);
-  const right = minimum.split(".").map(Number);
-  for (let index = 0; index < Math.max(left.length, right.length); index += 1) {
-    const a = left[index] ?? 0;
-    const b = right[index] ?? 0;
-    if (a > b) return true;
-    if (a < b) return false;
-  }
-  return true;
 }
 
 function isLocalDeepLink(value: string | null): value is string {

@@ -4,6 +4,7 @@ import {
   classifyExpoResponse,
   isSafeToResumeAnnouncementDelivery,
   isCanonicalAnnouncementCampaignId,
+  isVersionAtLeast,
   claimAnnouncementRowsSequentially,
   prepareAnnouncementDeliveryUpdate,
   selectClaimedAnnouncementRows,
@@ -69,6 +70,20 @@ describe("Expo receipts", () => {
 
   it("rejects an unreadable response instead of treating every receipt as missing", () => {
     expect(() => classifyExpoReceipts({ errors: [{ code: "UNAUTHORIZED" }] })).toThrow();
+  });
+});
+
+describe("app version comparison", () => {
+  it.each([
+    ["1.0", "1", true],
+    ["1", "1.0.0", true],
+    ["0.10.0", "0.9.9", true],
+    ["0.4.0", "0.4.1", false],
+    ["0.9", "1", false],
+    ["beta", "1", false],
+    [null, "1", false],
+  ])("%s is at least %s: %s", (version, minimum, expected) => {
+    expect(isVersionAtLeast(version, minimum)).toBe(expected);
   });
 });
 

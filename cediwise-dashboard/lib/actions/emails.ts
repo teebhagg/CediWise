@@ -510,14 +510,18 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
  * recipients go back in the queue first; people already emailed never do.
  */
 export async function resumeEmailCampaign(campaignId: string, retryFailed = false) {
-  await requireAdminUser();
+  const user = await requireAdminUser();
   if (!UUID_PATTERN.test(campaignId)) throw new Error("Campaign not found");
   const admin = createAdminClient();
   const { data: campaign, error } = await admin
     .from("email_campaigns")
-    .select("id,status")
+    .select("id,status,source_support_case_id")
     .eq("id", campaignId)
-    .maybeSingle<{ id: string; status: EmailCampaignRow["status"] }>();
+    .maybeSingle<{
+      id: string;
+      status: EmailCampaignRow["status"];
+      source_support_case_id: string | null;
+    }>();
   if (error) throw new Error(error.message);
   if (!campaign) throw new Error("Campaign not found");
 
@@ -554,6 +558,15 @@ export async function resumeEmailCampaign(campaignId: string, retryFailed = fals
   if (statusError) throw new Error(statusError.message);
 
   const result = await dispatchEmailCampaign(admin, campaignId);
+
+  // As after a first send: once the reply has gone out, the case waits on the customer.
+  const supportCaseId = campaign.source_support_case_id;
+  if (supportCaseId && count && result.failed + result.skipped + result.remaining === 0) {
+    await markSupportCaseWaiting(admin, supportCaseId, user.id, campaignId);
+    revalidatePath("/support-cases");
+    revalidatePath(`/support-cases/${supportCaseId}`);
+  }
+
   revalidatePath("/emails");
   revalidatePath(`/emails/${campaignId}`);
   return { ...result, attempted: count ?? 0 };

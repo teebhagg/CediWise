@@ -132,6 +132,23 @@ describe("email campaigns", () => {
     expect(admin.tables.email_campaigns).toMatchObject([{ source_support_case_id: CASE }]);
   });
 
+  it.each([
+    ["moves the case to waiting once a retried reply is sent", 0, 1],
+    ["leaves the case alone when the retry fails again", 1, 0],
+  ])("%s", async (_label, failed, updates) => {
+    const { admin, rpc } = caseAdmin("open");
+    admin.tables.email_campaigns = [{ id: CAMPAIGN, status: "failed", source_support_case_id: CASE }];
+    admin.tables.email_recipients = [{ id: "r1", campaign_id: CAMPAIGN, delivery_status: "failed", error_code: "http_500" }];
+    fetchMock.mockResolvedValue(reply({ failed, remaining: 0 }));
+    await resumeEmailCampaign(CAMPAIGN, true);
+    expect(rpc).toHaveBeenCalledTimes(updates);
+    if (updates) {
+      expect(rpc).toHaveBeenCalledWith("admin_update_support_case", expect.objectContaining({
+        p_case_id: CASE, p_changes: { status: "waiting", requestKey: CAMPAIGN }, p_actor_user_id: "admin-1",
+      }));
+    }
+  });
+
   it("retries failures only, and skips old sends whose outcome is unknown", async () => {
     const old = "2026-01-01T00:00:00.000Z";
     const recipient = (id: string, delivery_status: string, error_code: string | null) =>

@@ -1,5 +1,5 @@
 import type { BudgetCategory, BudgetTransaction, RecurringExpense } from "@/types/budget";
-import { billEntry, billEntryId, billReminders, findDueBills } from "../billSchedule";
+import { autoLogStep, billEntry, billEntryId, billReminders, findDueBills } from "../billSchedule";
 
 const cycle = { id: "jan", startDate: "2027-01-01", endDate: "2027-01-31" };
 const bill = (over: Partial<RecurringExpense> = {}) => ({
@@ -14,6 +14,22 @@ const entry = (over: Partial<BudgetTransaction>) =>
   ({ id: "x", cycleId: "jan", bucket: "needs", categoryId: "rent-jan", amount: 500, occurredAt: "2027-01-05T10:00:00Z", ...over }) as BudgetTransaction;
 const find = (over: Partial<Parameters<typeof findDueBills>[0]> = {}) => findDueBills({
   bills: [bill()], categories, transactions: [], handled: new Set(), cycle, now: new Date(2027, 0, 5, 8), ...over,
+});
+
+describe("logging without asking", () => {
+  it.each([
+    [true, "complete", "log"], [true, "partial", "wait"], [true, "stale", "ask"], [true, "unverified", "ask"],
+    [true, undefined, "ask"], [false, "complete", "ask"],
+  ] as const)("fresh: %s, history: %s -> %s", (fresh, state, step) => {
+    expect(autoLogStep(fresh, state && { state })).toBe(step);
+  });
+
+  it("sees a payment made by hand only once its page has loaded", () => {
+    const paid = entry({ id: "by-hand", occurredAt: "2027-01-04T10:00:00Z" });
+    expect(find({ transactions: [] })).toHaveLength(1);
+    expect(autoLogStep(true, { state: "partial" })).toBe("wait");
+    expect(find({ transactions: [paid] })).toEqual([]);
+  });
 });
 
 describe("bills that are due", () => {

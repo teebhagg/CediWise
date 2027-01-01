@@ -7,7 +7,7 @@ import type { FinanceState } from "@/components/features/finance/FinanceHeaderSt
 import { useTierContext } from "@/contexts/TierContext";
 import { useAppToast } from "@/hooks/useAppToast";
 import { useAuth } from "@/hooks/useAuth";
-import { useAutomationUndo, useDueBills } from "@/hooks/useAutomation";
+import { useAutoLogStep, useAutomationUndo, useDueBills } from "@/hooks/useAutomation";
 import { useBudget } from "@/hooks/useBudget";
 import { useSmartTip } from "@/hooks/useSmartTip";
 import { useAutomationStore } from "@/stores/automationStore";
@@ -82,12 +82,13 @@ function useDueBillCards(paid: boolean): StackItem[] {
   const { user } = useAuth();
   const { addTransactions } = useBudget(user?.id);
   const { showSuccess, showError } = useAppToast();
-  const { autoLogBills, budgetFresh, save } = useAutomationStore();
+  const { autoLogBills, save } = useAutomationStore();
+  const step = useAutoLogStep();
   const { isLoading } = useTierContext();
   const due = useDueBills();
   const [saving, setSaving] = useState(false);
   // Switched to automatic, they are about to be logged. Offline, they can still be logged by hand.
-  if (isLoading || (paid && autoLogBills && budgetFresh)) return [];
+  if (isLoading || (paid && autoLogBills && step !== "ask")) return [];
 
   const settle = (id: string) => save((saved) => ({ handled: [...saved.handled, id] }));
   const log = async (item: DueBill) => {

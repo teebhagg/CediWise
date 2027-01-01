@@ -14,7 +14,7 @@ import { useVaultStore } from "@/stores/vaultStore";
 import type { RecurringExpense } from "@/types/budget";
 import { listAutomaticChanges } from "@/utils/automaticChanges";
 import { recapReminder } from "@/utils/autopilot";
-import { billEntry, billReminders, findDueBills, type DueBill } from "@/utils/billSchedule";
+import { autoLogStep, billEntry, billReminders, findDueBills, type DueBill } from "@/utils/billSchedule";
 import { undoCycleRollover, type CycleRollover } from "@/utils/budgetCycleAutoRollover";
 import { toLocalDateYmd } from "@/utils/recurringHelpers";
 import { reportError } from "@/utils/telemetry";
@@ -49,6 +49,14 @@ export function useDueBills(): DueBill[] {
   }, [ready, userId, user?.id, state, bills, handled, today]);
 }
 
+/** Whether due bills can be logged without asking. Only matters when automatic logging is on. */
+export function useAutoLogStep(): ReturnType<typeof autoLogStep> {
+  const { user } = useAuth();
+  const coverage = useBudgetStore((store) => (store.userId === user?.id ? store.state?.historyCoverage : undefined));
+  const budgetFresh = useAutomationStore((store) => store.budgetFresh);
+  return autoLogStep(budgetFresh, coverage);
+}
+
 let logging = false;
 
 /** Runs once for the whole app: keeps bill reminders current and logs bills when that is switched on. */
@@ -58,7 +66,8 @@ export function useBillAutomation(addTransactions: ReturnType<typeof useBudget>[
   const today = useToday();
   const due = useDueBills();
   const bills = useRecurringExpensesStore((store) => store.recurringExpenses);
-  const { ready, autoLogBills, budgetFresh, rollovers, loggedBills } = useAutomationStore();
+  const step = useAutoLogStep();
+  const { ready, autoLogBills, rollovers, loggedBills } = useAutomationStore();
   // Logging bills automatically is part of the paid plans, and false until the plan is known.
   const { canAccessBudget: paid } = useTierContext();
 
@@ -73,8 +82,8 @@ export function useBillAutomation(addTransactions: ReturnType<typeof useBudget>[
   }, [userId, ready, paid, rollovers, loggedBills, today]);
 
   useEffect(() => {
-    // An old copy of the budget could put the bill in the wrong cycle.
-    if (!paid || !autoLogBills || !budgetFresh || due.length === 0 || logging) return;
+    // An old or half-loaded budget could put the bill in the wrong cycle, or miss that it is already paid.
+    if (!paid || !autoLogBills || step !== "log" || due.length === 0 || logging) return;
     logging = true;
     void addTransactions(due.map(billEntry))
       .then(() => {
@@ -87,7 +96,7 @@ export function useBillAutomation(addTransactions: ReturnType<typeof useBudget>[
       })
       .catch((error) => reportError(error, { feature: "budget", operation: "auto_log_bills" }))
       .finally(() => { logging = false; });
-  }, [paid, autoLogBills, budgetFresh, due, addTransactions]);
+  }, [paid, autoLogBills, step, due, addTransactions]);
 }
 
 /** Replaces this phone's bill reminders, or removes them when there is nothing to remind about. */

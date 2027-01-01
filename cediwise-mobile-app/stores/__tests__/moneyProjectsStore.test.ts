@@ -103,3 +103,12 @@ it("reads older entries, and clears everything for a deleted account", async () 
   await clearMoneyProjectsForDeletedAccount("user-a");
   expect((await AsyncStorage.getAllKeys()).filter((key) => key.includes("money_project"))).toEqual([]);
 });
+
+it("keeps the same refresh function after new data arrives, so a screen can refresh on focus without looping", async () => {
+  const { refresh } = store();
+  await store().init("user-a");
+  const { entries } = store();
+  await refresh();
+  expect(store().entries).not.toBe(entries);
+  expect(store().refresh).toBe(refresh);
+});

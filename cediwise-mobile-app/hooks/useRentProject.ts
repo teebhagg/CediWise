@@ -21,7 +21,7 @@ export function useRentProject() {
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const { isConnected } = useConnectivity();
-  const { project, entries: serverEntries, ready, loadFailed, save } = useMoneyProjectsStore();
+  const { project, entries: serverEntries, ready, loadFailed, save, refresh } = useMoneyProjectsStore();
   const budget = useBudget(userId);
   const { state, activeCycle, queue, totals } = budget;
   const today = moment().format("YYYY-MM-DD");
@@ -108,7 +108,8 @@ export function useRentProject() {
   return {
     ready, loadFailed, project, plan, months, cycle, category, savedThisMonth, skippedThisMonth, answeredThisMonth,
     fitFor, sourceFor, today,
-    refresh: () => useMoneyProjectsStore.getState().refresh(),
+    /** The store's own function: the screen refreshes on focus, so a new one each render would never stop. */
+    refresh,
     /** Saves the plan, adding it to the budget first when a limit is given. */
     start: async (details: ProjectDetails, budgetChange: { limit: number; takeFrom: SavingsSource | null } | null) => {
       if (budgetChange) {

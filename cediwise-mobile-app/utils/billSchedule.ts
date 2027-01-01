@@ -1,4 +1,4 @@
-import type { BudgetCategory, BudgetCycle, BudgetTransaction, RecurringExpense } from "@/types/budget";
+import type { BudgetCategory, BudgetCycle, BudgetHistoryCoverage, BudgetTransaction, RecurringExpense } from "@/types/budget";
 import { addDateDays, getRecurringDates } from "@/utils/cashFlow";
 import { toLocalDateYmd } from "@/utils/recurringHelpers";
 
@@ -51,6 +51,16 @@ export function findDueBills({ bills, categories, transactions, handled, cycle, 
       return alreadyLogged ? [] : [{ id, bill, date, category }];
     });
   }).sort((a, b) => a.date.localeCompare(b.date) || a.bill.name.localeCompare(b.bill.name));
+}
+
+/**
+ * What may happen to a due bill when automatic logging is on. Entries load in pages, so a payment made
+ * by hand can still be missing until the history is complete. "wait": it is loading. "ask": it is not
+ * loading or did not finish, so only the person can say whether the bill is paid.
+ */
+export function autoLogStep(budgetFresh: boolean, coverage: Pick<BudgetHistoryCoverage, "state"> | null | undefined): "log" | "wait" | "ask" {
+  if (!budgetFresh) return "ask";
+  return coverage?.state === "complete" ? "log" : coverage?.state === "partial" ? "wait" : "ask";
 }
 
 /** What to log for a bill: its own amount, on its own date. */

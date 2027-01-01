@@ -21,6 +21,7 @@ const MANAGED_FLAGS = [
   { key: "value_first_onboarding_v1", title: "Value-first onboarding", description: "Controls the shipped post-login onboarding path.", defaultEnabled: false, defaultRollout: 0 },
   { key: "sme_mts_estimate_v1", title: "SME Modified Taxation estimate", description: "Controls visibility of the shipped SME estimate flow.", defaultEnabled: false, defaultRollout: 0 },
   { key: "survive_the_month_cash_flow_v1", title: "Survive the Month cash flow", description: "Controls the shipped cash-flow screens and entry points.", defaultEnabled: true, defaultRollout: 100 },
+  { key: "variable_income_v1", title: "Contract and varying pay", description: "Lets people choose contract work and pay that changes during setup. Anyone already using it keeps it.", defaultEnabled: false, defaultRollout: 0 },
 ] as const;
 
 export function FeatureFlagManager({ flags }: { flags: FlagRow[] }) {

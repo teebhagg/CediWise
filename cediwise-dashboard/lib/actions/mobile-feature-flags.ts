@@ -9,6 +9,7 @@ const ALLOWED_FLAGS = [
   "value_first_onboarding_v1",
   "sme_mts_estimate_v1",
   "survive_the_month_cash_flow_v1",
+  "variable_income_v1",
 ] as const;
 type AllowedFlag = typeof ALLOWED_FLAGS[number];
 type PlatformTarget = "all" | "ios" | "android";

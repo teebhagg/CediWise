@@ -63,7 +63,7 @@ describe("EmailComposerDialog", () => {
 
   it("says when the rest will go once the daily limit is reached, and stops asking for more", async () => {
     resumeEmailCampaign.mockClear();
-    queueEmailCampaign.mockResolvedValue({ campaignId: "c1", queued: 300, failed: 0, remaining: 200, skipped: 0, pausedUntil: "2027-01-03T00:00:00.000Z" });
+    queueEmailCampaign.mockResolvedValue({ campaignId: "c1", queued: 301, sent: 100, failed: 0, remaining: 200, skipped: 0, pausedUntil: "2027-01-03T00:00:00.000Z" });
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Send" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm and send" }));

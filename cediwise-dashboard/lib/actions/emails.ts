@@ -405,6 +405,8 @@ async function dispatchEmailCampaign(
   const result = (await response.json().catch(() => ({}))) as Record<string, unknown>;
   const count = (key: string) => (typeof result[key] === "number" ? (result[key] as number) : 0);
   return {
+    // Everyone reached so far, over all batches.
+    sent: count("total_sent"),
     failed: count("failed"),
     remaining: count("remaining"),
     skipped: count("suppressed"),
@@ -511,9 +513,9 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
     // it is continued rather than sent again as a new one.
     console.error("Email sending stopped", cause);
     revalidatePath("/emails");
-    return { campaignId: campaign.id, queued: validated.recipients.length, failed: 0, remaining: 0, skipped: 0, pausedUntil: null, stopped: true as const };
+    return { campaignId: campaign.id, queued: validated.recipients.length, sent: 0, failed: 0, remaining: 0, skipped: 0, pausedUntil: null, stopped: true as const };
   }
-  const { failed, remaining, skipped, pausedUntil } = result;
+  const { sent, failed, remaining, skipped, pausedUntil } = result;
 
   // The email has gone out by now, so a status problem must not look like a
   // failed send. The campaign ID doubles as the update's retry key.
@@ -531,6 +533,7 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
   return {
     campaignId: campaign.id,
     queued: validated.recipients.length,
+    sent,
     failed,
     remaining,
     skipped,
@@ -588,12 +591,12 @@ export async function resumeEmailCampaign(campaignId: string, retryFailed = fals
       .eq("campaign_id", campaignId)
       .in("delivery_status", ["failed", "bounced", "complained"]);
     if (undeliveredError) throw new Error(undeliveredError.message);
-    return { failed: 0, remaining: 0, skipped: 0, attempted: 0, undelivered: undelivered ?? 0, pausedUntil: null };
+    return { sent: 0, failed: 0, remaining: 0, skipped: 0, attempted: 0, undelivered: undelivered ?? 0, pausedUntil: null };
   }
 
   const { error: statusError } = await admin
     .from("email_campaigns")
-    .update({ status: "queued", error_message: null })
+    .update({ status: "queued", error_message: null, ...(retryFailed ? { stopped_at: null } : {}) })
     .eq("id", campaignId);
   if (statusError) throw new Error(statusError.message);
 
@@ -617,22 +620,11 @@ export async function stopEmailCampaign(campaignId: string) {
   await requireAdminUser();
   if (!UUID_PATTERN.test(campaignId)) throw new Error("Campaign not found");
   const admin = createAdminClient();
-  const { data, error } = await admin
-    .from("email_recipients")
-    .update({
-      delivery_status: "suppressed",
-      error_code: "stopped",
-      error_message: "Not sent: an admin stopped this email.",
-    })
-    .eq("campaign_id", campaignId)
-    .eq("delivery_status", "queued")
-    .select("id");
+  const { data, error } = await admin.rpc("stop_email_campaign", { p_campaign_id: campaignId });
   if (error) throw new Error(error.message);
-  const { error: totalsError } = await admin.rpc("refresh_email_campaign_totals", { p_campaign_id: campaignId });
-  if (totalsError) throw new Error(totalsError.message);
   revalidatePath("/emails");
   revalidatePath(`/emails/${campaignId}`);
-  return { stopped: data?.length ?? 0 };
+  return { stopped: Number(data ?? 0) };
 }
 
 export async function getEmailCampaignDetail(campaignId: string, page = 1, perPage = 50) {

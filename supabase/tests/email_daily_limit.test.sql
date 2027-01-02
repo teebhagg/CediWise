@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(8);
+SELECT plan(18);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password) VALUES
   ('00000000-0000-0000-0000-000000008901', 'authenticated', 'authenticated', 'mail-limit@example.invalid', '');
@@ -21,6 +21,33 @@ SELECT is(public.refresh_email_campaign_totals('00000000-0000-0000-0000-00000000
 SELECT ok((SELECT resume_at IS NULL AND NOT paused_for_limit FROM public.email_campaigns WHERE id = '00000000-0000-0000-0000-000000008911'), 'a finished email is never resumed');
 SELECT is(public.refresh_email_campaign_totals('00000000-0000-0000-0000-000000008912')->>'status', 'failed', 'an email that reached nobody is not shown as sent');
 SELECT is((SELECT schedule FROM cron.job WHERE jobname = 'resume-email-campaigns'), '2-59/5 * * * *', 'the resume job is scheduled');
+
+-- Limits, stopping and deleted accounts while a request to Resend is in progress.
+INSERT INTO auth.users (id, aud, role, email, encrypted_password) VALUES
+  ('00000000-0000-0000-0000-000000008902', 'authenticated', 'authenticated', 'mail-limit-2@example.invalid', '');
+INSERT INTO public.email_campaigns (id, template_key, subject, message_body, audience_type, status, source, resume_at) VALUES
+  ('00000000-0000-0000-0000-000000008913', 'general_update', 'S', 'B', 'selected_users', 'sending', 'users_tab', now());
+INSERT INTO public.email_recipients (id, campaign_id, user_id, email, delivery_status, error_code) VALUES
+  ('00000000-0000-0000-0000-000000008921', '00000000-0000-0000-0000-000000008913', NULL, 'refused@example.invalid', 'failed', 'outcome_unknown'),
+  ('00000000-0000-0000-0000-000000008922', '00000000-0000-0000-0000-000000008913', '00000000-0000-0000-0000-000000008902', 'deleted@example.invalid', 'failed', 'outcome_unknown'),
+  ('00000000-0000-0000-0000-000000008923', '00000000-0000-0000-0000-000000008913', '00000000-0000-0000-0000-000000008902', 'failed@example.invalid', 'failed', 'http_500'),
+  ('00000000-0000-0000-0000-000000008924', '00000000-0000-0000-0000-000000008913', NULL, 'inflight@example.invalid', 'failed', 'outcome_unknown');
+
+SELECT ok(NOT has_function_privilege('authenticated', 'public.stop_email_campaign(uuid)', 'execute'), 'app users cannot stop an email');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.requeue_refused_email(uuid, uuid, text)', 'execute'), 'app users cannot requeue an email');
+SET LOCAL ROLE service_role;
+SELECT is(public.requeue_refused_email('00000000-0000-0000-0000-000000008921', NULL, 'http_500'), 'queued', 'a refused email waits for another try');
+SELECT is(public.requeue_refused_email('00000000-0000-0000-0000-000000008921', NULL, NULL), NULL, 'only an email in progress can be requeued');
+RESET ROLE;
+DELETE FROM auth.users WHERE id = '00000000-0000-0000-0000-000000008902';
+SELECT is((SELECT error_code FROM public.email_recipients WHERE id = '00000000-0000-0000-0000-000000008923'), 'account_deleted', 'a deleted account cannot be retried');
+SELECT is((SELECT error_code FROM public.email_recipients WHERE id = '00000000-0000-0000-0000-000000008922'), 'outcome_unknown', 'a send in progress keeps its marker');
+SET LOCAL ROLE service_role;
+SELECT is(public.requeue_refused_email('00000000-0000-0000-0000-000000008922', '00000000-0000-0000-0000-000000008902', NULL), 'suppressed', 'an account deleted during the request is not emailed later');
+SELECT is(public.stop_email_campaign('00000000-0000-0000-0000-000000008913'), 1, 'stopping cancels the people still pending');
+SELECT is(public.requeue_refused_email('00000000-0000-0000-0000-000000008924', NULL, NULL), 'suppressed', 'a refusal after stopping does not bring the email back');
+SELECT is((public.refresh_email_campaign_totals('00000000-0000-0000-0000-000000008913')->>'remaining')::integer, 0, 'a stopped email stays finished');
+RESET ROLE;
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -206,10 +206,7 @@ Deno.serve(async (req) => {
       .eq("delivery_status", "queued");
 
     if (recipientsError) {
-      await admin
-        .from("email_campaigns")
-        .update({ status: "failed", error_message: recipientsError.message })
-        .eq("id", campaignId);
+      // The campaign stays unfinished, so the scheduled job can try again.
       return jsonResponse({ error: recipientsError.message }, 500);
     }
 
@@ -282,14 +279,17 @@ Deno.serve(async (req) => {
         if (expiredError) throw expiredError;
         continue;
       }
+      // One time for the count and the resume date, in case midnight passes in between.
+      const now = new Date();
       if (limit !== Infinity) {
+        // Counts every dashboard email, because they all use the same Resend allowance.
         const { count: sentToday, error: countError } = await admin
           .from("email_recipients")
           .select("id", { count: "exact", head: true })
-          .gte("sent_at", startOfDay().toISOString());
+          .gte("sent_at", startOfDay(now).toISOString());
         if (countError) throw countError;
         if ((sentToday ?? 0) >= limit) {
-          pausedUntil = nextMidnight().toISOString();
+          pausedUntil = nextMidnight(now).toISOString();
           break;
         }
       }
@@ -352,15 +352,16 @@ Deno.serve(async (req) => {
         const text = await resendRes.text();
         const refusal = limitReached(resendRes.status, text);
         if (refusal) {
-          const { error: requeueError } = await admin
-            .from("email_recipients")
-            .update({ delivery_status: "queued", error_code: recipient.error_code, error_message: null })
-            .eq("id", recipient.id)
-            .eq("error_code", "outcome_unknown");
+          const { data: outcome, error: requeueError } = await admin.rpc("requeue_refused_email", {
+            p_recipient_id: recipient.id,
+            p_user_id: recipient.user_id,
+            p_error_code: recipient.error_code,
+          });
           if (requeueError) throw requeueError;
           attempted -= 1;
+          if (outcome === "suppressed") suppressed += 1;
           if (refusal === "quota") {
-            pausedUntil = nextMidnight().toISOString();
+            pausedUntil = nextMidnight(now).toISOString();
             break;
           }
           await sleep(2000);
@@ -379,6 +380,9 @@ Deno.serve(async (req) => {
       } else {
         const payload = await resendRes.json().catch(() => null);
         success += 1;
+        // Separate from the result below, which a bounce may already have replaced:
+        // the email still counts towards the daily limit.
+        await admin.from("email_recipients").update({ sent_at: new Date().toISOString() }).eq("id", recipient.id);
         await admin
           .from("email_recipients")
           .update({
@@ -386,7 +390,6 @@ Deno.serve(async (req) => {
             error_code: null,
             error_message: null,
             provider_message_id: typeof payload?.id === "string" ? payload.id : null,
-            sent_at: new Date().toISOString(),
           })
           .eq("id", recipient.id)
           // A bounce can be reported before this runs, and must not be overwritten.
@@ -417,6 +420,7 @@ Deno.serve(async (req) => {
       failed,
       suppressed,
       remaining: totals.remaining,
+      total_sent: totals.sent,
       total_failed: totals.failed,
       status: totals.status,
       paused_until: totals.remaining > 0 ? pausedUntil : null,

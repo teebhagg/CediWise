@@ -216,10 +216,11 @@ export function EmailComposerDialog({
       created = true;
       if (result.stopped) throw new Error("Sending stopped");
 
-      let { failed, remaining, skipped, pausedUntil } = result;
+      let { sent, failed, remaining, skipped, pausedUntil } = result;
       while (remaining > 0 && !pausedUntil) {
         setProgress(`Processed ${result.queued - remaining} of ${people(result.queued)}. Keep this open.`);
         const next = await resumeEmailCampaign(result.campaignId);
+        sent = next.sent;
         failed += next.failed;
         skipped += next.skipped;
         pausedUntil = next.pausedUntil;
@@ -232,7 +233,6 @@ export function EmailComposerDialog({
         failed > 0 ? `${failed} failed` : null,
         remaining > 0 ? `${remaining} pending` : null,
       ].filter(Boolean).join(", ");
-      const sent = result.queued - remaining - failed - skipped;
       setSuccess(pausedUntil
         ? `Today's email limit is reached: ${sent} sent, ${notes}. Sending continues by itself on ${formatResumeTime(pausedUntil)}. You can close this.`
         : notes

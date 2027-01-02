@@ -1,0 +1,268 @@
+{
+  "app/(tabs)/(budget)/index.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 3
+    }
+  },
+  "app/(tabs)/(home)/index.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/budget-templates.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/debt-dashboard.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/expenses.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 21
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/literacy/lesson/[lessonId].tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 3
+    },
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/profile/edit.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/profile/import-sms.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 4
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/queue/index.tsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    }
+  },
+  "app/(tabs)/(home,budget,learn,business)/recurring-expenses.tsx": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 3
+    },
+    "react-hooks/refs": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/_layout.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "app/upgrade.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "app/vitals/index.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/AddDebtModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/AddRecurringExpenseModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "components/AnimatedTextInput.tsx": {
+    "react-hooks/immutability": {
+      "count": 6
+    }
+  },
+  "components/BudgetTransactionModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "components/EditCategoryLimitModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/EditCycleDayModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/EditIncomeSourceModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/RolloverAllocationModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/common/PullRefresh.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "components/common/SegmentedControl.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "components/features/ai/AIChatFabTransitionOverlay.tsx": {
+    "react-hooks/immutability": {
+      "count": 4
+    }
+  },
+  "components/features/ai/AIChatHistorySheet.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/ai/AIUnifiedChatPanel.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    }
+  },
+  "components/features/budget/AddCustomCategoryBottomSheet.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/budget/BudgetAutomationList.tsx": {
+    "react-hooks/refs": {
+      "count": 2
+    }
+  },
+  "components/features/budget/BudgetNwsAdjustSheet.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/budget/CategorySelectBottomSheet.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/budget/EditCategoryLimitBottomSheet.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/budget/insights/SpendingInsightsCharts.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    }
+  },
+  "components/features/budget/useBudgetScreenState.ts": {
+    "react-hooks/preserve-manual-memoization": {
+      "count": 6
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 2
+    }
+  },
+  "components/features/debt/StrategyCompareCard.tsx": {
+    "react/no-unescaped-entities": {
+      "count": 1
+    }
+  },
+  "components/features/expenses/EditConflictDialog.tsx": {
+    "react-hooks/refs": {
+      "count": 1
+    },
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/home/VaultHeroCard.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "components/features/home/useHomeScreenState.ts": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/literacy/QuizAttemptInsights.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/literacy/scam/ScamPlay.tsx": {
+    "react-hooks/purity": {
+      "count": 1
+    }
+  },
+  "components/features/profile/IosMoMoTrackingSetup.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/profile/MoMoSmsImportLifecycle.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/features/vitals/Steps.tsx": {
+    "react-hooks/immutability": {
+      "count": 2
+    }
+  },
+  "components/feedback/PeriodicFeedbackPromptModal.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/templates/chat-v1/budget-chat-v1.tsx": {
+    "react-hooks/immutability": {
+      "count": 1
+    },
+    "react-hooks/refs": {
+      "count": 10
+    }
+  },
+  "components/templates/chat-v1/input-bar.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  },
+  "components/templates/chat-v1/streaming-text.tsx": {
+    "react-hooks/set-state-in-effect": {
+      "count": 1
+    }
+  }
+}

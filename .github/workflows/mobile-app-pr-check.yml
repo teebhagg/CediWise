@@ -1,5 +1,7 @@
 # Run mobile app lint and typecheck on every PR; comment result on the PR.
 # ESLint: only errors fail the job (--max-warnings=-1). Warnings are reported in the PR comment only.
+# Errors that existed when this check was fixed are listed in eslint-suppressions.json and do not fail it.
+# After fixing one, run `npx eslint app components --prune-suppressions` in the app folder to shorten the list.
 name: Mobile app PR check
 
 permissions:
@@ -22,6 +24,7 @@ jobs:
     outputs:
       error_count: ${{ steps.eslint.outputs.error_count }}
       warning_count: ${{ steps.eslint.outputs.warning_count }}
+      baseline_count: ${{ steps.eslint.outputs.baseline_count }}
     steps:
       - uses: actions/checkout@v4
 
@@ -41,18 +44,22 @@ jobs:
         working-directory: ${{ env.MOBILE_APP_DIR }}
         run: |
           set +e
-          npm run lint -- --max-warnings=-1 2>&1 | tee eslint.log
-          lint_exit=$?
+          npm run lint -- --max-warnings=-1 -- --pass-on-unpruned-suppressions 2>&1 | tee eslint.log
+          # $? would be the result of tee, which always succeeds.
+          lint_exit=${PIPESTATUS[0]}
           set -e
           node <<'NODE' >> "$GITHUB_OUTPUT"
           const fs = require("fs");
           const log = fs.readFileSync("eslint.log", "utf8");
-          const re = /✖\s+\d+\s+problems\s+\((\d+)\s+errors,\s+(\d+)\s+warnings\)/g;
+          const re = /✖\s+\d+\s+problems?\s+\((\d+)\s+errors?,\s+(\d+)\s+warnings?\)/g;
           const matches = [...log.matchAll(re)];
           const m = matches.length ? matches[matches.length - 1] : null;
           const err = m ? m[1] : "0";
           const warn = m ? m[2] : "0";
-          process.stdout.write(`error_count=${err}\nwarning_count=${warn}\n`);
+          const baseline = Object.values(JSON.parse(fs.readFileSync("eslint-suppressions.json", "utf8")))
+            .flatMap((rules) => Object.values(rules))
+            .reduce((sum, { count }) => sum + count, 0);
+          process.stdout.write(`error_count=${err}\nwarning_count=${warn}\nbaseline_count=${baseline}\n`);
           NODE
           exit "$lint_exit"
 
@@ -92,12 +99,13 @@ jobs:
             const tsc = '${{ needs.typecheck.result }}';
             const errCount = Number('${{ needs.lint.outputs.error_count }}' || '0');
             const warnCount = Number('${{ needs.lint.outputs.warning_count }}' || '0');
+            const baseCount = Number('${{ needs.lint.outputs.baseline_count }}' || '0');
 
             let body;
             if (lint === 'success' && tsc === 'success') {
               if (warnCount > 0) {
                 body =
-                  `⚠️ **Mobile app checks passed** (lint + typecheck), but ESLint reported **${warnCount} warning(s)** and **0 errors**. ` +
+                  `⚠️ **Mobile app checks passed** (lint + typecheck), but ESLint reported **${warnCount} warning(s)** and **${errCount} errors**. ` +
                   `Safe to merge; consider cleaning warnings over time. [Workflow run](${runUrl})`;
               } else {
                 body =
@@ -117,7 +125,7 @@ jobs:
                 );
               } else if (warnCount > 0) {
                 parts.push(
-                  `⚠️ ESLint: **${warnCount} warning(s)**, **0 errors** (warnings do not fail CI).`,
+                  `⚠️ ESLint: **${warnCount} warning(s)**, **${errCount} errors** (warnings do not fail CI).`,
                 );
               }
               if (tsc === 'failure') {
@@ -130,6 +138,9 @@ jobs:
                 );
               }
               body = parts.join('\n\n');
+            }
+            if (baseCount > 0) {
+              body += `\n\n${baseCount} older ESLint error(s) are allowed by \`eslint-suppressions.json\` and not counted above.`;
             }
 
             await github.rest.issues.createComment({

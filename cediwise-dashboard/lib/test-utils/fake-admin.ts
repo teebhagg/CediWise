@@ -71,6 +71,11 @@ export function createFakeAdmin(tables: Record<string, Row[]> = {}, extra: Recor
 
   /** The campaign recounts. Tests pass their own `rpc` for anything else. */
   async function rpc(name: string, { p_campaign_id }: { p_campaign_id?: string } = {}) {
+    if (name === "stop_email_campaign") {
+      const pending = (tables.email_recipients ?? []).filter((row) => row.campaign_id === p_campaign_id && row.delivery_status === "queued");
+      pending.forEach((row) => Object.assign(row, { delivery_status: "suppressed", error_code: "stopped" }));
+      return { data: pending.length, error: null };
+    }
     const kind = /^refresh_(email|sms)_campaign_totals$/.exec(name)?.[1];
     if (!kind) throw new Error(`Unsupported function: ${name}`);
     const count = (...statuses: string[]) => (tables[`${kind}_recipients`] ?? [])

@@ -2,7 +2,7 @@
 
 import { Pagination } from "@/components/ui/pagination";
 import type { EmailCampaignRow } from "@/lib/actions/emails";
-import { campaignStatusLabel, formatAccraTime, readable } from "@/lib/emails/labels";
+import { emailStatusLabel, formatAccraTime, formatResumeTime, readable } from "@/lib/emails/labels";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -72,7 +72,12 @@ export function CampaignsTable({
                   <td className="px-4 py-3">{readable(campaign.source)}</td>
                   <td className="px-4 py-3">{campaign.recipient_count}</td>
                   <td className="px-4 py-3">{campaign.success_count}/{campaign.recipient_count}</td>
-                  <td className="px-4 py-3">{campaignStatusLabel(campaign.status)}</td>
+                  <td className="px-4 py-3">
+                    {emailStatusLabel(campaign.status)}
+                    {campaign.paused_for_limit && campaign.resume_at ? (
+                      <div className="text-xs text-muted-foreground">Continues {formatResumeTime(campaign.resume_at)}</div>
+                    ) : null}
+                  </td>
                 </tr>
               ))
             )}

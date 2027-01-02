@@ -70,6 +70,7 @@ import {
   listEmailRecipients,
   queueEmailCampaign,
   resumeEmailCampaign,
+  stopEmailCampaign,
 } from "./emails";
 import {
   buildRecipientsFromUserIds as buildSmsRecipients,
@@ -139,6 +140,7 @@ const communicationActions: Array<[string, () => Promise<unknown>]> = [
   ["email campaign detail", () => getEmailCampaignDetail(MISSING_ID)],
   ["email campaign contacts", () => listCampaignContacts(EXISTING_ID)],
   ["email campaign resume", () => resumeEmailCampaign(EXISTING_ID)],
+  ["email campaign stop", () => stopEmailCampaign(EXISTING_ID)],
   ["SMS campaign resume", () => resumeSmsCampaign(EXISTING_ID)],
   ["SMS recipients", () => buildSmsRecipients(["user-1"])],
   ["SMS campaign queue", () => queueSmsCampaign({
@@ -170,10 +172,11 @@ const adminCommunicationResults: Record<string, unknown> = {
   "newsletter recipients": [
     { newsletterSubscriberId: "newsletter-1", email: "newsletter@example.test" },
   ],
-  "email campaign queue": { campaignId: expect.any(String), queued: 1, failed: 0, remaining: 0, skipped: 0 },
+  "email campaign queue": { campaignId: expect.any(String), queued: 1, sent: 0, failed: 0, remaining: 0, skipped: 0, pausedUntil: null },
   "email campaign detail": null,
   "email campaign contacts": [],
-  "email campaign resume": { attempted: 0, failed: 0, remaining: 0, skipped: 0, undelivered: 0 },
+  "email campaign resume": { attempted: 0, sent: 0, failed: 0, remaining: 0, skipped: 0, undelivered: 0, pausedUntil: null },
+  "email campaign stop": { stopped: 0 },
   "SMS campaign resume": { successCount: 0, failureCount: 0, remaining: 0 },
   "email campaigns": { data: [expect.objectContaining({ id: EXISTING_ID })], total: 1 },
   "email recipients": { data: [], total: 0 },

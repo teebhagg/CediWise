@@ -28,6 +28,7 @@ import type {
   EmailSource,
 } from "@/lib/actions/emails";
 import { queueEmailCampaign, resumeEmailCampaign } from "@/lib/actions/emails";
+import { formatResumeTime } from "@/lib/emails/labels";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { EmailPreview } from "./email-preview";
@@ -215,12 +216,14 @@ export function EmailComposerDialog({
       created = true;
       if (result.stopped) throw new Error("Sending stopped");
 
-      let { failed, remaining, skipped } = result;
-      while (remaining > 0) {
+      let { sent, failed, remaining, skipped, pausedUntil } = result;
+      while (remaining > 0 && !pausedUntil) {
         setProgress(`Processed ${result.queued - remaining} of ${people(result.queued)}. Keep this open.`);
         const next = await resumeEmailCampaign(result.campaignId);
+        sent = next.sent;
         failed += next.failed;
         skipped += next.skipped;
+        pausedUntil = next.pausedUntil;
         // Stop if a batch makes no progress; the campaign page can continue it.
         if (next.remaining >= remaining) break;
         remaining = next.remaining;
@@ -228,9 +231,11 @@ export function EmailComposerDialog({
 
       const notes = [
         failed > 0 ? `${failed} failed` : null,
-        remaining > 0 ? `${remaining} still waiting` : null,
+        remaining > 0 ? `${remaining} pending` : null,
       ].filter(Boolean).join(", ");
-      setSuccess(notes
+      setSuccess(pausedUntil
+        ? `Today's email limit is reached: ${sent} sent, ${notes}. Sending continues by itself on ${formatResumeTime(pausedUntil)}. You can close this.`
+        : notes
         ? `Finished with problems: ${notes}. Open the email under Emails to continue or retry.`
         : `Sent to ${people(result.queued - skipped)}.${skipped > 0 ? ` Skipped ${people(skipped)} who can't be emailed.` : ""}${result.caseMovedToWaiting ? " The case is now waiting on the customer." : ""}`);
       router.refresh();
@@ -238,7 +243,7 @@ export function EmailComposerDialog({
     } catch (submitError) {
       // Once the campaign exists, sending again here would email people twice.
       if (created) {
-        setSuccess("Sending stopped part-way. Open the email under Emails to continue.");
+        setSuccess("Sending stopped part-way. It tries again by itself in about 10 minutes, or open the email under Emails to continue now.");
         router.refresh();
       } else {
         setError(submitError instanceof Error ? submitError.message : "Failed to queue email campaign.");

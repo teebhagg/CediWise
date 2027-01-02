@@ -242,6 +242,7 @@ export function UsersTable({
     <div className="space-y-4">
       {cursorRecovered ? <p role="status" className="text-sm text-muted-foreground">The user list changed while you were paging. Showing the first page again.</p> : null}
       {group && total > 0 ? <GroupOutreach key={group} group={group} filters={filters} total={total} pushEnabled={pushEnabled} /> : null}
+      {/* The selection can include people from other groups, so these never start from this group's message. */}
       {selectedContacts.length > 0 ? (
         <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent p-3 text-accent-foreground">
           <p className="text-sm">
@@ -258,7 +259,6 @@ export function UsersTable({
               lockedRecipients={true}
               audienceType="selected_users"
               source="users_tab"
-              initialTemplate={group ?? undefined}
               title="Email selected users"
               description="Send a branded email to selected users."
             /> : null}
@@ -269,12 +269,11 @@ export function UsersTable({
               recipients={selectedSmsRecipients}
               audienceType="selected_users"
               source="users_tab"
-              initialTemplate={group ?? undefined}
               title="SMS selected users"
               description="Send an SMS to selected users with a phone number."
             /> : null}
             {pushEnabled ? (
-              <Button variant="outline" size="sm" onClick={() => router.push(`/announcements?audience=selected${group ? `&message=${group}` : ""}`)}>
+              <Button variant="outline" size="sm" onClick={() => router.push("/announcements?audience=selected")}>
                 Send Push
               </Button>
             ) : null}

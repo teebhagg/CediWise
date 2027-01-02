@@ -107,7 +107,7 @@ describe("email campaigns", () => {
       recipients: [{ email: "a@example.test" }, { email: "b@example.test" }],
     });
     expect(result).toMatchObject({ campaignId: admin.tables.email_campaigns[0].id, queued: 2, stopped: true });
-    expect(admin.tables.email_campaigns).toMatchObject([{ status: "failed", error_message: "count failed" }]);
+    expect(admin.tables.email_campaigns).toMatchObject([{ status: "queued", error_message: "count failed", resume_at: expect.any(String) }]);
 
     await resumeEmailCampaign(result.campaignId);
     expect(admin.tables.email_campaigns).toHaveLength(1);

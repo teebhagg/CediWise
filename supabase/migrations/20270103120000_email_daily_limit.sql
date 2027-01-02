@@ -11,8 +11,12 @@ COMMENT ON COLUMN public.email_campaigns.paused_for_limit IS
 COMMENT ON COLUMN public.email_campaigns.stopped_at IS
   'When an admin stopped this email. Cleared if an admin retries its failures.';
 CREATE INDEX email_campaigns_resume_idx ON public.email_campaigns (resume_at) WHERE resume_at IS NOT NULL;
--- The sender counts today's emails before each one.
-CREATE INDEX email_recipients_sent_at_idx ON public.email_recipients (sent_at) WHERE sent_at IS NOT NULL;
+ALTER TABLE public.email_recipients ADD COLUMN claimed_at timestamptz;
+COMMENT ON COLUMN public.email_recipients.claimed_at IS
+  'When this email took its place in the daily limit. Cleared if the provider refused it.';
+-- Emails sent before claimed_at existed are counted by sent_at.
+CREATE INDEX email_recipients_daily_count_idx ON public.email_recipients ((coalesce(claimed_at, sent_at)))
+  WHERE coalesce(claimed_at, sent_at) IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.refresh_email_campaign_totals(p_campaign_id uuid)
 RETURNS jsonb
@@ -71,6 +75,31 @@ CREATE TRIGGER email_recipients_account_deleted
   ))
   EXECUTE FUNCTION private.skip_email_for_deleted_account();
 
+-- Takes one person off the queue, just before their email is sent. Counting and claiming happen
+-- under one lock, so two emails sent at the same time share a single daily limit.
+-- Returns claimed, limit (today is used up) or taken (no longer pending).
+CREATE FUNCTION public.claim_email_recipient(p_recipient_id uuid, p_daily_limit integer, p_day_start timestamptz, p_now timestamptz)
+RETURNS text
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = ''
+AS $$
+BEGIN
+  PERFORM pg_advisory_xact_lock(hashtextextended('email_daily_limit', 0));
+  IF p_daily_limit IS NOT NULL AND (
+    SELECT count(*) FROM public.email_recipients WHERE coalesce(claimed_at, sent_at) >= p_day_start
+  ) >= p_daily_limit THEN
+    RETURN 'limit';
+  END IF;
+  -- Until a result is saved, a crash leaves an explicit unknown outcome instead of a silent resend.
+  UPDATE public.email_recipients
+  SET delivery_status = 'failed', error_code = 'outcome_unknown',
+      error_message = 'Sending started but no result was recorded.', claimed_at = p_now
+  WHERE id = p_recipient_id AND delivery_status = 'queued';
+  RETURN CASE WHEN FOUND THEN 'claimed' ELSE 'taken' END;
+END;
+$$;
+
 -- Stopping and putting someone back in the queue both lock the campaign first, so a send in
 -- progress cannot bring back an email that an admin has just stopped.
 CREATE FUNCTION public.stop_email_campaign(p_campaign_id uuid)
@@ -111,6 +140,8 @@ BEGIN
   SELECT user_id INTO v_user_id FROM public.email_recipients
   WHERE id = p_recipient_id AND delivery_status = 'failed' AND error_code = 'outcome_unknown' FOR UPDATE;
   IF NOT FOUND THEN RETURN NULL; END IF;
+  -- Nothing was sent, so its place in today's limit is free again.
+  UPDATE public.email_recipients SET claimed_at = NULL WHERE id = p_recipient_id;
   IF p_user_id IS NOT NULL AND v_user_id IS NULL THEN
     UPDATE public.email_recipients
     SET delivery_status = 'suppressed', error_code = 'account_deleted',
@@ -129,9 +160,9 @@ BEGIN
   RETURN 'queued';
 END;
 $$;
-REVOKE ALL ON FUNCTION public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, uuid, text)
+REVOKE ALL ON FUNCTION public.claim_email_recipient(uuid, integer, timestamptz, timestamptz), public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, uuid, text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, uuid, text)
+GRANT EXECUTE ON FUNCTION public.claim_email_recipient(uuid, integer, timestamptz, timestamptz), public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, uuid, text)
   TO service_role;
 
 -- Uses the Vault secrets described in 20261231170000_push_receipts.sql, and does nothing until

@@ -396,7 +396,12 @@ async function dispatchEmailCampaign(
     if (!totals || totals.remaining > 0) {
       await admin
         .from("email_campaigns")
-        .update({ status: "failed", error_message: message.slice(0, 300) })
+        // Still unfinished, so the scheduled job tries again if nobody continues it first.
+        .update({
+          status: "queued",
+          error_message: message.slice(0, 300),
+          resume_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+        })
         .eq("id", campaignId);
     }
     throw new Error("Email campaign queued but sending failed to start.");

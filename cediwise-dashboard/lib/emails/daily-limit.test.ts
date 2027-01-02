@@ -4,7 +4,7 @@ import { deliveryProblem, deliveryStatusLabel, formatResumeTime } from "./labels
 
 describe("daily email limit", () => {
   it("defaults to 100, and ignores a setting it cannot read", () => {
-    expect([undefined, "", "lots", "-5", "250", "0"].map(dailyLimit)).toEqual([100, 100, 100, 100, 250, Infinity]);
+    expect([undefined, "", "lots", "-5", "250", "0"].map(dailyLimit)).toEqual([100, 100, 100, 100, 250, null]);
   });
 
   it("resumes at the next midnight, across a year end", () => {

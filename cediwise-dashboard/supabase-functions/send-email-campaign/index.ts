@@ -219,7 +219,7 @@ Deno.serve(async (req) => {
     let suppressed = 0;
     let pausedUntil: string | null = null;
     // Replies to one person are always tried; Resend decides whether they still fit.
-    const limit = campaign.recipient_count > 1 ? dailyLimit(Deno.env.get("EMAIL_DAILY_LIMIT")) : Infinity;
+    const limit = campaign.recipient_count > 1 ? dailyLimit(Deno.env.get("EMAIL_DAILY_LIMIT")) : null;
 
     for (let index = 0; index < rows.length; index++) {
       if (Date.now() - startedAt > SEND_BUDGET_MS) break;
@@ -281,35 +281,22 @@ Deno.serve(async (req) => {
       }
       // One time for the count and the resume date, in case midnight passes in between.
       const now = new Date();
-      if (limit !== Infinity) {
-        // Counts every dashboard email, because they all use the same Resend allowance.
-        const { count: sentToday, error: countError } = await admin
-          .from("email_recipients")
-          .select("id", { count: "exact", head: true })
-          .gte("sent_at", startOfDay(now).toISOString());
-        if (countError) throw countError;
-        if ((sentToday ?? 0) >= limit) {
-          pausedUntil = nextMidnight(now).toISOString();
-          break;
-        }
-      }
       const rendered = await renderEmailTemplate(campaign, recipient, sender);
 
-      // Claim the recipient before sending, so an overlapping run skips them and
-      // a crash leaves an explicit unknown outcome instead of a silent resend.
-      const { data: claimed, error: claimError } = await admin
-        .from("email_recipients")
-        .update({
-          delivery_status: "failed",
-          error_code: "outcome_unknown",
-          error_message: "Sending started but no result was recorded.",
-        })
-        .eq("id", recipient.id)
-        .eq("delivery_status", "queued")
-        .select("id")
-        .maybeSingle();
+      // Claiming also takes a place in the daily limit. Every dashboard email counts,
+      // because they all use the same Resend allowance.
+      const { data: claim, error: claimError } = await admin.rpc("claim_email_recipient", {
+        p_recipient_id: recipient.id,
+        p_daily_limit: limit,
+        p_day_start: startOfDay(now).toISOString(),
+        p_now: now.toISOString(),
+      });
       if (claimError) throw claimError;
-      if (!claimed) continue;
+      if (claim === "limit") {
+        pausedUntil = nextMidnight(now).toISOString();
+        break;
+      }
+      if (claim !== "claimed") continue;
       attempted += 1;
 
       let resendRes: Response;
@@ -372,6 +359,7 @@ Deno.serve(async (req) => {
           .from("email_recipients")
           .update({
             delivery_status: "failed",
+            claimed_at: null,
             // An earlier attempt may still have arrived, so keep its 24-hour limit.
             error_code: recipient.error_code === "outcome_unknown" ? "outcome_unknown" : `http_${resendRes.status}`,
             error_message: text.slice(0, 300),
@@ -380,8 +368,7 @@ Deno.serve(async (req) => {
       } else {
         const payload = await resendRes.json().catch(() => null);
         success += 1;
-        // Separate from the result below, which a bounce may already have replaced:
-        // the email still counts towards the daily limit.
+        // Separate from the result below, which a bounce may already have replaced.
         await admin.from("email_recipients").update({ sent_at: new Date().toISOString() }).eq("id", recipient.id);
         await admin
           .from("email_recipients")

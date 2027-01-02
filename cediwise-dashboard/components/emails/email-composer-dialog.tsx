@@ -243,7 +243,7 @@ export function EmailComposerDialog({
     } catch (submitError) {
       // Once the campaign exists, sending again here would email people twice.
       if (created) {
-        setSuccess("Sending stopped part-way. Open the email under Emails to continue.");
+        setSuccess("Sending stopped part-way. It tries again by itself in about 10 minutes, or open the email under Emails to continue now.");
         router.refresh();
       } else {
         setError(submitError instanceof Error ? submitError.message : "Failed to queue email campaign.");

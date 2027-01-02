@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(18);
+SELECT plan(24);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password) VALUES
   ('00000000-0000-0000-0000-000000008901', 'authenticated', 'authenticated', 'mail-limit@example.invalid', '');
@@ -47,6 +47,19 @@ SELECT is(public.requeue_refused_email('00000000-0000-0000-0000-000000008922', '
 SELECT is(public.stop_email_campaign('00000000-0000-0000-0000-000000008913'), 1, 'stopping cancels the people still pending');
 SELECT is(public.requeue_refused_email('00000000-0000-0000-0000-000000008924', NULL, NULL), 'suppressed', 'a refusal after stopping does not bring the email back');
 SELECT is((public.refresh_email_campaign_totals('00000000-0000-0000-0000-000000008913')->>'remaining')::integer, 0, 'a stopped email stays finished');
+RESET ROLE;
+
+-- The daily count, in a year with no other emails.
+INSERT INTO public.email_recipients (id, campaign_id, email, delivery_status) SELECT
+  ('00000000-0000-0000-0000-00000000893' || n)::uuid, '00000000-0000-0000-0000-000000008912', 'claim' || n || '@example.invalid', 'queued' FROM generate_series(1, 3) n;
+SELECT ok(NOT has_function_privilege('authenticated', 'public.claim_email_recipient(uuid, integer, timestamptz, timestamptz)', 'execute'), 'app users cannot claim an email');
+SET LOCAL ROLE service_role;
+SELECT is(public.claim_email_recipient('00000000-0000-0000-0000-000000008931', 1, '2090-01-01Z', '2090-01-01 09:00Z'), 'claimed', 'the first email takes the only place');
+SELECT is(public.claim_email_recipient('00000000-0000-0000-0000-000000008932', 1, '2090-01-01Z', '2090-01-01 09:00Z'), 'limit', 'an email still being sent already counts');
+SELECT is(public.claim_email_recipient('00000000-0000-0000-0000-000000008931', NULL, '2090-01-01Z', '2090-01-01 09:00Z'), 'taken', 'nobody is claimed twice');
+SELECT public.requeue_refused_email('00000000-0000-0000-0000-000000008931', NULL, NULL);
+SELECT is(public.claim_email_recipient('00000000-0000-0000-0000-000000008932', 1, '2090-01-01Z', '2090-01-01 09:01Z'), 'claimed', 'a refused email gives its place back');
+SELECT is(public.claim_email_recipient('00000000-0000-0000-0000-000000008933', 1, '2090-01-02Z', '2090-01-02 00:02Z'), 'claimed', 'the count starts again the next day');
 RESET ROLE;
 
 SELECT * FROM finish();

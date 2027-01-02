@@ -1,10 +1,10 @@
-/** Resend's free plan allows 100 emails a day. Override with the EMAIL_DAILY_LIMIT secret; 0 means no limit. */
+/** Emails allowed in a day, or null for no limit. Resend's free plan allows 100 emails a day. Override with the EMAIL_DAILY_LIMIT secret; 0 means no limit. */
 export const DEFAULT_DAILY_LIMIT = 100;
 
-export function dailyLimit(value: string | undefined): number {
+export function dailyLimit(value: string | undefined): number | null {
   const limit = Number(value?.trim() || DEFAULT_DAILY_LIMIT);
   if (!Number.isInteger(limit) || limit < 0) return DEFAULT_DAILY_LIMIT;
-  return limit === 0 ? Infinity : limit;
+  return limit === 0 ? null : limit;
 }
 
 /** Resend's day and Ghana's day both start at 00:00 UTC. */

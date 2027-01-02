@@ -55,3 +55,16 @@ REVOKE ALL ON FUNCTION private.admin_take_support_case(uuid, uuid, uuid) FROM PU
 REVOKE ALL ON FUNCTION public.admin_take_support_case(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION private.admin_take_support_case(uuid, uuid, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.admin_take_support_case(uuid, uuid, uuid) TO service_role;
+
+-- Priority is stored as text. The API can sort by this function as if it were a column,
+-- so the most urgent cases come from one read, before any limit.
+CREATE FUNCTION public.priority_rank(public.support_cases)
+RETURNS integer
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT array_position(ARRAY['low', 'normal', 'high', 'urgent'], $1.priority);
+$$;
+REVOKE ALL ON FUNCTION public.priority_rank(public.support_cases) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.priority_rank(public.support_cases) TO service_role;

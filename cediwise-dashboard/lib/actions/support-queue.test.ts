@@ -29,28 +29,25 @@ describe("support queue", () => {
     requireAdminActionUser.mockResolvedValue({ id: ME });
   });
 
-  it("puts urgent cases first, keeps the longest waiting first within a priority, and leaves out waiting cases", async () => {
-    // The database returns these oldest first.
-    use([
-      { id: "old-normal", status: "open", priority: "normal" },
-      { id: "waiting", status: "waiting", priority: "urgent" },
-      { id: "new-normal", status: "in_progress", priority: "normal" },
-      { id: "high", status: "open", priority: "high" },
-      { id: "urgent", status: "open", priority: "urgent" },
-      { id: "low", status: "open", priority: "low" },
-    ]);
+  it("asks the database for the most urgent cases first, then the longest waiting, before the limit", async () => {
+    const calls: unknown[][] = [];
+    const builder: Record<string, unknown> = {
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [{ id: "urgent" }], error: null }).then(resolve),
+    };
+    for (const method of ["select", "in", "order", "limit"]) {
+      builder[method] = (...args: unknown[]) => { if (method !== "select") calls.push([method, ...args]); return builder; };
+    }
+    createAdminClient.mockReturnValue({ from: () => builder });
     const { data, viewerId } = await listSupportQueue(4);
-    expect(data.map((item) => item.id)).toEqual(["urgent", "high", "old-normal", "new-normal"]);
-    expect(viewerId).toBe(ME);
-  });
-
-  it("shows a new urgent case ahead of a long queue of older ones", async () => {
-    use([
-      ...Array.from({ length: 600 }, (_, index) => ({ id: `normal-${index}`, status: "open", priority: "normal" })),
-      { id: "urgent", status: "open", priority: "urgent" },
+    expect(calls).toEqual([
+      ["in", "status", ["open", "in_progress"]],
+      ["order", "priority_rank", { ascending: false }],
+      ["order", "created_at", { ascending: true }],
+      ["order", "id", { ascending: true }],
+      ["limit", 4],
     ]);
-    const { data } = await listSupportQueue(3);
-    expect(data.map((item) => item.id)).toEqual(["urgent", "normal-0", "normal-1"]);
+    expect(data.map((item) => item.id)).toEqual(["urgent"]);
+    expect(viewerId).toBe(ME);
   });
 
   it("takes a case for the signed-in admin in one database call", async () => {

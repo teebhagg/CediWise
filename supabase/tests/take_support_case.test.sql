@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(15);
+SELECT plan(17);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password) VALUES
   ('00000000-0000-0000-0000-000000009901', 'authenticated', 'authenticated', 'take-customer@example.invalid', ''),
@@ -38,6 +38,12 @@ SELECT public.admin_update_support_case((SELECT id FROM c), '{"assigneeUserId":n
 SELECT throws_ok($$SELECT public.admin_take_support_case((SELECT id FROM c), '00000000-0000-0000-0000-000000009909', '00000000-0000-0000-0000-000000009901')$$, '22023', NULL, 'only an administrator can take a case');
 SELECT set_config('request.jwt.claims', '{"role":"authenticated"}', true);
 SELECT throws_ok($$SELECT private.admin_take_support_case((SELECT id FROM c), '00000000-0000-0000-0000-000000009910', '00000000-0000-0000-0000-000000009902')$$, '42501', NULL, 'the function itself requires the server role');
+
+SELECT results_eq(
+  $$SELECT p FROM unnest(ARRAY['normal', 'urgent', 'low', 'high']) AS p
+    ORDER BY public.priority_rank(jsonb_populate_record(NULL::public.support_cases, jsonb_build_object('priority', p))) DESC$$,
+  $$VALUES ('urgent'), ('high'), ('normal'), ('low')$$, 'cases sort by urgency');
+SELECT ok(NOT has_function_privilege('authenticated', 'public.priority_rank(public.support_cases)', 'execute'), 'signed-in users cannot call the sort helper');
 
 SELECT * FROM finish();
 ROLLBACK;

@@ -166,19 +166,14 @@ async function withPeople(rows: CaseRow[]): Promise<SupportCaseRecord[]> {
 /** Cases that need an administrator now: most urgent first, then the longest waiting. */
 export async function listSupportQueue(limit = 6): Promise<{ data: SupportCaseRecord[]; viewerId: string }> {
   const actor = await requireAdminActionUser();
-  const admin = createAdminClient();
-  // Priority is stored as text, so the database can't sort by urgency. One short query
-  // for each priority means a long queue can't hide a newer urgent case.
-  const pages = await Promise.all([...SUPPORT_CASE_PRIORITIES].reverse().map((priority) => admin
+  const { data, error } = await createAdminClient()
     .from("support_cases").select(CASE_COLUMNS)
-    .in("status", ["open", "in_progress"]).eq("priority", priority)
+    .in("status", ["open", "in_progress"])
+    .order("priority_rank", { ascending: false })
     .order("created_at", { ascending: true }).order("id", { ascending: true })
-    .limit(limit)));
-  const rows = pages.flatMap(({ data, error }) => {
-    if (error) throw new Error(error.message);
-    return (data ?? []) as CaseRow[];
-  });
-  return { data: await withPeople(rows.slice(0, limit)), viewerId: actor.id };
+    .limit(limit);
+  if (error) throw new Error(error.message);
+  return { data: await withPeople((data ?? []) as CaseRow[]), viewerId: actor.id };
 }
 
 /** Assigns an unassigned case to the signed-in administrator. Safe to repeat after a lost response. */

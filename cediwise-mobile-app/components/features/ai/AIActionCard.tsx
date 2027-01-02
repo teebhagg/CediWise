@@ -32,7 +32,7 @@ export function AIActionCard({ message, plan, canUndo, onConfirm, onCancel, onUn
   };
 
   // A finished card keeps its original wording; the live plan would compare against changed data.
-  const done = message.status ? DONE[message.status] : null;
+  const done = message.status && message.status !== "applying" ? DONE[message.status] : null;
   if (done) {
     return (
       <Card padding="sm" className="mt-2 flex-row items-center justify-between gap-3">

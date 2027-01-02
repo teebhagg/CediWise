@@ -1,8 +1,11 @@
-import { AIChatStructuredMessageParser } from "@/hooks/aiChatStream";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AIChatStructuredMessageParser, storedActionId } from "@/hooks/aiChatStream";
 import type { BudgetCategory, Debt } from "@/types/budget";
-import { type AIActionHandlers, type AIActionMessage, expenseIdFor, planAIAction, setAIActionStatus } from "@/utils/aiActions";
+import { type AIActionHandlers, type AIActionMessage, type SavedRecord, confirmAIAction, expenseIdFor, planAIAction, setAIActionStatus } from "@/utils/aiActions";
 import { supabase } from "@/utils/supabase";
 
+jest.mock("@react-native-async-storage/async-storage", () =>
+  jest.requireActual("@react-native-async-storage/async-storage/jest/async-storage-mock"));
 jest.mock("@/utils/supabase", () => ({ supabase: { rpc: jest.fn() }, supabasePublicKey: "key" }));
 
 const ACTION_ID = "11111111-2222-4333-8444-555555555555";
@@ -27,6 +30,7 @@ const handlers = () => ({
   voidDebtPayment: jest.fn(async () => undefined),
   createDebt: jest.fn(async () => undefined),
   deleteDebt: jest.fn(async () => undefined),
+  hasRecord: jest.fn((_record: SavedRecord) => false),
 }) satisfies AIActionHandlers;
 async function runAndUndo(result: ReturnType<typeof planAIAction>, h: AIActionHandlers) {
   if ("error" in result) throw new Error(result.error);
@@ -84,6 +88,7 @@ describe("planAIAction", () => {
     expect(plan("record_debt_payment", { debt_id: "loan", amount: 301 })).toHaveProperty("error");
     const h = handlers();
     await runAndUndo(plan("record_debt_payment", { debt_id: "loan", amount: 100 }), h);
+    expect(h.recordDebtPayment).toHaveBeenCalledWith("loan", 100, ACTION_ID);
     expect(h.voidDebtPayment).toHaveBeenCalledWith("payment-1");
   });
 });
@@ -95,6 +100,12 @@ describe("saved action status", () => {
   it("keeps the status when a chat is loaded again", () => {
     const parsed = AIChatStructuredMessageParser.parseMaybe({ type: "action", action: "create_debt", text: "", payload: {}, status: "applied" });
     expect(parsed).toHaveProperty("status", "applied");
+  });
+
+  it("knows an unfinished one, and its first ID, when a chat is loaded again", () => {
+    expect(AIChatStructuredMessageParser.parseMaybe({ type: "action", action: "create_debt", text: "", payload: {}, status: "applying" })).toHaveProperty("status", "applying");
+    expect(storedActionId({ id: "row", metadata: { action_id: ACTION_ID } })).toBe(ACTION_ID);
+    expect(storedActionId({ id: "row", metadata: null })).toBe("row");
   });
 
   it("reports an action that was already applied elsewhere", async () => {
@@ -111,5 +122,83 @@ describe("saved action status", () => {
     jest.useRealTimers();
     rpc.mockResolvedValueOnce({ data: null, error: new Error("offline") });
     await expect(setAIActionStatus(ACTION_ID, "applied")).rejects.toThrow("offline");
+  });
+});
+
+describe("confirming an action", () => {
+  const rpc = supabase!.rpc as jest.Mock;
+  /** The server's side of set_ai_action_status. `lose` drops the reply after the change was made. */
+  let server: { status: string; claim: string | null; lose: string[] };
+  let debts: string[];
+  const message = { type: "action", action: "create_debt", text: "", payload: { name: "Ama", total_amount: 200 }, actionId: ACTION_ID } as const;
+  const confirm = (h: AIActionHandlers) => {
+    const result = plan(message.action, message.payload);
+    if ("error" in result) throw new Error(result.error);
+    return confirmAIAction(message, result, h);
+  };
+  const phone = () => ({
+    ...handlers(),
+    createDebt: jest.fn(async ({ id }: { id: string }) => { debts.push(id); }),
+    hasRecord: jest.fn(({ kind, id }: SavedRecord) => kind === "debt" && debts.includes(id)),
+  });
+
+  beforeEach(async () => {
+    await AsyncStorage.clear();
+    debts = [];
+    server = { status: "pending", claim: null, lose: [] };
+    rpc.mockReset().mockImplementation(async (_name, { p_status: status, p_claim: claim }) => {
+      const mine = claim !== null && server.claim === claim;
+      const allowed = (server.status === "pending" && status === "applying") || (server.status === "applying" && mine);
+      const data = allowed ? "ok" : server.status;
+      if (allowed) { server.status = status; server.claim = status === "applying" ? claim : null; }
+      if (server.lose[0] === status) { server.lose.shift(); return { data: null, error: new Error("network") }; }
+      return { data, error: null };
+    });
+  });
+
+  it("marks it applied only after it is saved", async () => {
+    const h = phone();
+    h.createDebt.mockImplementation(async ({ id }) => { expect(server.status).toBe("applying"); debts.push(id); });
+    await expect(confirm(h)).resolves.toMatchObject({ outcome: "applied" });
+    expect(server.status).toBe("applied");
+    expect(await AsyncStorage.getAllKeys()).toEqual([]);
+  });
+
+  it("can be confirmed again when the reply to the claim was lost", async () => {
+    server.lose = ["applying"];
+    const h = phone();
+    await expect(confirm(h)).resolves.toMatchObject({ outcome: "failed", reason: "offline" });
+    expect(debts).toEqual([]);
+    await expect(confirm(h)).resolves.toMatchObject({ outcome: "applied" });
+    expect(debts).toEqual([ACTION_ID]);
+  });
+
+  it("does not save twice when the app stopped after saving", async () => {
+    server.lose = ["applied"];
+    const h = phone();
+    await confirm(h);
+    server.status = "applying";
+    server.claim = await AsyncStorage.getItem(`@cediwise_ai_action_claim:${ACTION_ID}`);
+    expect(server.claim).not.toBeNull();
+    await expect(confirm(h)).resolves.toEqual({ outcome: "applied", undo: null });
+    expect(h.createDebt).toHaveBeenCalledTimes(1);
+    expect(server.status).toBe("applied");
+  });
+
+  it("leaves it alone while another phone is saving it", async () => {
+    Object.assign(server, { status: "applying", claim: "another-phone" });
+    const h = phone();
+    await expect(confirm(h)).resolves.toEqual({ outcome: "handled", status: "applying" });
+    expect(h.createDebt).not.toHaveBeenCalled();
+  });
+
+  it("releases it when nothing was saved, and keeps it when the save had gone through", async () => {
+    const h = phone();
+    h.createDebt.mockRejectedValueOnce(new Error("full"));
+    await expect(confirm(h)).resolves.toMatchObject({ outcome: "failed", reason: "save" });
+    expect(server.status).toBe("pending");
+    h.createDebt.mockImplementationOnce(async ({ id }) => { debts.push(id); throw new Error("refresh failed"); });
+    await expect(confirm(h)).resolves.toMatchObject({ outcome: "applied" });
+    expect(server.status).toBe("applied");
   });
 });

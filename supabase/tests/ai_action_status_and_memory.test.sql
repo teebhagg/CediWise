@@ -1,5 +1,5 @@
 BEGIN;
-SELECT plan(17);
+SELECT plan(25);
 
 INSERT INTO auth.users (id, aud, role, email, encrypted_password) VALUES
   ('00000000-0000-0000-0000-000000000a01', 'authenticated', 'authenticated', 'ai-action-a@example.invalid', ''),
@@ -17,7 +17,7 @@ INSERT INTO public.ai_user_context (user_id, summary, key_facts, preferences, se
    '[{"value":"Snowball","created_at_ms":1}]', '[{"value":"Asked about food","created_at_ms":1}]'),
   ('00000000-0000-0000-0000-000000000a02', '', '[{"value":"Supports mother","created_at_ms":1}]', '[]', '[]');
 
-SELECT ok(NOT has_function_privilege('anon', 'public.set_ai_action_status(uuid,text)', 'EXECUTE'), 'signed-out callers cannot set a status');
+SELECT ok(NOT has_function_privilege('anon', 'public.set_ai_action_status(uuid,text,uuid)', 'EXECUTE'), 'signed-out callers cannot set a status');
 SELECT ok(NOT has_function_privilege('anon', 'public.forget_ai_memory(text)', 'EXECUTE'), 'signed-out callers cannot clear memory');
 
 SET LOCAL ROLE authenticated;
@@ -25,12 +25,20 @@ SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000
 SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied'), 'missing', 'another user cannot apply it');
 
 SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000a01","role":"authenticated"}', true);
-SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied'), 'ok', 'first confirm wins');
-SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000b1', 'applied'), 'applied', 'second confirm, by row ID, is refused');
-SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'pending'), 'ok', 'a failed save releases it');
-SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied'), 'ok', 'a released action can be retried');
+SELECT throws_ok($$SELECT public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applying')$$, '22023', NULL, 'a claim needs an ID');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied', '00000000-0000-0000-0000-0000000000f1'), 'pending', 'nothing is applied without a claim');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applying', '00000000-0000-0000-0000-0000000000f1'), 'ok', 'the first phone claims it');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applying', '00000000-0000-0000-0000-0000000000f1'), 'ok', 'and can claim again after a lost reply');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000b1', 'applying', '00000000-0000-0000-0000-0000000000f2'), 'applying', 'a second phone, by row ID, is refused');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied', '00000000-0000-0000-0000-0000000000f2'), 'applying', 'and cannot finish it');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'pending'), 'applying', 'or release it');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'pending', '00000000-0000-0000-0000-0000000000f1'), 'ok', 'a failed save releases it');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applying', '00000000-0000-0000-0000-0000000000f2'), 'ok', 'a released action can be claimed by another phone');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied', '00000000-0000-0000-0000-0000000000f2'), 'ok', 'which marks it applied once saved');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applying', '00000000-0000-0000-0000-0000000000f2'), 'applied', 'an applied action cannot be claimed again');
 SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'undone'), 'ok', 'an applied action can be undone');
-SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applied'), 'undone', 'an undone action cannot be applied again');
+SELECT is(public.set_ai_action_status('00000000-0000-0000-0000-0000000000c1', 'applying', '00000000-0000-0000-0000-0000000000f1'), 'undone', 'an undone action cannot be applied again');
+SELECT is((SELECT metadata FROM public.ai_chat_history WHERE id = '00000000-0000-0000-0000-0000000000b1'), '{"action_id":"00000000-0000-0000-0000-0000000000c1"}'::jsonb, 'the claim is cleared');
 SELECT is(
   (SELECT content::jsonb FROM public.ai_chat_history WHERE id = '00000000-0000-0000-0000-0000000000b1'),
   '{"type":"action","action":"create_debt","text":"Add it?","payload":{"name":"Ama"},"status":"undone"}'::jsonb,

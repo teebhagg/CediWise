@@ -123,7 +123,8 @@ export function expandAnalysis(
   };
 }
 
-export type AIActionStatus = "applied" | "skipped" | "undone";
+/** "applying": a phone has claimed it and may not have saved the change yet. */
+export type AIActionStatus = "applying" | "applied" | "skipped" | "undone";
 
 export type AIChatStructuredMessage =
     | {

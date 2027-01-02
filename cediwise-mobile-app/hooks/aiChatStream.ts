@@ -65,7 +65,16 @@ export async function streamAiChatSse(
   }
 }
 
-const STATUSES: readonly AIActionStatus[] = ["applied", "skipped", "undone"];
+/**
+ * The ID a stored proposal was first shown with. Records saved from it and this phone's claim use
+ * that ID, so it must stay the same after a reload. Older chats only have the row's own ID.
+ */
+export function storedActionId(row: { id: string; metadata?: unknown }): string {
+  const id = (row.metadata as { action_id?: unknown } | null | undefined)?.action_id;
+  return typeof id === "string" && id ? id : row.id;
+}
+
+const STATUSES: readonly AIActionStatus[] = ["applying", "applied", "skipped", "undone"];
 
 export const AIChatStructuredMessageParser = {
   parseMaybe(raw: unknown): AIChatStructuredMessage | null {

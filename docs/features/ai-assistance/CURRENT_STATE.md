@@ -115,10 +115,10 @@ Findings and next steps: [AI, automation and memory audit](../../audits/AI_AUTOM
 
 Local source, not deployed.
 
-- **Actions:** the server checks each proposal against the user's categories and debts. The app records it as applied once, saves it, and offers Undo while the chat stays open. Business chat cannot change records.
+- **Actions:** the server checks each proposal against the user's categories and debts. The app claims it (`applying`), saves it, then marks it `applied`, and offers Undo while the chat stays open. The claim is kept on the phone, so a lost reply or a closed app can be picked up again without saving twice; another phone cannot take it over. Business chat cannot change records.
 - **Memory:** facts and preferences stay until the user removes them (newest 50 of each). Chat summaries and cycle insights expire after 90 days. Profile → AI and memory explains this and offers Remove and Clear all.
 - **Default on:** AI is on unless the user turns it off. A one-time guide, the chat welcome, the Budget insights card and the settings screen explain it.
-- **Release order:** migration `20261230090000`, then `ai-chat` and the other functions that import `_shared/ai`, then the app. The new app cannot confirm actions without the migration.
+- **Release order:** migrations `20261230090000` and `20270102100000`, then `ai-chat` and the other functions that import `_shared/ai`, then the app. The new app cannot confirm actions without the migration.
 - **Checked:** shared AI tests, database tests and mobile tests. On an iPhone 18 Pro simulator with local Supabase and hand-written AI replies: add expenses with a double tap, undo, change a limit, add a debt, an action already applied elsewhere, remove one memory item, clear all.
 - **Checked with real AI replies** (Groq test key, local Supabase, same simulator): expenses, limit, split, new category, new debt and debt payment proposals; unknown category, 120% split and business chat all answered without an action. Debt payment, split and category were confirmed and undone in the app. This found and fixed:
   - Proposals said the change was already made. The server now uses its own wording, and draft wording is not streamed.

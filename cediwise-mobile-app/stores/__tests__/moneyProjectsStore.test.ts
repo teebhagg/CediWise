@@ -3,6 +3,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 type Reply = { data?: unknown; error: { code: string; message: string } | null };
 const upserts: Record<string, unknown>[] = [];
 let mockUpsertReply: Reply = { error: null };
+/** Used first, one for each write. */
+let mockUpsertReplies: Reply[] = [];
 let mockRows: Record<string, Reply> = {};
 let mockSession = "user-a";
 
@@ -23,7 +25,7 @@ jest.mock("@/utils/supabase", () => ({
       const query: Record<string, unknown> = {
         gt: (_column: string, id: string) => { after = id; return query; },
         limit: (count: number) => { limit = Math.min(limit, count); return query; },
-        upsert: async (row: Record<string, unknown>) => { upserts.push(row); return mockUpsertReply; },
+        upsert: async (row: Record<string, unknown>) => { upserts.push(row); return mockUpsertReplies.shift() ?? mockUpsertReply; },
         then: (done: (reply: Reply) => unknown, fail: (e: unknown) => unknown) =>
           Promise.resolve(answer()).then(done, fail),
       };
@@ -49,6 +51,7 @@ beforeEach(async () => {
   await AsyncStorage.clear();
   upserts.length = 0;
   mockUpsertReply = { error: null };
+  mockUpsertReplies = [];
   mockRows = {};
   mockSession = "user-a";
 });
@@ -87,6 +90,30 @@ it("does not call a failed first read 'no project'", async () => {
   mockRows = { money_projects: OFFLINE };
   await store().init("user-a");
   expect(store()).toMatchObject({ project: null, ready: false, loadFailed: true });
+});
+
+it("keeps a new project until the end of the last one has reached the server", async () => {
+  const next = project({ id: "20000000-0000-4000-8000-000000000002", startedAt: "2027-01-20T09:00:00.000Z" });
+  mockUpsertReply = OFFLINE;
+  mockRows = { money_projects: OFFLINE };
+  await store().init("user-a");
+  await store().save(project({ status: "stopped" }));
+  await store().save(next);
+  await settle();
+
+  // The connection fails once more, then works. The server still has the old project as active.
+  upserts.length = 0;
+  mockUpsertReplies = [OFFLINE];
+  mockUpsertReply = { error: { code: "23505", message: "duplicate" } };
+  await store().refresh();
+  expect(upserts.map(({ status }) => status)).toEqual(["stopped"]);
+  expect((await loadOutboxQueue("user-a")).items).toHaveLength(2);
+
+  upserts.length = 0;
+  mockUpsertReply = { error: null };
+  await store().refresh();
+  expect(upserts.map(({ status }) => status)).toEqual(["stopped", "active"]);
+  expect((await loadOutboxQueue("user-a")).items).toHaveLength(0);
 });
 
 it("gives way to the project already started on another phone", async () => {

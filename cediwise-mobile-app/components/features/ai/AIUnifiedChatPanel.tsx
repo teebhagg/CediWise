@@ -31,7 +31,7 @@ import {
 import { useAIChatShellStore } from "@/stores/aiChatShellStore";
 import type { AIActionStatus } from "@/types/ai";
 import type { BudgetCategory, Debt } from "@/types/budget";
-import { type AIActionHandlers, planAIAction, setAIActionStatus } from "@/utils/aiActions";
+import { type AIActionHandlers, confirmAIAction, isActionSaved, planAIAction, setAIActionStatus, settleAIAction } from "@/utils/aiActions";
 import { finishReply } from "@/utils/aiChatReply";
 import { analytics } from "@/utils/analytics";
 import { getAIErrorCategory } from "@/utils/aiSuggestionError";
@@ -422,6 +422,18 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
     setActionTarget(message);
   }, []);
 
+  // Finish what an earlier visit saved but could not mark as applied.
+  const settling = useRef(new Set<string>());
+  useEffect(() => {
+    if (!actions) return;
+    for (const { structured } of messages) {
+      if (structured?.type !== "action" || structured.status !== "applying" || !structured.actionId) continue;
+      if (settling.current.has(structured.actionId) || !isActionSaved(structured, actions)) continue;
+      settling.current.add(structured.actionId);
+      void settleAIAction(structured.actionId, "applied").catch(() => undefined);
+    }
+  }, [messages, actions]);
+
   const actionsInProgress = useRef(new Set<IMessage["_id"]>());
   /** Undo lasts while this chat is open; afterwards the change can be edited on its own screen. */
   const undoActions = useRef(new Map<IMessage["_id"], () => Promise<void>>());
@@ -440,6 +452,9 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
         : actions
           ? planAIAction(proposal, { categories, debts: debts ?? [], split })
           : { error: "I can't make changes from this chat." };
+      // Saved, but the app was closed before it could be marked as applied.
+      const shown = proposal?.status === "applying" && actions && isActionSaved(proposal, actions)
+        ? { ...proposal, status: "applied" as const } : proposal;
       const showStatus = (status: AIActionStatus) =>
         setMessages((prev) => prev.map((m) =>
           m._id === current._id && m.structured?.type === "action"
@@ -471,30 +486,26 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           Alert.alert("This suggestion has expired", "Nothing was changed. Ask me again and I'll make a new one.");
           return;
         }
-        const actionId = proposal.actionId;
-        try {
-          // Claimed before saving: whichever tap or device gets there first is the only one that saves.
-          const claimed = await setAIActionStatus(actionId, "applied");
-          if (claimed !== "ok") {
-            if (claimed !== "pending") showStatus(claimed);
-            return;
+        const result = await confirmAIAction({ ...proposal, actionId: proposal.actionId }, plan, actions);
+        if (result.outcome === "handled") {
+          if (result.status === "applying") {
+            Alert.alert("Already being saved", "You confirmed this on another phone. It will show here once that phone has saved it.");
+          } else showStatus(result.status);
+          return;
+        }
+        if (result.outcome === "failed") {
+          if (result.reason === "save") {
+            console.error("AI action failed:", getAIErrorCategory(result.error));
+            analytics.aiActionFailed({ action: proposal.action });
           }
-        } catch (e) {
-          Alert.alert("Not saved", e instanceof Error && e.message === "missing"
-            ? "Nothing was changed, because this suggestion wasn't stored. Ask me again and I'll make a new one."
-            : "I couldn't reach CediWise, so nothing was changed. Check your connection and try again.");
+          Alert.alert("Not saved", {
+            missing: "Nothing was changed, because this suggestion wasn't stored. Ask me again and I'll make a new one.",
+            offline: "I couldn't reach CediWise, so nothing was changed. Check your connection and try again.",
+            save: "Nothing was changed. Please try again.",
+          }[result.reason]);
           return;
         }
-        try {
-          undoActions.current.set(current._id, await plan.run(actions, actionId));
-        } catch (e) {
-          console.error("AI action failed:", getAIErrorCategory(e));
-          analytics.aiActionFailed({ action: proposal.action });
-          const released = await setAIActionStatus(actionId, "pending").catch(() => null);
-          if (released !== "ok") showStatus("skipped");
-          Alert.alert("Not saved", released === "ok" ? "Nothing was changed. Please try again." : "Nothing was changed. Ask me again to make this change.");
-          return;
-        }
+        if (result.undo) undoActions.current.set(current._id, result.undo);
         showStatus("applied");
         void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
         analytics.aiActionConfirmed({ action: proposal.action });
@@ -511,7 +522,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
         }
         undoActions.current.delete(current._id);
         showStatus("undone");
-        if (proposal.actionId) await setAIActionStatus(proposal.actionId, "undone").catch(() => undefined);
+        if (proposal.actionId) await settleAIAction(proposal.actionId, "undone").catch(() => undefined);
       });
 
       return (
@@ -552,10 +563,10 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
               },
             }}
           />
-          {!isUser && proposal && plan ? (
+          {!isUser && shown && plan ? (
             <View style={{ paddingRight: 14, width: Math.min(windowWidth - 48, 480) }}>
               <AIActionCard
-                message={proposal}
+                message={shown}
                 plan={plan}
                 canUndo={undoActions.current.has(current._id)}
                 onConfirm={confirmAction}

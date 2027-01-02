@@ -1,8 +1,11 @@
+import AsyncStorage from "@react-native-async-storage/async-storage";
+
 import type { AIActionStatus, AIChatStructuredMessage } from "@/types/ai";
 import type { BudgetBucket, BudgetCategory, Debt } from "@/types/budget";
 import { formatCurrency } from "@/utils/formatCurrency";
 import { isValidISODate, toLocalDateYmd } from "@/utils/recurringHelpers";
 import { supabase } from "@/utils/supabase";
+import { uuidv4 } from "@/utils/uuid";
 
 export type AIActionMessage = Extract<AIChatStructuredMessage, { type: "action" }>;
 type Split = { needsPct: number; wantsPct: number; savingsPct: number };
@@ -16,11 +19,15 @@ export type AIActionHandlers = {
   deleteCategory: (id: string) => Promise<void>;
   setSplit: (split: Split) => Promise<void>;
   /** Resolves to the payment ID. */
-  recordDebtPayment: (debtId: string, amount: number) => Promise<string>;
+  recordDebtPayment: (debtId: string, amount: number, paymentId: string) => Promise<string>;
   voidDebtPayment: (paymentId: string) => Promise<void>;
   createDebt: (debt: { id: string; name: string; totalAmount: number; interestRate: number | null }) => Promise<void>;
   deleteDebt: (id: string) => Promise<void>;
+  /** Whether a record with this ID exists, as `savedRecord` names it. */
+  hasRecord: (record: SavedRecord) => boolean;
 };
+
+export type SavedRecord = { kind: "expense" | "category" | "payment" | "debt"; id: string };
 
 export type AIActionContext = {
   categories: BudgetCategory[];
@@ -204,8 +211,8 @@ export function planAIAction(message: AIActionMessage, context: AIActionContext)
           `Payment: ${cedi(amount)}`,
           `Left to pay: ${cedi(debt.remainingAmount)} → ${cedi(Math.max(0, debt.remainingAmount - amount))}`,
         ],
-        run: async (handlers) => {
-          const paymentId = await handlers.recordDebtPayment(debt.id, amount);
+        run: async (handlers, actionId) => {
+          const paymentId = await handlers.recordDebtPayment(debt.id, amount, actionId);
           return () => handlers.voidDebtPayment(paymentId);
         },
       };
@@ -239,20 +246,98 @@ export function planAIAction(message: AIActionMessage, context: AIActionContext)
   }
 }
 
+/**
+ * The record a proposal creates, so the app can tell whether it was saved. Null for a limit or a
+ * split, which end up the same however often they are saved.
+ */
+export function savedRecord(action: AIActionMessage["action"], actionId: string): SavedRecord | null {
+  switch (action) {
+    case "bulk_create_transactions": return { kind: "expense", id: expenseIdFor(actionId, 0) };
+    case "create_category": return { kind: "category", id: actionId };
+    case "record_debt_payment": return { kind: "payment", id: actionId };
+    case "create_debt": return { kind: "debt", id: actionId };
+    default: return null;
+  }
+}
+
+export function isActionSaved(message: AIActionMessage, handlers: AIActionHandlers): boolean {
+  const record = message.actionId ? savedRecord(message.action, message.actionId) : null;
+  return record !== null && handlers.hasRecord(record);
+}
+
+const claimKey = (actionId: string) => `@cediwise_ai_action_claim:${actionId}`;
+
+/** This phone's claim on a proposal. Kept until it is settled, so a lost reply or a restart can carry on. */
+async function claimFor(actionId: string): Promise<string> {
+  const saved = await AsyncStorage.getItem(claimKey(actionId));
+  if (saved) return saved;
+  const claim = uuidv4();
+  await AsyncStorage.setItem(claimKey(actionId), claim);
+  return claim;
+}
+
+/** Ends this phone's claim. If it cannot be sent, the claim is kept and can be settled later. */
+export async function settleAIAction(actionId: string, status: "applied" | "pending" | "undone"): Promise<void> {
+  const claim = await AsyncStorage.getItem(claimKey(actionId));
+  await setAIActionStatus(actionId, status, claim);
+  if (claim) await AsyncStorage.removeItem(claimKey(actionId));
+}
+
+export type ConfirmResult =
+  | { outcome: "applied"; undo: (() => Promise<void>) | null }
+  /** Already dealt with, here or on another phone. */
+  | { outcome: "handled"; status: AIActionStatus }
+  /** Nothing was changed. */
+  | { outcome: "failed"; reason: "missing" | "offline" | "save"; error: unknown };
+
+/**
+ * Claims a proposal, saves it, then marks it applied. Stopping at any point is safe to repeat: the
+ * same phone gets its claim back, and a change that was already saved is not saved again.
+ */
+export async function confirmAIAction(message: AIActionMessage & { actionId: string }, plan: AIActionPlan, handlers: AIActionHandlers): Promise<ConfirmResult> {
+  const { actionId } = message;
+  try {
+    const claimed = await setAIActionStatus(actionId, "applying", await claimFor(actionId));
+    if (claimed !== "ok") {
+      if (claimed === "pending") throw new Error("The claim was not accepted");
+      if (claimed !== "applying") await AsyncStorage.removeItem(claimKey(actionId)).catch(() => undefined);
+      return { outcome: "handled", status: claimed };
+    }
+  } catch (error) {
+    return { outcome: "failed", reason: error instanceof Error && error.message === "missing" ? "missing" : "offline", error };
+  }
+  let undo: (() => Promise<void>) | null = null;
+  if (!isActionSaved(message, handlers)) {
+    try {
+      undo = await plan.run(handlers, actionId);
+    } catch (error) {
+      // A save can fail after the change was stored, for example while refreshing the screen's data.
+      if (!isActionSaved(message, handlers)) {
+        await settleAIAction(actionId, "pending").catch(() => undefined);
+        return { outcome: "failed", reason: "save", error };
+      }
+    }
+  }
+  // Saved either way. If this cannot be sent, the chat settles it the next time it is opened.
+  await settleAIAction(actionId, "applied").catch(() => undefined);
+  return { outcome: "applied", undo };
+}
+
 const STATUS_RETRY_MS = 1500;
 
 /**
- * Records what the user did with a proposal. "ok" means this call made the change; any other
- * status means it was already handled, here or on another device. Throws when it cannot be checked.
+ * Records where a proposal stands. "ok" means the status is now the one asked for; anything else
+ * is its current status, set here or on another device. Throws when it cannot be checked.
  */
 export async function setAIActionStatus(
   actionId: string,
   status: AIActionStatus | "pending",
+  claim: string | null = null,
 ): Promise<"ok" | "pending" | AIActionStatus> {
   if (!supabase) throw new Error("offline");
   // The server saves the reply just after sending it, so a very fast tap may arrive first.
   for (let attempt = 0; ; attempt += 1) {
-    const { data, error } = await supabase.rpc("set_ai_action_status", { p_action_id: actionId, p_status: status });
+    const { data, error } = await supabase.rpc("set_ai_action_status", { p_action_id: actionId, p_status: status, p_claim: claim });
     if (error) throw error;
     if (data !== "missing") return data as "ok" | "pending" | AIActionStatus;
     if (attempt >= 2) throw new Error("missing");

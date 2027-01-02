@@ -8,6 +8,7 @@ import {
 } from "@/types/ai";
 import {
   AIChatStructuredMessageParser,
+  storedActionId,
 } from "./aiChatStream";
 import { getAIErrorCategory } from "@/utils/aiSuggestionError";
 import { takeWords } from "@/utils/chatWordReveal";
@@ -206,8 +207,7 @@ export async function fetchChatHistory(
         if (row.content.trim().startsWith("{")) {
           const parsed = JSON.parse(row.content);
           structured = AIChatStructuredMessageParser.parseMaybe(parsed);
-          // The row ID also identifies the proposal, so older chats stay protected.
-          if (structured?.type === "action") structured.actionId = row.id;
+          if (structured?.type === "action") structured.actionId = storedActionId(row);
           if (structured?.text) {
             text = structured.text;
           }

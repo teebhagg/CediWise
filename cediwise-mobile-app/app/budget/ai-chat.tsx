@@ -31,7 +31,7 @@ export default function BudgetAIChatScreen() {
     debts,
   } = useDebts(budget.totals?.monthlyNetIncome);
 
-  const recordDebtPayment = useCallback(async (debtId: string, amount: number) => {
+  const recordDebtPayment = useCallback(async (debtId: string, amount: number, paymentId: string) => {
     const cycleId = derived.activeCycleId ?? budget.state?.cycles[0]?.id;
     if (!cycleId) throw new Error("Set up a budget cycle before recording a debt payment.");
     const paymentCategory = budget.state?.categories.find(
@@ -43,7 +43,7 @@ export default function BudgetAIChatScreen() {
       categoryId: paymentCategory?.id ?? null,
       occurredAt: new Date().toISOString(),
       interestRateAtPayment,
-    });
+    }, paymentId);
     return payment.id;
   }, [budget.state, debts, derived.activeCycleId, saveDebtPayment]);
 
@@ -94,6 +94,13 @@ export default function BudgetAIChatScreen() {
     createDebt: ({ id, name, totalAmount, interestRate }) =>
       addDebt({ id, name, totalAmount, remainingAmount: totalAmount, monthlyPayment: 0, interestRate }),
     deleteDebt,
+    // Read now, not from this render: a save that just finished must be seen.
+    hasRecord: ({ kind, id }) => {
+      const saved = useBudgetStore.getState().state;
+      const debtStore = useDebtStore.getState();
+      const rows = { expense: saved?.transactions, category: saved?.categories, payment: debtStore.payments, debt: debtStore.debts }[kind];
+      return rows?.some((row) => row.id === id) ?? false;
+    },
   };
 
   const allowed = !!user && canAccessAIChat;

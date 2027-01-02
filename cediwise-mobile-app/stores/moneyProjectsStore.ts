@@ -46,6 +46,11 @@ const policy: OutboxPolicy<ProjectMutation> = {
     if (!supabase) return { ok: false, error: "Supabase not configured" };
     if (item.userId !== userId) return { ok: false, error: "Invalid project." };
     const p = item.payload;
+    // The account can have one active project. While the end of an earlier one has not been sent, the
+    // server would refuse this one for good, as if another phone had started it.
+    if (p.status === "active" && (await policy.loadQueue(userId)).items.some(({ payload }) => payload.id !== p.id && payload.status !== "active")) {
+      return { ok: false, error: "Waiting for the earlier project to close." };
+    }
     const { error } = await supabase.from("money_projects").upsert({
       id: p.id, user_id: userId, kind: "rent_advance", status: p.status, monthly_rent: p.monthlyRent,
       advance_months: p.advanceMonths, saved_before: p.savedBefore, due_date: p.dueDate, started_at: p.startedAt,

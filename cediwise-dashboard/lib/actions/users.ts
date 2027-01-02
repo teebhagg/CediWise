@@ -41,7 +41,7 @@ export type UsersListFilters = {
   search?: string;
   profileStatus?: "all" | "complete" | "incomplete" | "missing";
   tier?: "all" | "free" | "budget" | "sme";
-  subscriptionStatus?: "all" | "active" | "trial" | "expired" | "canceled";
+  subscriptionStatus?: "all" | "active" | "trial" | "trial_ended" | "expired" | "canceled";
   inactiveDays?: 15 | 30 | 45 | 60 | 75 | 90;
   versionStatus?: "all" | "outdated" | "current" | "unknown";
 };
@@ -64,7 +64,7 @@ const USER_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-
 const VALID_FILTERS = {
   profileStatus: new Set(["all", "complete", "incomplete", "missing"]),
   tier: new Set(["all", "free", "budget", "sme"]),
-  subscriptionStatus: new Set(["all", "active", "trial", "expired", "canceled"]),
+  subscriptionStatus: new Set(["all", "active", "trial", "trial_ended", "expired", "canceled"]),
   versionStatus: new Set(["all", "outdated", "current", "unknown"]),
 };
 

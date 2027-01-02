@@ -2,13 +2,14 @@ import { AnnouncementComposer } from "./send-form";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { listAnnouncementCampaigns } from "@/lib/actions/announcements";
 import { targetedPushMinimumVersion } from "@/lib/announcements/targeting";
+import { isOutreachKey } from "@/lib/outreach/messages";
 
 import { AnnouncementsTable } from "./announcements-table";
 
 export default async function AnnouncementsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; perPage?: string; audience?: string }>;
+  searchParams: Promise<{ page?: string; perPage?: string; audience?: string; message?: string }>;
 }) {
   const enabled = process.env.ENABLE_ADMIN_ANNOUNCEMENTS !== "false";
   const minimumAppVersion = targetedPushMinimumVersion();
@@ -24,7 +25,7 @@ export default async function AnnouncementsPage({
     );
   }
 
-  const { page: pageStr, perPage: perPageStr, audience } = await searchParams;
+  const { page: pageStr, perPage: perPageStr, audience, message } = await searchParams;
   const page = Math.max(1, parseInt(pageStr ?? "1", 10) || 1);
   const perPage = Math.max(1, parseInt(perPageStr ?? "20", 10) || 20);
 
@@ -50,6 +51,7 @@ export default async function AnnouncementsPage({
             minimumAppVersion={minimumAppVersion}
             startWithSelectedUsers={audience === "selected"}
             startWithOutdatedDevices={audience === "outdated"}
+            startWithMessage={isOutreachKey(message) ? message : undefined}
           />
         </CardContent>
       </Card>

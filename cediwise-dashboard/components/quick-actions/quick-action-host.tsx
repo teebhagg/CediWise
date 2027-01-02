@@ -11,6 +11,7 @@ export function QuickActionHost() {
   const active = useQuickActions((state) => state.active);
   const finish = useQuickActions((state) => state.finish);
   const customer = active?.target.customer ?? null;
+  const message = active?.target.message ?? undefined;
   const onOpenChange = (open: boolean) => {
     if (!open) finish();
   };
@@ -28,6 +29,7 @@ export function QuickActionHost() {
           source={customer ? "user_profile" : "emails_section"}
           recipients={customer?.email ? [{ userId: customer.id, email: customer.email, name: customer.name ?? undefined }] : []}
           lockedRecipients={!!customer}
+          initialTemplate={message}
           title={customer ? `Email ${customer.name ?? "customer"}` : "Compose email"}
           description="They receive it in the CediWise email design."
         />
@@ -39,6 +41,7 @@ export function QuickActionHost() {
           onOpenChange={onOpenChange}
           audienceType="single"
           source="user_profile"
+          initialTemplate={message}
           recipients={[{ userId: customer.id, phone: customer.phone, name: customer.name ?? undefined }]}
           title={`Text ${customer.name ?? "customer"}`}
           description="Sent straight away as an SMS."

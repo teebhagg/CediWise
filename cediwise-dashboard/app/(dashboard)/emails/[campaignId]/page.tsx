@@ -88,6 +88,8 @@ export default async function EmailDetailPage({
               html={campaign.message_body_html}
               ctaLabel={campaign.cta_label}
               ctaUrl={campaign.cta_url}
+              newsletter={campaign.audience_type === "newsletter"}
+              date={campaign.created_at}
             />
           ) : (
             <p className="whitespace-pre-wrap text-sm">{campaign.message_body}</p>

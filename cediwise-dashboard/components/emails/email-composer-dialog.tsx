@@ -18,6 +18,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -25,12 +26,12 @@ import type {
   EmailAudienceType,
   EmailRecipientInput,
   EmailSource,
-  EmailTemplateKey,
 } from "@/lib/actions/emails";
 import { queueEmailCampaign, resumeEmailCampaign } from "@/lib/actions/emails";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { EmailPreview } from "./email-preview";
+import { EMAIL_TEMPLATE_GROUPS, EMAIL_TEMPLATES, type EmailTemplateId } from "./email-templates";
 import { RichEmailEditor } from "./rich-email-editor";
 import { SAVED_REPLIES } from "./saved-replies";
 
@@ -48,7 +49,7 @@ interface EmailComposerDialogProps {
   websiteReportId?: string;
   /** Shown instead of a recipient list when the server looks up the address. */
   recipientLabel?: string;
-  initialTemplate?: EmailTemplateKey;
+  initialTemplate?: EmailTemplateId;
   /** Kept when the template changes, so a reply stays in its thread. */
   initialSubject?: string;
   title?: string;
@@ -58,60 +59,6 @@ interface EmailComposerDialogProps {
   onSent?: () => void;
   contextChips?: Array<string>;
 }
-
-const templateOptions: Array<{ label: string; value: EmailTemplateKey }> = [
-  { label: "General update", value: "general_update" },
-  { label: "New update (App)", value: "app_update" },
-  { label: "Checking in (Satisfaction)", value: "customer_checkin" },
-  { label: "Support response", value: "support_response" },
-  { label: "Feedback follow-up", value: "feedback_followup" },
-  { label: "Educational Tip", value: "educational_tip" },
-  { label: "Maintenance Notice", value: "maintenance_notice" },
-  { label: "Join Beta", value: "join_beta" },
-];
-
-const templateDefaults: Record<EmailTemplateKey, { subject: string; html: string; ctaLabel?: string; ctaUrl?: string }> = {
-  general_update: {
-    subject: "A quick update from CediWise",
-    html: "<p>Thanks for being part of CediWise. We wanted to share a quick update with you.</p>",
-  },
-  app_update: {
-    subject: "New features are now available on CediWise!",
-    html: "<p>We've just released a new update for CediWise with improved features to help you manage your money better. Update your app now to enjoy the latest improvements.</p><p>Android App: <a href='https://play.google.com/store/apps/details?id=com.cediwise.app'>Play Store</a>. iOS coming soon.</p><p>Don't forget to leave feedback, it helps us improve the application for you. Leave your feedback at <a href='https://cediwise.app/feedback'>CediWise Feedback :)</a></p>",
-    ctaLabel: "Update App Now",
-    ctaUrl: "https://play.google.com/store/apps/details?id=com.cediwise.app",
-  },
-  customer_checkin: {
-    subject: "How is your experience with CediWise so far?",
-    html: "<p>We're checking in to see how your experience with CediWise has been. Your satisfaction is our priority, and we'd love to hear if there's anything we can do to help you reach your financial goals faster.</p>",
-    ctaLabel: "Share Feedback",
-    ctaUrl: "https://cediwise.app",
-  },
-  support_response: {
-    subject: "CediWise support update",
-    html: "<p>Thanks for reaching out. Here is an update from our support team.</p>",
-  },
-  feedback_followup: {
-    subject: "Thanks for your feedback on CediWise",
-    html: "<p>Thank you for sharing your feedback. Your input helps us improve CediWise.</p>",
-  },
-  educational_tip: {
-    subject: "A quick tip for your financial growth",
-    html: "<p>Did you know that small consistent habits lead to big financial shifts? Here's a quick tip from our team to help you stay on track this week.</p>",
-    ctaLabel: "Read More Tips",
-    ctaUrl: "https://cediwise.app/blog",
-  },
-  maintenance_notice: {
-    subject: "Scheduled Maintenance: CediWise App",
-    html: "<p>We'll be performing a quick system maintenance to keep things running smoothly. The app might be temporarily unavailable during this period. We apologize for any inconvenience.</p>",
-  },
-  join_beta: {
-    subject: "Join the CediWise Beta in 2 minutes",
-    html: "<p>Thanks for your interest in the CediWise project, the mobile app is now available for closed testing in the Play Store (Beta).</p><h2>How to join</h2><ol><li>Click Join beta in the CediWise Website.</li><li>Join the CediWise Test Group on Google Group.</li><li>After joining the Group Opt In for Closed testing to download the app.</li></ol><p>If access fails, reply to this email and we will help you quickly.</p>",
-    ctaLabel: "Join CediWise Beta",
-    ctaUrl: "https://cediwise.app",
-  },
-};
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -178,12 +125,12 @@ export function EmailComposerDialog({
     onOpenChange?.(next);
   };
   const [mode, setMode] = useState<"edit" | "preview">("edit");
-  const [templateKey, setTemplateKey] = useState<EmailTemplateKey>(initialTemplate);
-  const [subject, setSubject] = useState(initialSubject ?? templateDefaults[initialTemplate].subject);
-  const [messageBodyHtml, setMessageBodyHtml] = useState(templateDefaults[initialTemplate].html);
-  const [messageBodyText, setMessageBodyText] = useState(htmlToPlainText(templateDefaults[initialTemplate].html));
-  const [ctaLabel, setCtaLabel] = useState("");
-  const [ctaUrl, setCtaUrl] = useState("");
+  const [templateId, setTemplateId] = useState<EmailTemplateId>(initialTemplate);
+  const [subject, setSubject] = useState(initialSubject ?? EMAIL_TEMPLATES[initialTemplate].subject);
+  const [messageBodyHtml, setMessageBodyHtml] = useState(EMAIL_TEMPLATES[initialTemplate].html);
+  const [messageBodyText, setMessageBodyText] = useState(htmlToPlainText(EMAIL_TEMPLATES[initialTemplate].html));
+  const [ctaLabel, setCtaLabel] = useState(EMAIL_TEMPLATES[initialTemplate].ctaLabel ?? "");
+  const [ctaUrl, setCtaUrl] = useState(EMAIL_TEMPLATES[initialTemplate].ctaUrl ?? "");
   const [manualRecipients, setManualRecipients] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -206,9 +153,9 @@ export function EmailComposerDialog({
     return dedupeRecipients([...fixedRecipients, ...manual]);
   }, [fixedRecipients, lockedRecipients, manualRecipients]);
 
-  function applyTemplate(nextTemplate: EmailTemplateKey) {
-    const next = templateDefaults[nextTemplate];
-    setTemplateKey(nextTemplate);
+  function applyTemplate(nextTemplate: EmailTemplateId) {
+    const next = EMAIL_TEMPLATES[nextTemplate];
+    setTemplateId(nextTemplate);
     if (!initialSubject) setSubject(next.subject);
     setMessageBodyHtml(next.html);
     setMessageBodyText(htmlToPlainText(next.html));
@@ -219,7 +166,7 @@ export function EmailComposerDialog({
   function insertReply(html: string) {
     // Anything the admin has written stays; only ready-made text is replaced.
     const untouched = !messageBodyText.trim() ||
-      [templateDefaults[templateKey].html, ...SAVED_REPLIES.map((reply) => reply.html)]
+      [EMAIL_TEMPLATES[templateId].html, ...SAVED_REPLIES.map((reply) => reply.html)]
         .some((ready) => comparable(ready) === comparable(messageBodyHtml));
     const next = untouched ? html : `${messageBodyHtml}${html}`;
     setMessageBodyHtml(next);
@@ -251,7 +198,7 @@ export function EmailComposerDialog({
     let created = false;
     try {
       const result = await queueEmailCampaign({
-        templateKey,
+        templateKey: EMAIL_TEMPLATES[templateId].templateKey,
         subject,
         messageBodyHtml,
         messageBodyText,
@@ -340,24 +287,27 @@ export function EmailComposerDialog({
             <Field>
               <FieldLabel htmlFor="email-template">Template</FieldLabel>
               <Select
-                items={templateOptions}
-                value={templateKey}
+                items={EMAIL_TEMPLATE_GROUPS.flatMap((group) => group.items)}
+                value={templateId}
                 onValueChange={(value) => {
                   if (!value) return;
-                  applyTemplate(value as EmailTemplateKey);
+                  applyTemplate(value as EmailTemplateId);
                 }}
               >
                 <SelectTrigger id="email-template">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectGroup>
-                    {templateOptions.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
+                  {EMAIL_TEMPLATE_GROUPS.map((group) => (
+                    <SelectGroup key={group.label}>
+                      <SelectLabel>{group.label}</SelectLabel>
+                      {group.items.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>
@@ -382,7 +332,7 @@ export function EmailComposerDialog({
               </Button>
             </div>
 
-            {mode === "edit" && templateKey === "support_response" ? (
+            {mode === "edit" && templateId === "support_response" ? (
               <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved replies">
                 <span className="text-sm text-muted-foreground">Saved replies:</span>
                 {SAVED_REPLIES.map((reply) => (
@@ -396,6 +346,7 @@ export function EmailComposerDialog({
             {mode === "edit" ? (
               <Field>
                 <FieldLabel>Email body</FieldLabel>
+                <p className="text-sm text-muted-foreground">The letterhead, the greeting with their name and the sign-off are added for you.</p>
                 <RichEmailEditor
                   value={messageBodyHtml}
                   onChange={(html, text) => {
@@ -407,13 +358,13 @@ export function EmailComposerDialog({
             ) : (
               <Field>
                 <FieldLabel>Email preview</FieldLabel>
-                <EmailPreview subject={subject} html={messageBodyHtml} ctaLabel={ctaLabel} ctaUrl={ctaUrl} />
+                <EmailPreview subject={subject} html={messageBodyHtml} ctaLabel={ctaLabel} ctaUrl={ctaUrl} recipientName={combinedRecipients[0]?.name} newsletter={audienceType === "newsletter"} />
               </Field>
             )}
 
             <div className="grid gap-3 sm:grid-cols-2">
               <Field>
-                <FieldLabel htmlFor="email-cta-label">CTA label (optional)</FieldLabel>
+                <FieldLabel htmlFor="email-cta-label">Button text (optional)</FieldLabel>
                 <Input
                   id="email-cta-label"
                   value={ctaLabel}
@@ -424,7 +375,7 @@ export function EmailComposerDialog({
               </Field>
 
               <Field>
-                <FieldLabel htmlFor="email-cta-url">CTA URL (optional)</FieldLabel>
+                <FieldLabel htmlFor="email-cta-url">Button link (optional)</FieldLabel>
                 <Input
                   id="email-cta-url"
                   value={ctaUrl}

@@ -1,4 +1,5 @@
 import type { CustomerMatch } from "@/lib/actions/customers";
+import type { OutreachKey } from "@/lib/outreach/messages";
 import { create } from "zustand";
 
 export type QuickAction = "case" | "email" | "sms";
@@ -9,6 +10,8 @@ export type QuickActionTarget = {
   userId?: string;
   feedbackId?: string;
   websiteReportId?: string;
+  /** The ready-written message to start from. */
+  message?: OutreachKey | null;
 };
 
 type State = {

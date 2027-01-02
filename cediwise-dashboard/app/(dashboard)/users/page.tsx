@@ -15,8 +15,10 @@ import { UsersTable } from "./users-table";
 
 const GROUPS: { label: string; filters: Record<string, string> }[] = [
   { label: "Everyone", filters: {} },
-  { label: "Setup not finished", filters: { profileStatus: "incomplete" } },
   { label: "On a trial", filters: { subscriptionStatus: "trial" } },
+  { label: "Trial ended", filters: { subscriptionStatus: "trial_ended" } },
+  { label: "No profile", filters: { profileStatus: "missing" } },
+  { label: "Setup not finished", filters: { profileStatus: "incomplete" } },
   { label: "Quiet for 30 days", filters: { inactiveDays: "30" } },
   { label: "On an old version", filters: { versionStatus: "outdated" } },
 ];
@@ -130,6 +132,7 @@ function parseUsersFilters(
     subscriptionStatus:
       subscriptionStatus === "active" ||
       subscriptionStatus === "trial" ||
+      subscriptionStatus === "trial_ended" ||
       subscriptionStatus === "expired" ||
       subscriptionStatus === "canceled"
         ? subscriptionStatus

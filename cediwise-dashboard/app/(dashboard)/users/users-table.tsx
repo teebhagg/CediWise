@@ -27,13 +27,15 @@ import {
   type UsersListCursor,
   type UsersListFilters,
 } from "@/lib/actions/users";
-import { getEmailContact, getPrimaryContact } from "@/lib/utils/users";
+import { outreachForFilters, type OutreachKey } from "@/lib/outreach/messages";
+import { emailRecipients, getEmailContact, getPrimaryContact, smsRecipients } from "@/lib/utils/users";
 import { SmsComposerDialog } from "@/components/sms/sms-composer-dialog";
 import { ArrowLeft01Icon, ArrowRight01Icon, MoreHorizontalIcon, UserSearch01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GroupOutreach } from "./group-outreach";
 import { useUserSelection } from "./selection-store";
 
 interface UsersTableProps {
@@ -53,7 +55,7 @@ interface UsersTableProps {
 
 const PLAN_LABELS: Record<string, string> = { free: "Free", budget: "Budget", sme: "SME" };
 
-function UserActions({ user, contact }: { user: UserWithProfile; contact: string }) {
+function UserActions({ user, contact, group }: { user: UserWithProfile; contact: string; group: OutreachKey | null }) {
   const router = useRouter();
   const start = useQuickActions((state) => state.start);
   const email = getEmailContact(user);
@@ -77,8 +79,8 @@ function UserActions({ user, contact }: { user: UserWithProfile; contact: string
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="w-48">
           <DropdownMenuItem onClick={() => router.push(`/users/${user.id}`)}>View profile</DropdownMenuItem>
-          <DropdownMenuItem disabled={!email} onClick={() => start("email", { customer })}>{email ? "Send email" : "No email address"}</DropdownMenuItem>
-          <DropdownMenuItem disabled={!user.phone} onClick={() => start("sms", { customer })}>{user.phone ? "Send SMS" : "No phone number"}</DropdownMenuItem>
+          <DropdownMenuItem disabled={!email} onClick={() => start("email", { customer, message: group })}>{email ? "Send email" : "No email address"}</DropdownMenuItem>
+          <DropdownMenuItem disabled={!user.phone} onClick={() => start("sms", { customer, message: group })}>{user.phone ? "Send SMS" : "No phone number"}</DropdownMenuItem>
           <DropdownMenuItem onClick={() => router.push(`/users/${user.id}#push`)}>Send push</DropdownMenuItem>
           <DropdownMenuSeparator />
           <DropdownMenuItem onClick={() => void navigator.clipboard?.writeText(user.id).catch(() => undefined)}>Copy customer ID</DropdownMenuItem>
@@ -187,14 +189,9 @@ export function UsersTable({
 
   const selectedContacts = useMemo(() => Object.values(selected), [selected]);
 
-  const selectedRecipients = useMemo(() => selectedContacts.flatMap((contact) => {
-    const email = getEmailContact(contact);
-    return email ? [{ userId: contact.id, email, name: contact.name ?? undefined }] : [];
-  }), [selectedContacts]);
-
-  const selectedSmsRecipients = useMemo(() => selectedContacts.flatMap((contact) =>
-    contact.phone ? [{ userId: contact.id, phone: contact.phone, name: contact.name ?? undefined }] : [],
-  ), [selectedContacts]);
+  const selectedRecipients = useMemo(() => emailRecipients(selectedContacts), [selectedContacts]);
+  const selectedSmsRecipients = useMemo(() => smsRecipients(selectedContacts), [selectedContacts]);
+  const group = outreachForFilters(filters);
 
   const allVisibleSelected = users.length > 0 && users.every((user) => selected[user.id]);
   const hasActiveFilters = useMemo(() => {
@@ -244,6 +241,7 @@ export function UsersTable({
   return (
     <div className="space-y-4">
       {cursorRecovered ? <p role="status" className="text-sm text-muted-foreground">The user list changed while you were paging. Showing the first page again.</p> : null}
+      {group && total > 0 ? <GroupOutreach key={group} group={group} filters={filters} total={total} pushEnabled={pushEnabled} /> : null}
       {selectedContacts.length > 0 ? (
         <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent p-3 text-accent-foreground">
           <p className="text-sm">
@@ -260,6 +258,7 @@ export function UsersTable({
               lockedRecipients={true}
               audienceType="selected_users"
               source="users_tab"
+              initialTemplate={group ?? undefined}
               title="Email selected users"
               description="Send a branded email to selected users."
             /> : null}
@@ -270,11 +269,12 @@ export function UsersTable({
               recipients={selectedSmsRecipients}
               audienceType="selected_users"
               source="users_tab"
+              initialTemplate={group ?? undefined}
               title="SMS selected users"
               description="Send an SMS to selected users with a phone number."
             /> : null}
             {pushEnabled ? (
-              <Button variant="outline" size="sm" onClick={() => router.push("/announcements?audience=selected")}>
+              <Button variant="outline" size="sm" onClick={() => router.push(`/announcements?audience=selected${group ? `&message=${group}` : ""}`)}>
                 Send Push
               </Button>
             ) : null}
@@ -362,6 +362,7 @@ export function UsersTable({
             { label: "All statuses", value: "all" },
             { label: "Active", value: "active" },
             { label: "Trial", value: "trial" },
+            { label: "Trial ended", value: "trial_ended" },
             { label: "Expired", value: "expired" },
             { label: "Canceled", value: "canceled" },
           ]}
@@ -380,6 +381,7 @@ export function UsersTable({
               <SelectItem value="all">All statuses</SelectItem>
               <SelectItem value="active">Active</SelectItem>
               <SelectItem value="trial">Trial</SelectItem>
+              <SelectItem value="trial_ended">Trial ended</SelectItem>
               <SelectItem value="expired">Expired</SelectItem>
               <SelectItem value="canceled">Canceled</SelectItem>
             </SelectGroup>
@@ -447,7 +449,7 @@ export function UsersTable({
         </Select>
       </div>
 
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
           Search starts after 3 letters or numbers.
         </p>
@@ -588,7 +590,7 @@ export function UsersTable({
                         {formatAccraDate(u.createdAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <UserActions user={u} contact={primary} />
+                        <UserActions user={u} contact={primary} group={group} />
                       </td>
                     </tr>
                   );

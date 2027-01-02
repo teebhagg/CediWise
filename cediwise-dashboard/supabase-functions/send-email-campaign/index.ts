@@ -1,5 +1,6 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { hasTrustedDispatchAuthorization } from "./dispatch-auth.ts";
+import { DEFAULT_LOGO_URL, DEFAULT_SENDER_NAME, escapeHtml, renderLetter } from "./letterhead.ts";
 import { isPastRetryWindow } from "./retry-window.ts";
 
 const corsHeaders = {
@@ -19,6 +20,7 @@ type Campaign = {
   cta_url: string | null;
   status: "queued" | "sending" | "sent" | "failed" | "partial_failed";
   in_reply_to_message_id: string | null;
+  created_at: string;
 };
 
 type Recipient = {
@@ -52,15 +54,6 @@ function jsonResponse(body: unknown, status = 200) {
   });
 }
 
-function escapeHtml(value: string) {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#039;");
-}
-
 function paragraphize(value: string) {
   return value
     .split(/\n{2,}/)
@@ -68,17 +61,15 @@ function paragraphize(value: string) {
     .filter(Boolean)
     .map(
       (chunk) =>
-        `<p style=\"margin:0 0 14px;color:#D4D4D8;line-height:1.72;font-size:15px;\">${escapeHtml(chunk).replaceAll("\n", "<br />")}</p>`,
+        `<p>${escapeHtml(chunk).replaceAll("\n", "<br />")}</p>`,
     )
     .join("\n");
 }
 
 function getSenderConfig(): SenderConfig {
-  const senderName = Deno.env.get("EMAIL_SENDER_NAME") || "Joshua Ansah @ CediWise";
+  const senderName = Deno.env.get("EMAIL_SENDER_NAME") || DEFAULT_SENDER_NAME;
   const senderEmail = Deno.env.get("EMAIL_SENDER_EMAIL") || "joshua.ansah@cediwise.app";
-  const logoUrl =
-    Deno.env.get("EMAIL_LOGO_URL") ||
-    "https://cediwise.app/cediwise-smooth-light-logo.png";
+  const logoUrl = Deno.env.get("EMAIL_LOGO_URL") || DEFAULT_LOGO_URL;
 
   return {
     senderName,
@@ -115,126 +106,19 @@ async function renderEmailTemplate(
   recipient: Recipient,
   sender: SenderConfig,
 ) {
-  const name = recipient.recipient_name?.trim() || "there";
-  const preheader =
-    campaign.template_key === "feedback_followup"
-      ? "Thanks for helping improve CediWise"
-      : campaign.template_key === "support_response"
-        ? "A quick update from CediWise support"
-        : campaign.template_key === "join_beta"
-          ? "Join the CediWise beta in 2 minutes"
-          : campaign.template_key === "app_update"
-            ? "New features are now available on CediWise!"
-            : campaign.template_key === "customer_checkin"
-              ? "We're checking in on your experience"
-              : campaign.template_key === "educational_tip"
-                ? "A quick tip for your financial growth"
-                : campaign.template_key === "maintenance_notice"
-                  ? "Scheduled Maintenance: CediWise App"
-                  : "An update from CediWise";
-
-  const ctaBlock = campaign.cta_url
-    ? `<a href=\"${escapeHtml(campaign.cta_url)}\" style=\"display:inline-block;padding:12px 20px;border-radius:999px;background:#34D399;color:#052E22;text-decoration:none;font-weight:700;font-size:14px;\">${escapeHtml(campaign.cta_label || "Open CediWise")}</a>`
-    : "";
-
-  function inlineBodyStyles(html: string) {
-    return html
-      .replace(/<p>/g, '<p style="margin:0 0 14px;color:#D4D4D8;line-height:1.7;">')
-      .replace(/<ul>/g, '<ul style="margin:0 0 14px;padding-left:20px;color:#D4D4D8;">')
-      .replace(/<ol>/g, '<ol style="margin:0 0 14px;padding-left:20px;color:#D4D4D8;">')
-      .replace(/<li>/g, '<li style="margin:0 0 8px;color:#D4D4D8;">')
-      .replace(/<h2>/g, '<h2 style="margin:18px 0 12px;color:#F4F4F5;font-size:18px;font-weight:700;">')
-      .replace(/<h3>/g, '<h3 style="margin:16px 0 10px;color:#F4F4F5;font-size:16px;font-weight:700;">')
-      .replace(/<strong>/g, '<strong style="color:#F4F4F5;font-weight:700;">')
-      .replace(/<blockquote>/g, '<blockquote style="margin:0 0 14px;padding-left:16px;border-left:2px solid #34D399;font-style:italic;color:#A1A1AA;">');
-  }
-
-  const unsubscribeUrl = await newsletterUnsubscribeUrl(recipient.newsletter_subscriber_id);
-  const rawBodyHtml = campaign.message_body_html?.trim() || paragraphize(campaign.message_body || "");
-  const bodyHtml = inlineBodyStyles(rawBodyHtml);
-  const bodyText = campaign.message_body_text?.trim() || campaign.message_body || "";
-
-  const html = `<!doctype html>
-<html>
-  <head>
-    <style>
-      body, table, td, p, a, li, blockquote { -webkit-text-size-adjust: 100%; -ms-text-size-adjust: 100%; }
-      p, li, blockquote { color: #D4D4D8; }
-      h1, h2, h3 { color: #F4F4F5; }
-      a { color: #34D399; }
-    </style>
-  </head>
-  <body style="margin:0;padding:0;background:#070A09;color:#D4D4D8;font-family:Inter,Segoe UI,Arial,sans-serif;">
-    <span style="display:none;opacity:0;visibility:hidden;height:0;width:0;overflow:hidden;">${escapeHtml(preheader)}</span>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:28px 14px;background:#070A09;">
-      <tr>
-        <td align="center">
-          <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:640px;border:1px solid #1F2937;border-radius:22px;overflow:hidden;background:#0E1210;box-shadow:0 24px 60px rgba(0,0,0,0.35);">
-            <tr>
-              <td style="padding:22px 24px;background:linear-gradient(180deg, rgba(16,185,129,0.20), rgba(16,185,129,0.04));border-bottom:1px solid #1F2937;">
-                <div style="text-align:center;">
-                  <img src="${escapeHtml(sender.logoUrl)}" alt="CediWise" width="40" height="40" style="display:block;border-radius:10px;margin:0 auto 10px;" />
-                  <div style="font-size:20px;font-weight:800;color:#ECFEF6;letter-spacing:-0.2px;">CediWise</div>
-                  <div style="font-size:11px;color:#9CA3AF;margin-top:4px;">Smart money decisions for Ghana</div>
-                </div>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:24px 24px 10px;color:#D4D4D8;">
-                <h1 style="margin:0 0 12px;color:#F4F4F5;font-size:24px;line-height:1.3;letter-spacing:-0.25px;">${escapeHtml(campaign.subject)}</h1>
-                <p style="margin:0 0 14px;color:#D4D4D8;font-size:15px;line-height:1.7;">Hi ${escapeHtml(name)},</p>
-                <div style="color:#D4D4D8;">${bodyHtml}</div>
-                ${ctaBlock ? `<div style=\"margin-top:18px;\">${ctaBlock}</div>` : ""}
-                <p style="margin:18px 0 0;color:#D4D4D8;font-size:15px;line-height:1.7;">
-                  Best regards,<br />
-                  ${escapeHtml(sender.senderName)}
-                </p>
-              </td>
-            </tr>
-            <tr>
-              <td style="padding:18px 24px 24px;border-top:1px solid #1F2937;">
-                <p style="margin:0;color:#A1A1AA;font-size:12px;line-height:1.7;">
-                  ${unsubscribeUrl ? `You are receiving the CediWise Money Brief because you subscribed. <a href="${escapeHtml(unsubscribeUrl)}">Unsubscribe</a>.` : "You are receiving this email because you interacted with CediWise."}
-                </p>
-                <p style="margin:10px 0 0;color:#71717A;font-size:11px;line-height:1.7;">
-                  Disclaimer: If this message is not intended for you, please ignore this email.
-                </p>
-                <p style="margin:10px 0 0;color:#71717A;font-size:11px;line-height:1.7;">
-                  CediWise • cediwise.app
-                </p>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
-</html>`;
-
-  const text = [
-    `CediWise`,
-    "",
-    `Hi ${name},`,
-    "",
-    bodyText,
-    campaign.cta_url
-      ? `${campaign.cta_label || "Open CediWise"}: ${campaign.cta_url}`
-      : "",
-    "",
-    `Best regards,`,
-    sender.senderName,
-    "",
-    unsubscribeUrl ? `You are receiving the CediWise Money Brief because you subscribed. Unsubscribe: ${unsubscribeUrl}` : "You are receiving this email because you interacted with CediWise.",
-    "Disclaimer: If this message is not intended for you, please ignore this email.",
-  ]
-    .filter(Boolean)
-    .join("\n");
-
-  return {
+  return renderLetter({
     subject: campaign.subject,
-    html,
-    text,
-  };
+    bodyHtml: campaign.message_body_html?.trim() || paragraphize(campaign.message_body || ""),
+    bodyText: campaign.message_body_text?.trim() || campaign.message_body || "",
+    ctaLabel: campaign.cta_label,
+    ctaUrl: campaign.cta_url,
+    recipientName: recipient.recipient_name,
+    senderName: sender.senderName,
+    logoUrl: sender.logoUrl,
+    // Not today's date: a retry must repeat the same email.
+    date: campaign.created_at,
+    unsubscribeUrl: await newsletterUnsubscribeUrl(recipient.newsletter_subscriber_id),
+  });
 }
 
 Deno.serve(async (req) => {
@@ -283,7 +167,7 @@ Deno.serve(async (req) => {
 
     const { data: campaign, error: campaignError } = await admin
       .from("email_campaigns")
-      .select("id,template_key,subject,message_body,message_body_html,message_body_text,cta_label,cta_url,status,in_reply_to_message_id")
+      .select("id,template_key,subject,message_body,message_body_html,message_body_text,cta_label,cta_url,status,in_reply_to_message_id,created_at")
       .eq("id", campaignId)
       .maybeSingle<Campaign>();
 

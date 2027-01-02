@@ -76,7 +76,7 @@ export default async function ReportsPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Website reports</h1>
         <p className="text-muted-foreground">
           Problems and questions sent from the &quot;Report an issue&quot; page on the CediWise website.
           Each report is also emailed to the team.
@@ -87,7 +87,7 @@ export default async function ReportsPage({
       </Suspense>
       <Card>
         <CardHeader>
-          <CardTitle>Report Inbox</CardTitle>
+          <CardTitle>All reports</CardTitle>
           <CardDescription>
             Filter by status, category, or text. Open a report to read the full message.
           </CardDescription>

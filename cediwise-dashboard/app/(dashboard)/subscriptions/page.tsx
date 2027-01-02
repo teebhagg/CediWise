@@ -27,11 +27,11 @@ export default async function SubscriptionsPage({
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
+        <h1 className="text-2xl font-semibold tracking-tight">
           Subscriptions
         </h1>
         <p className="mt-1 text-muted-foreground">
-          Subscription activity and revenue metrics.
+          Revenue, trials and plan changes.
         </p>
       </header>
 
@@ -55,9 +55,9 @@ export default async function SubscriptionsPage({
       <section>
         <Card className="overflow-hidden">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Activity Log</CardTitle>
+            <CardTitle className="text-base">Plan changes</CardTitle>
             <CardDescription>
-              Recent subscription changes, upgrades, trial events.
+              Trials, upgrades, renewals and cancellations, newest first.
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -88,9 +88,9 @@ async function SubscriptionJanitorStatus() {
   return (
     <Card>
       <CardHeader className="pb-2">
-        <CardTitle className="text-base">Janitor health</CardTitle>
+        <CardTitle className="text-base">Daily subscription check</CardTitle>
         <CardDescription>
-          Internal subscription maintenance run status.
+          Runs every day to end trials, cancellations and grace periods on time.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -118,7 +118,7 @@ async function SubscriptionJanitorStatus() {
                 className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 role="alert"
               >
-                No successful janitor run has finished in the last 24 hours. Check the hosted schedule and function logs.
+                No check has finished in the last 24 hours, so some plans may be out of date. Look at the Supabase schedule and function logs.
               </p>
             ) : null}
             {status.latestRun && ["failed", "incomplete", "running"].includes(status.latestRun.status) ? (
@@ -126,11 +126,11 @@ async function SubscriptionJanitorStatus() {
                 className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
                 role="alert"
               >
-                The latest janitor attempt is {status.latestRun.status}. Failures: cadence {status.latestRun.cadence_failure_count}, cancellation {status.latestRun.cancellation_failure_count}, MoMo grace {status.latestRun.momo_grace_failure_count}, grace expiry {status.latestRun.grace_expiry_failure_count}, trial expiry {status.latestRun.trial_expiry_failure_count}. Trial payment reviews: {status.latestRun.trial_payment_review_count}. Review before enabling writes.
+                The latest check is {status.latestRun.status}. Failures: cadence {status.latestRun.cadence_failure_count}, cancellation {status.latestRun.cancellation_failure_count}, MoMo grace {status.latestRun.momo_grace_failure_count}, grace expiry {status.latestRun.grace_expiry_failure_count}, trial expiry {status.latestRun.trial_expiry_failure_count}. Trial payment reviews: {status.latestRun.trial_payment_review_count}. Review before enabling writes.
               </p>
             ) : null}
             {status.trialPaymentReviews.length > 0 ? (
-              <div className="rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-3 text-sm" role="alert">
+              <div className="rounded-md border border-warning/30 bg-warning/10 px-3 py-3 text-sm" role="alert">
                 <p className="font-medium">
                   {status.trialPaymentReviews.length} trial payment{status.trialPaymentReviews.length === 1 ? "" : "s"} need reconciliation.
                 </p>
@@ -158,7 +158,7 @@ function JanitorStatusFallback() {
   return (
     <Card>
       <CardContent className="py-6 text-sm text-muted-foreground">
-        Loading janitor health…
+        Loading the daily subscription check…
       </CardContent>
     </Card>
   );
@@ -169,9 +169,9 @@ async function SubscriptionRevenueSummary() {
   return (
     <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
       <StatCard
-        title="MRR"
+        title="Monthly recurring revenue"
         value={`GHS ${metrics.mrr.toLocaleString("en-GH", { minimumFractionDigits: 2 })}`}
-        description={metrics.mrrIncomplete ? "Incomplete or estimated: revenue data could not be fully verified" : "Monthly Recurring Revenue"}
+        description={metrics.mrrIncomplete ? "Incomplete or estimated: revenue data could not be fully verified" : "From paid plans"}
         variant="primary"
       />
       <StatCard

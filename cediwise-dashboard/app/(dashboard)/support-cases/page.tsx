@@ -1,54 +1,70 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { listSupportCaseAssignees, listSupportCases } from "@/lib/actions/support-cases";
+import { QuickActionButton } from "@/components/quick-actions/quick-start";
+import { CaseList } from "@/components/support/case-list";
+import { Card } from "@/components/ui/card";
+import { LinkTabs } from "@/components/ui/link-tabs";
+import { PageLinks } from "@/components/ui/page-links";
+import { listSupportCases } from "@/lib/actions/support-cases";
+import { requireAdminActionUser } from "@/lib/admin-action-auth";
 import { SUPPORT_CASE_STATUSES } from "@/lib/support-cases/constants";
-import { SupportCasesTable } from "./support-cases-table";
+import { redirect } from "next/navigation";
+import { OpenLinkedCase } from "./open-linked-case";
 
-type SearchParams = Record<string, string | undefined>;
+const PER_PAGE = 20;
 
-function parsePositiveInt(value: string | undefined, fallback: number) {
-  const parsed = Number.parseInt(value ?? "", 10);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : fallback;
-}
+const VIEWS = [
+  { label: "All open", query: "" },
+  { label: "To take", query: "assignee=none" },
+  { label: "Yours", query: "assignee=me" },
+  { label: "Waiting on customer", query: "status=waiting" },
+  { label: "Resolved", query: "status=resolved" },
+  { label: "Closed", query: "status=closed" },
+  { label: "Everything", query: "status=all" },
+];
 
-export default async function SupportCasesPage({
-  searchParams,
-}: {
-  searchParams: Promise<SearchParams>;
-}) {
+const EMPTY: Record<string, string> = {
+  "": "No open cases. New customer emails open one automatically.",
+  "assignee=none": "Every open case has someone on it.",
+  "assignee=me": "You have no open cases. Take one from “To take”.",
+};
+
+export default async function SupportCasesPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
   const params = await searchParams;
-  const page = parsePositiveInt(params.page, 1);
-  const requestedPerPage = parsePositiveInt(params.perPage, 20);
-  const perPage = [10, 20, 50, 100].includes(requestedPerPage) ? requestedPerPage : 20;
+  const user = await requireAdminActionUser();
+  const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
+  const assignee = params.assignee === "me" || params.assignee === "none" ? params.assignee : undefined;
   const status = SUPPORT_CASE_STATUSES.find((value) => value === params.status);
-  const [result, assignees] = await Promise.all([
-    listSupportCases(page, perPage, status),
-    listSupportCaseAssignees(),
-  ]);
+  const query = assignee ? `assignee=${assignee}` : status ? `status=${status}` : params.status === "all" ? "status=all" : "";
+  const { data, total } = await listSupportCases(
+    page,
+    PER_PAGE,
+    assignee ? "active" : status ?? (params.status === "all" ? undefined : "active"),
+    { assignee },
+  );
+  const pageCount = Math.max(1, Math.ceil(total / PER_PAGE));
+  const href = (next: number) => `/support-cases?${[query, `page=${next}`].filter(Boolean).join("&")}`;
+  // Resolving the last case on a page can leave that page past the end.
+  if (page > pageCount) redirect(href(pageCount));
+  const linked = params.userId || params.feedbackId || params.websiteReportId;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Support cases</h1>
-        <p className="text-muted-foreground">Track linked user issues, assignments, status, and reason-coded history.</p>
+      {linked ? <OpenLinkedCase userId={params.userId} feedbackId={params.feedbackId} websiteReportId={params.websiteReportId} /> : null}
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">Support cases</h1>
+          <p className="text-muted-foreground">Everything customers need help with, and who is on it.</p>
+        </div>
+        <QuickActionButton action="case" variant="default" />
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Open a case</CardTitle>
-          <CardDescription>Link a case to a user or an existing feedback/report record. Open a case below to reply or add a note.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <SupportCasesTable
-            cases={result.data}
-            total={result.total}
-            page={page}
-            perPage={perPage}
-            status={status}
-            assignees={assignees}
-            initialUserId={params.userId}
-            initialFeedbackId={params.feedbackId}
-            initialWebsiteReportId={params.websiteReportId}
-          />
-        </CardContent>
+      <Card className="gap-0 py-0">
+        <LinkTabs
+          label="Case views"
+          tabs={VIEWS.map((view) => ({ label: view.label, active: view.query === query, href: view.query ? `/support-cases?${view.query}` : "/support-cases" }))}
+        />
+        {data.length === 0
+          ? <p className="px-5 py-16 text-center text-sm text-muted-foreground">{EMPTY[query] ?? "No cases here."}</p>
+          : <CaseList cases={data} viewerId={user.id} />}
+        <PageLinks page={page} pageCount={pageCount} href={href} label="Case pages" />
       </Card>
     </div>
   );

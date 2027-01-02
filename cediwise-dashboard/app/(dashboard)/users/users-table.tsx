@@ -1,8 +1,17 @@
 "use client";
 
+import { formatAccraDate } from "@/lib/emails/labels";
+import { useQuickActions } from "@/components/quick-actions/store";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmailComposerDialog } from "@/components/emails/email-composer-dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -18,9 +27,9 @@ import {
   type UsersListCursor,
   type UsersListFilters,
 } from "@/lib/actions/users";
-import { getEmailContact, getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
+import { getEmailContact, getPrimaryContact } from "@/lib/utils/users";
 import { SmsComposerDialog } from "@/components/sms/sms-composer-dialog";
-import { ArrowLeft01Icon, ArrowRight01Icon, UserSearch01Icon } from "@hugeicons/core-free-icons";
+import { ArrowLeft01Icon, ArrowRight01Icon, MoreHorizontalIcon, UserSearch01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -40,6 +49,43 @@ interface UsersTableProps {
   filters: UsersListFilters;
   /** False while targeted push is switched off on the server. */
   pushEnabled?: boolean;
+}
+
+const PLAN_LABELS: Record<string, string> = { free: "Free", budget: "Budget", sme: "SME" };
+
+function UserActions({ user, contact }: { user: UserWithProfile; contact: string }) {
+  const router = useRouter();
+  const start = useQuickActions((state) => state.start);
+  const email = getEmailContact(user);
+  const title = user.name || contact;
+  const customer = {
+    id: user.id,
+    name: user.name,
+    contact,
+    email,
+    phone: user.phone,
+    plan: user.subscription?.tier ?? "free",
+  };
+  return (
+    <div className="flex items-center justify-end gap-1.5">
+      <Button size="sm" variant="outline" onClick={() => start("case", { customer })} aria-label={`Open a case for ${title}`}>
+        Open case
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label={`More actions for ${title}`} />}>
+          <HugeiconsIcon icon={MoreHorizontalIcon} strokeWidth={2} />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-48">
+          <DropdownMenuItem onClick={() => router.push(`/users/${user.id}`)}>View profile</DropdownMenuItem>
+          <DropdownMenuItem disabled={!email} onClick={() => start("email", { customer })}>{email ? "Send email" : "No email address"}</DropdownMenuItem>
+          <DropdownMenuItem disabled={!user.phone} onClick={() => start("sms", { customer })}>{user.phone ? "Send SMS" : "No phone number"}</DropdownMenuItem>
+          <DropdownMenuItem onClick={() => router.push(`/users/${user.id}#push`)}>Send push</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onClick={() => void navigator.clipboard?.writeText(user.id).catch(() => undefined)}>Copy customer ID</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
 }
 
 export function UsersTable({
@@ -199,8 +245,8 @@ export function UsersTable({
     <div className="space-y-4">
       {cursorRecovered ? <p role="status" className="text-sm text-muted-foreground">The user list changed while you were paging. Showing the first page again.</p> : null}
       {selectedContacts.length > 0 ? (
-        <div className="flex items-center justify-between gap-2 rounded-lg border bg-muted/20 p-3">
-          <p className="text-sm text-muted-foreground">
+        <div className="sticky top-16 z-10 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-accent p-3 text-accent-foreground">
+          <p className="text-sm">
             {selectedContacts.length} selected across all pages · {selectedRecipients.length} can get email ·{" "}
             {selectedSmsRecipients.length} can get SMS
             {pushEnabled ? null : " · push to selected users is turned off"}
@@ -238,8 +284,8 @@ export function UsersTable({
           </div>
         </div>
       ) : null}
-      <div className="grid gap-3 lg:grid-cols-6">
-        <div className="relative lg:col-span-2">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="relative sm:col-span-2 lg:col-span-5">
           <HugeiconsIcon
             icon={UserSearch01Icon}
             strokeWidth={2}
@@ -273,7 +319,7 @@ export function UsersTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All profiles" />
           </SelectTrigger>
           <SelectContent>
@@ -298,7 +344,7 @@ export function UsersTable({
             updateParams({ tier: value === "all" ? undefined : value ?? undefined })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All tiers" />
           </SelectTrigger>
           <SelectContent>
@@ -326,7 +372,7 @@ export function UsersTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
@@ -357,7 +403,7 @@ export function UsersTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="Any activity" />
           </SelectTrigger>
           <SelectContent>
@@ -387,7 +433,7 @@ export function UsersTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All versions" />
           </SelectTrigger>
           <SelectContent>
@@ -403,7 +449,7 @@ export function UsersTable({
 
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          Search runs automatically at 3+ characters. Clear to reset.
+          Search starts after 3 letters or numbers.
         </p>
         {hasActiveFilters ? (
           <div className="flex items-center gap-2">
@@ -420,7 +466,7 @@ export function UsersTable({
       </div>
       {selectionError ? <p role="alert" className="text-sm text-destructive">{selectionError}</p> : null}
       <div className="rounded-lg border overflow-hidden">
-        <div className="overflow-x-auto">
+        <div className="relative overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b bg-muted/50">
@@ -434,12 +480,12 @@ export function UsersTable({
                 </th>
                 <th className="h-10 px-4 text-left font-medium">Name</th>
                 <th className="h-10 px-4 text-left font-medium">Email / Phone</th>
-                <th className="h-10 px-4 text-left font-medium">Profile</th>
-                <th className="h-10 px-4 text-left font-medium">Tier</th>
+                <th className="h-10 px-4 text-left font-medium">Setup</th>
+                <th className="h-10 px-4 text-left font-medium">Plan</th>
                 <th className="h-10 px-4 text-left font-medium">Status</th>
                 <th className="h-10 px-4 text-left font-medium">Trial ends</th>
-                <th className="h-10 px-4 text-left font-medium">Created</th>
-                <th className="h-10 px-4 w-48" />
+                <th className="h-10 px-4 text-left font-medium">Joined</th>
+                <th className="h-10 px-4"><span className="sr-only">Actions</span></th>
               </tr>
             </thead>
             <tbody>
@@ -455,9 +501,6 @@ export function UsersTable({
               ) : (
                 users.map((u) => {
                   const { primary, secondary } = getPrimaryContact(u.email, u.phone);
-                  const hasEmail = !!u.email && !isCediwisePhoneUser(u.email);
-                  const hasPhone = !!u.phone || isCediwisePhoneUser(u.email);
-                  const isPhoneAuth = isCediwisePhoneUser(u.email);
                   return (
                     <tr
                       key={u.id}
@@ -472,13 +515,13 @@ export function UsersTable({
                         />
                       </td>
                       <td className="px-4 py-3">
-                        <span className="font-medium">
-                          {u.name || "—"}
-                        </span>
+                        <Link href={`/users/${u.id}`} className="font-medium underline-offset-4 hover:underline">
+                          {u.name || "No name"}
+                        </Link>
                       </td>
                       <td className="px-4 py-3">
                         <div className="flex flex-col gap-0.5">
-                          <span className="font-medium">{primary}</span>
+                          <span>{primary}</span>
                           {secondary && (
                             <span className="text-muted-foreground text-xs">
                               {secondary}
@@ -490,10 +533,10 @@ export function UsersTable({
                         {u.profile ? (
                           <Badge
                             variant={
-                              u.profile.setupCompleted ? "default" : "secondary"
+                              u.profile.setupCompleted ? "success" : "warning"
                             }
                           >
-                            {u.profile.setupCompleted ? "Setup done" : "Incomplete"}
+                            {u.profile.setupCompleted ? "Finished" : "Not finished"}
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground">No profile</span>
@@ -504,32 +547,33 @@ export function UsersTable({
                           <Badge
                             variant={
                               u.subscription.tier === "sme"
-                                ? "default"
+                                ? "info"
                                 : u.subscription.tier === "budget"
-                                  ? "secondary"
+                                  ? "success"
                                   : "outline"
                             }
                           >
-                            {u.subscription.tier.toUpperCase()}
+                            {PLAN_LABELS[u.subscription.tier] ?? u.subscription.tier}
                           </Badge>
                         ) : (
-                          <Badge variant="outline">FREE</Badge>
+                          <Badge variant="outline">Free</Badge>
                         )}
                       </td>
                       <td className="px-4 py-3">
                         {u.subscription ? (
                           <Badge
+                            className="capitalize"
                             variant={
                               u.subscription.status === "active"
-                                ? "default"
+                                ? "outline"
                                 : u.subscription.status === "trial"
-                                  ? "secondary"
+                                  ? "warning"
                                   : u.subscription.status === "expired"
                                     ? "destructive"
                                     : "outline"
                             }
                           >
-                            {u.subscription.status}
+                            {u.subscription.status.replaceAll("_", " ")}
                           </Badge>
                         ) : (
                           <span className="text-muted-foreground">—</span>
@@ -537,71 +581,14 @@ export function UsersTable({
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
                         {u.subscription?.trialEndsAt
-                          ? new Date(u.subscription.trialEndsAt).toLocaleDateString()
+                          ? formatAccraDate(u.subscription.trialEndsAt)
                           : "—"}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {new Date(u.createdAt).toLocaleDateString()}
+                        {formatAccraDate(u.createdAt)}
                       </td>
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <Link href={`/users/${u.id}`}>
-                            <Button variant="ghost" size="sm">
-                              View
-                              <HugeiconsIcon
-                                icon={ArrowRight01Icon}
-                                strokeWidth={2}
-                                className="ml-1 size-4"
-                              />
-                            </Button>
-                          </Link>
-                          <Link href={`/users/${u.id}`}>
-                            <Button variant="ghost" size="sm">
-                              View
-                              <HugeiconsIcon
-                                icon={ArrowRight01Icon}
-                                strokeWidth={2}
-                                className="ml-1 size-4"
-                              />
-                            </Button>
-                          </Link>
-                          {isPhoneAuth && hasPhone ? (
-                            <SmsComposerDialog
-                              triggerLabel="SMS"
-                              recipients={[
-                                {
-                                  userId: u.id,
-                                  phone: u.phone ?? primary,
-                                  name: u.name ?? undefined,
-                                },
-                              ]}
-                              audienceType="single"
-                              source="users_tab"
-                              title="SMS user"
-                              description="Send an SMS to this user."
-                            />
-                          ) : hasEmail ? (
-                            <EmailComposerDialog
-                              triggerLabel="Email"
-                              recipients={[
-                                {
-                                  userId: u.id,
-                                  email: u.email ?? "",
-                                  name: u.name ?? undefined,
-                                },
-                              ]}
-                              lockedRecipients={true}
-                              audienceType="single"
-                              source="users_tab"
-                              title="Email user"
-                              description="Send a branded email to this user."
-                            />
-                          ) : (
-                            <Button variant="ghost" size="sm" disabled>
-                              No contact
-                            </Button>
-                          )}
-                        </div>
+                        <UserActions user={u} contact={primary} />
                       </td>
                     </tr>
                   );
@@ -610,7 +597,7 @@ export function UsersTable({
             </tbody>
           </table>
         </div>
-        <div className="flex items-center justify-between gap-4 border-t px-4 py-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3">
           <div className="flex items-center gap-4">
             <p className="whitespace-nowrap text-sm text-muted-foreground">
               Showing {users.length} of {total} users

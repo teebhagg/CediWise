@@ -90,7 +90,7 @@ export default async function ScamGamePage({ searchParams }: { searchParams: Pro
                       <span className="tabular-nums">{q.miss_rate}% of {q.answered}</span>
                     </div>
                     <div className="h-1.5 rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-amber-500" style={{ width: `${q.miss_rate}%` }} />
+                      <div className="h-full rounded-full bg-chart-2" style={{ width: `${q.miss_rate}%` }} />
                     </div>
                   </div>
                 ))}
@@ -107,7 +107,7 @@ export default async function ScamGamePage({ searchParams }: { searchParams: Pro
                   <div key={d.day} className="flex items-center gap-3 text-sm tabular-nums">
                     <span className="w-24 text-muted-foreground">{d.day}</span>
                     <div className="h-2 flex-1 rounded-full bg-muted">
-                      <div className="h-full rounded-full bg-emerald-500" style={{ width: `${(100 * d.runs) / busiest}%` }} />
+                      <div className="h-full rounded-full bg-chart-1" style={{ width: `${(100 * d.runs) / busiest}%` }} />
                     </div>
                     <span className="w-8 text-right">{d.runs}</span>
                   </div>

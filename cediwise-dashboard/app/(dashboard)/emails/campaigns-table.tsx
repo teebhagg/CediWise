@@ -2,7 +2,7 @@
 
 import { Pagination } from "@/components/ui/pagination";
 import type { EmailCampaignRow } from "@/lib/actions/emails";
-import { campaignStatusLabel } from "@/lib/emails/labels";
+import { campaignStatusLabel, formatAccraTime, readable } from "@/lib/emails/labels";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -61,15 +61,15 @@ export function CampaignsTable({
               data.map((campaign) => (
                 <tr key={campaign.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                    {new Date(campaign.created_at).toLocaleString()}
+                    {formatAccraTime(campaign.created_at)}
                   </td>
                   <td className="px-4 py-3 max-w-[320px] truncate" title={campaign.subject}>
                     <Link href={`/emails/${campaign.id}`} className="font-medium underline underline-offset-4">
                       {campaign.subject}
                     </Link>
                   </td>
-                  <td className="px-4 py-3">{campaign.template_key}</td>
-                  <td className="px-4 py-3">{campaign.source}</td>
+                  <td className="px-4 py-3">{readable(campaign.template_key)}</td>
+                  <td className="px-4 py-3">{readable(campaign.source)}</td>
                   <td className="px-4 py-3">{campaign.recipient_count}</td>
                   <td className="px-4 py-3">{campaign.success_count}/{campaign.recipient_count}</td>
                   <td className="px-4 py-3">{campaignStatusLabel(campaign.status)}</td>

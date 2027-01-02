@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -21,30 +22,37 @@ interface ActivityTableProps {
 }
 
 const EVENT_LABELS: Record<string, string> = {
-  trial_started: "Trial Started",
-  trial_ended: "Trial Ended",
-  early_bird_claimed: "Early Bird",
+  trial_started: "Trial started",
+  trial_ended: "Trial ended",
+  early_bird_claimed: "Early bird",
   tier_upgraded: "Upgraded",
   tier_downgraded: "Downgraded",
-  tier_stacked: "Trial Stacked",
+  tier_stacked: "Trial added",
   subscription_activated: "Activated",
   subscription_cancelled: "Cancelled",
   subscription_renewed: "Renewed",
-  payment_failed: "Payment Failed",
+  payment_failed: "Payment failed",
 };
 
-const EVENT_VARIANTS: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-  trial_started: "secondary",
+const EVENT_VARIANTS: Record<string, "success" | "info" | "warning" | "destructive" | "outline"> = {
+  trial_started: "info",
   trial_ended: "outline",
-  early_bird_claimed: "default",
-  tier_upgraded: "default",
-  tier_downgraded: "destructive",
-  tier_stacked: "secondary",
-  subscription_activated: "default",
-  subscription_cancelled: "destructive",
-  subscription_renewed: "default",
+  early_bird_claimed: "info",
+  tier_upgraded: "success",
+  tier_downgraded: "warning",
+  tier_stacked: "info",
+  subscription_activated: "success",
+  subscription_cancelled: "warning",
+  subscription_renewed: "success",
   payment_failed: "destructive",
 };
+
+const PLAN_LABELS: Record<string, string> = { free: "Free", budget: "Budget", sme: "SME" };
+
+function describePlan(tier: string, status: string | null) {
+  const plan = PLAN_LABELS[tier] ?? tier;
+  return status ? `${plan}, ${status.replaceAll("_", " ")}` : plan;
+}
 
 export function ActivityTable({
   entries,
@@ -129,10 +137,7 @@ export function ActivityTable({
                     className="border-b last:border-0 hover:bg-muted/30 transition-colors"
                   >
                     <td className="px-4 py-3 text-muted-foreground">
-                      {new Date(entry.createdAt).toLocaleString(undefined, {
-                        dateStyle: "medium",
-                        timeStyle: "short",
-                      })}
+                      {formatAccraTime(entry.createdAt)}
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex flex-col gap-0.5">
@@ -153,12 +158,12 @@ export function ActivityTable({
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
                       {entry.fromTier
-                        ? `${entry.fromTier} (${entry.fromStatus ?? "—"})`
+                        ? describePlan(entry.fromTier, entry.fromStatus)
                         : "—"}
                     </td>
                     <td className="px-4 py-3">
                       {entry.toTier
-                        ? `${entry.toTier} (${entry.toStatus ?? "—"})`
+                        ? describePlan(entry.toTier, entry.toStatus)
                         : "—"}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">

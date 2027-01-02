@@ -35,11 +35,11 @@ export default function AnalyticsPage({
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
+        <h1 className="text-2xl font-semibold tracking-tight">
           Analytics
         </h1>
         <p className="mt-1 text-muted-foreground">
-          PostHog-powered product and usage analytics.
+          How customers use the app, from PostHog.
         </p>
       </header>
 
@@ -63,10 +63,10 @@ export default function AnalyticsPage({
 
       <section>
         <div className="grid gap-6 sm:grid-cols-1 lg:grid-cols-2">
-          <Card className="overflow-hidden transition-shadow hover:shadow-md">
+          <Card className="overflow-hidden">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Active Users</CardTitle>
-              <CardDescription>DAU, WAU, MAU over time</CardDescription>
+              <CardTitle className="text-base">Active customers</CardTitle>
+              <CardDescription>Each day, week and month</CardDescription>
             </CardHeader>
             <CardContent>
               <Suspense fallback={<ChartSkeleton />}>
@@ -74,10 +74,10 @@ export default function AnalyticsPage({
               </Suspense>
             </CardContent>
           </Card>
-          <Card className="overflow-hidden transition-shadow hover:shadow-md">
+          <Card className="overflow-hidden">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Event Breakdown</CardTitle>
-              <CardDescription>Distribution by event type</CardDescription>
+              <CardTitle className="text-base">What people do</CardTitle>
+              <CardDescription>Share of the 8 most common actions</CardDescription>
             </CardHeader>
             <CardContent>
               <Suspense fallback={<ChartSkeleton height={220} />}>
@@ -90,10 +90,10 @@ export default function AnalyticsPage({
 
       <section>
         <div className="grid gap-6 sm:grid-cols-1 lg:grid-cols-2">
-          <Card className="overflow-hidden transition-shadow hover:shadow-md">
+          <Card className="overflow-hidden">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Top Events</CardTitle>
-              <CardDescription>Most frequent events</CardDescription>
+              <CardTitle className="text-base">Most common actions</CardTitle>
+              <CardDescription>Times each one happened</CardDescription>
             </CardHeader>
             <CardContent>
               <Suspense fallback={<ChartSkeleton />}>
@@ -125,7 +125,7 @@ async function AnalyticsSummaryWrapper({
   let summary = `${mauVal} active user${mauVal !== 1 ? "s" : ""} ${periodLabel}.`;
 
   if (topEvents.length > 0 && topEvents[0].value > 0) {
-    summary += ` Top event: ${topEvents[0].label} — ${topEvents[0].value} event${topEvents[0].value !== 1 ? "s" : ""}.`;
+    summary += ` Top event: ${topEvents[0].label}, ${topEvents[0].value} time${topEvents[0].value !== 1 ? "s" : ""}.`;
   }
 
   return <SectionSummary text={summary} />;

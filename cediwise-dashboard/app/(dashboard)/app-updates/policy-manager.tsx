@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -47,7 +48,7 @@ export function MobileUpdatePolicyManager({ policies }: { policies: MobileUpdate
           const current = policies.find((policy) => policy.platform === platform);
           return (
             <Card key={platform}>
-              <CardHeader><CardTitle className="capitalize">{platform}</CardTitle></CardHeader>
+              <CardHeader><CardTitle>{platform === "ios" ? "iOS" : "Android"}</CardTitle></CardHeader>
               <CardContent>
                 <form action={(formData) => save(platform, formData)} className="space-y-4">
                   <div className="space-y-2">
@@ -63,7 +64,7 @@ export function MobileUpdatePolicyManager({ policies }: { policies: MobileUpdate
                     <Label htmlFor={`${platform}-notes`}>Release notes</Label>
                     <textarea id={`${platform}-notes`} name="releaseNotes" defaultValue={current?.release_notes ?? ""} rows={4} className="w-full rounded-md border bg-background px-3 py-2 text-sm" />
                   </div>
-                  {current && <p className="text-xs text-muted-foreground">Last changed: {new Date(current.updated_at).toLocaleString()}</p>}
+                  {current && <p className="text-xs text-muted-foreground">Last changed: {formatAccraTime(current.updated_at)}</p>}
                   <Button type="submit" disabled={pending}>{pending ? "Saving…" : "Save policy"}</Button>
                 </form>
               </CardContent>

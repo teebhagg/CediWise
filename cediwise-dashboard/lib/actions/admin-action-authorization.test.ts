@@ -47,6 +47,7 @@ import {
 } from "./subscriptions";
 import { listProgress } from "./progress";
 import { listMatchingUserContacts, listUsersWithProfiles, updateProfile } from "./users";
+import { findCustomers } from "./customers";
 import { listInboundEmails, setInboundEmailsRead } from "./inbox";
 import {
   addSupportCaseNote,
@@ -55,6 +56,8 @@ import {
   listSupportCaseAssignees,
   listSupportCaseEvents,
   listSupportCases,
+  listSupportQueue,
+  takeSupportCase,
   updateSupportCase,
 } from "./support-cases";
 import {
@@ -90,6 +93,9 @@ const deniedActions: Array<[string, () => Promise<unknown>]> = [
   ["support case detail", () => getSupportCaseDetail("00000000-0000-0000-0000-000000000333")],
   ["support case note", () => addSupportCaseNote({ noteId: "00000000-0000-0000-0000-000000000444", caseId: "00000000-0000-0000-0000-000000000333", body: "Note" })],
   ["profile update", () => updateProfile("user-1", {})],
+  ["support queue", () => listSupportQueue()],
+  ["take support case", () => takeSupportCase({ caseId: "00000000-0000-0000-0000-000000000333", requestKey: "00000000-0000-0000-0000-000000000444" })],
+  ["customer search", () => findCustomers("ama")],
   ["support case list", () => listSupportCases()],
   ["customer inbox", () => listInboundEmails()],
   ["customer inbox mark read", () => setInboundEmailsRead(["00000000-0000-0000-0000-000000000555"])],

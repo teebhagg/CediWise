@@ -126,7 +126,7 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
           {error}
         </p>
       )}
-      {success && <p className="text-sm text-emerald-600">{success}</p>}
+      {success && <p className="text-sm text-success">{success}</p>}
       {reportCampaignId && (
         <Link className="text-sm text-primary underline-offset-2 hover:underline" href={`/announcements/${reportCampaignId}`}>
           Open campaign report
@@ -152,7 +152,7 @@ export function UserPushComposer({ userId, hasActiveDevice }: UserPushComposerPr
             onChange={(e) => setBody(e.target.value)}
             required
             maxLength={500}
-            className="min-h-20 w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm"
+            className="min-h-20 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"
           />
         </Field>
         <Field>

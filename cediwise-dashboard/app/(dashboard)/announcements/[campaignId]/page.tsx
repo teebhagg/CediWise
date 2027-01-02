@@ -1,3 +1,4 @@
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getAnnouncementDeliveryReport } from "@/lib/actions/announcements";
 import Link from "next/link";
@@ -97,7 +98,7 @@ export default async function AnnouncementReportPage({
                       <td className="px-4 py-3 font-mono text-xs">{delivery.providerTicketId ?? "—"}</td>
                       <td className="px-4 py-3 font-mono text-xs">{delivery.errorCode ?? delivery.receiptErrorCode ?? "—"}</td>
                       <td className="px-4 py-3">{delivery.attemptCount}</td>
-                      <td className="px-4 py-3 text-muted-foreground">{delivery.updatedAt ? new Date(delivery.updatedAt).toLocaleString() : "—"}</td>
+                      <td className="px-4 py-3 text-muted-foreground">{delivery.updatedAt ? formatAccraTime(delivery.updatedAt) : "—"}</td>
                     </tr>
                   ))}
                 </tbody>

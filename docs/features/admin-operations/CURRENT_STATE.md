@@ -1,6 +1,6 @@
 # CW-ADM-01 — Admin operations, users, analytics, and support
 
-**Last reviewed:** 2026-12-20
+**Last reviewed:** 2027-01-02
 **Evidence status:** The dashboard ran locally against the configured `127.0.0.1:54321` Supabase endpoint. An existing authenticated browser session opened the dashboard and Users page; a request without cookies to `/users` returned a 307 redirect to `/login`. Dashboard Vitest passed 218 tests, TypeScript passed, and the rollback-only local pagination suite passed 14 assertions. The local migration ledger contains versions `20261130120112` and `20261130120216`. A newly created synthetic local non-admin authenticated through local Supabase and received a 307 redirect to `/login?error=unauthorized` when requesting `/users`. An anonymous call to `admin_list_users_page` returned 401 / `42501` with no data. On 2026-12-20, fresh password sign-ins for synthetic admin and non-admin accounts succeeded locally. The admin received HTTP 200 from `/users` and its `listUsersWithProfiles` server action. The non-admin received a 307 redirect to `/login?error=unauthorized` and the action returned HTTP 500 with an unauthorized error. The anonymous call to the same action also returned HTTP 500 with an unauthorized error and no user list. Live authorization across other server-action families and hosted behavior remain unverified.
 
 **Local baseline gap:** 13 repository migration versions were absent from the local ledger on 2026-12-20. The local Auth API returned 34 users while the directory returned 54; the database has 20 fixture rows with a null Auth instance ID, all absent from the Auth API response. Production impact remains unverified. No migrations were applied during this check.
@@ -18,6 +18,18 @@
 
 **Customer inbox, 2026-12-31 (local only, not deployed):** `/inbox` lists customer emails with an unread count in the sidebar. Case pages show sent and received emails as one conversation, and customer profiles include received emails. See the admin-communications page for routing, retention and setup. Migration `20261231130000` passed 30 pgTAP assertions on a throwaway stack.
 
+**Dashboard redesign and quick actions, 2027-01-02 (local only, not deployed):** No migration is needed.
+
+- **Design:** colours, status tones and chart colours are tokens in `app/globals.css` for light and dark. `components/dashboard/navigation.ts` is the one list of pages behind the sidebar, breadcrumbs and search.
+- **Quick actions:** `components/quick-actions/` is mounted once in the shell. Cmd/Ctrl+K or **New** finds a customer and opens a case, email or SMS from any page. Push links to the customer's profile. `findCustomers` (`lib/actions/customers.ts`) returns contact details and plan only.
+- **Home:** waiting work (`lib/data/workload.ts`), the next cases to handle (`listSupportQueue`), unread emails, revenue and customer growth. A count that fails to load shows as unavailable, not zero.
+- **Support cases:** the list now opens on open cases, with views for unassigned, yours, waiting, resolved and closed. **Take case** (`takeSupportCase`) assigns the signed-in admin and starts an open case. It refuses a case that another admin already has; two admins taking the same case at the same moment is not locked in the database.
+- **Opening a case:** `OpenCaseDialog` can assign it and add a first note. If only the note fails, it says the case is open and does not offer to open it again.
+- **Users:** one-click groups (setup not finished, on a trial, quiet for 30 days, on an old version) and per-row actions. Dates across the dashboard use Ghana time.
+- **Analytics:** the former "New Users" card added up daily active people, so it is now called "Daily visits". Days without a weekly or monthly reading are no longer drawn as zero.
+- **Evidence:** unit tests, type check and production build pass locally. Pages were viewed against a throwaway Supabase stack in light, dark and at 375px. Analytics and Monitoring were viewed with made-up data. Sending email or SMS was not exercised.
+- **Known:** under heavy parallel load, some pages log React hydration error 418 and redraw in the browser. The previous version did this more often (50 of 110 loads, now 18 of 110).
+
 **Reports inbox addition last reviewed:** 2026-11-24. Verified locally against a Docker Supabase stack: list, filters, failed-email banner, status change, detail dialog, and signed-out redirect. Not verified in production.
 
 ## 1. Purpose and problem solved
@@ -34,8 +46,8 @@ Dashboard overview and analytics present registrations, user/profile and learnin
 
 ## 4. Screens, components, hooks, state, services, persistence
 
-- Routes: cediwise-dashboard/app/(dashboard)/page.tsx; analytics/, users/, feedback/, reports/, notifications/, monitoring/, settings/, subscriptions/.
-- Actions: lib/actions/dashboard.ts, users.ts, feedback.ts, lesson-feedback.ts, subscriptions.ts, dashboard-alerts.ts, reports.ts (`listWebsiteReports`, `updateWebsiteReportStatus`; both call `requireAdminUser()`). Constants: lib/reports/constants.ts.
+- Routes: cediwise-dashboard/app/(dashboard)/page.tsx; analytics/, users/, feedback/, reports/, notifications/, monitoring/, settings/, subscriptions/, support-cases/, inbox/.
+- Actions: lib/actions/dashboard.ts, users.ts, feedback.ts, lesson-feedback.ts, subscriptions.ts, dashboard-alerts.ts, support-cases.ts, inbox.ts, customers.ts, reports.ts (`listWebsiteReports`, `updateWebsiteReportStatus`; both call `requireAdminUser()`). Constants: lib/reports/constants.ts.
 - Client/server: Next.js server actions, Supabase user/admin clients; service-role client in lib/supabase/admin.ts.
 - Data: profiles, auth users, subscriptions, activity, learning/progress, feedback and push device tables, plus `website_reports` (service-role access only).
 

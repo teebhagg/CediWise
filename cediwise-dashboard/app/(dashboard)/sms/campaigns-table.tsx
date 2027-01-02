@@ -2,7 +2,7 @@
 
 import { Pagination } from "@/components/ui/pagination";
 import type { SmsCampaignRow } from "@/lib/actions/sms";
-import { campaignStatusLabel } from "@/lib/emails/labels";
+import { campaignStatusLabel, formatAccraTime, readable } from "@/lib/emails/labels";
 import { ContinueSmsButton } from "./continue-button";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -61,13 +61,13 @@ export function SmsCampaignsTable({
               data.map((campaign) => (
                 <tr key={campaign.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                   <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                    {new Date(campaign.created_at).toLocaleString()}
+                    {formatAccraTime(campaign.created_at)}
                   </td>
                   <td className="px-4 py-3 max-w-[240px] truncate" title={campaign.message}>
                     {campaign.message}
                   </td>
-                  <td className="px-4 py-3">{campaign.template_key}</td>
-                  <td className="px-4 py-3">{campaign.source}</td>
+                  <td className="px-4 py-3">{readable(campaign.template_key)}</td>
+                  <td className="px-4 py-3">{readable(campaign.source)}</td>
                   <td className="px-4 py-3">{campaign.recipient_count}</td>
                   <td className="px-4 py-3">{campaign.success_count}/{campaign.recipient_count}</td>
                   <td className="px-4 py-3">

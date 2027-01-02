@@ -76,7 +76,7 @@ export function ChangePasswordForm() {
       </FieldGroup>
       {error && <FieldError>{error}</FieldError>}
       {success && (
-        <p className="text-sm text-green-600 dark:text-green-500">
+        <p className="text-sm text-success">
           Password updated successfully.
         </p>
       )}

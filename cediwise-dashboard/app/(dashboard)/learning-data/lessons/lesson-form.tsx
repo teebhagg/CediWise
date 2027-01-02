@@ -147,7 +147,7 @@ export function LessonForm({
               id="module"
               value={module}
               onChange={(e) => setModule(e.target.value)}
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm"
+              className="h-8 w-full rounded-lg border border-input bg-card px-2.5 py-1 text-sm"
             >
               {modules.map((m) => (
                 <option key={m} value={m}>
@@ -162,7 +162,7 @@ export function LessonForm({
               id="difficulty"
               value={difficulty}
               onChange={(e) => setDifficulty(e.target.value)}
-              className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-sm"
+              className="h-8 w-full rounded-lg border border-input bg-card px-2.5 py-1 text-sm"
             >
               {difficulties.map((d) => (
                 <option key={d} value={d}>

@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Button } from "@/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -290,7 +291,7 @@ export function AnnouncementComposer({
   return (
     <form onSubmit={handlePreview} className="space-y-4">
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      {statusMessage && <p className="text-sm text-emerald-700" role="status" aria-live="polite">{statusMessage}</p>}
+      {statusMessage && <p className="text-sm text-success" role="status" aria-live="polite">{statusMessage}</p>}
 
       <FieldGroup>
         <Field>
@@ -314,7 +315,7 @@ export function AnnouncementComposer({
             placeholder="Remember to track your expenses today."
             required
             maxLength={500}
-            className="min-h-24 w-full rounded-lg border border-input bg-transparent px-3 py-2 text-sm"
+            className="min-h-24 w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"
           />
         </Field>
 
@@ -455,7 +456,7 @@ export function AnnouncementComposer({
           {previewExpired ? (
             <p className="text-sm text-destructive" role="alert">This preview expired. Create a fresh preview to review the current audience before sending.</p>
           ) : (
-            <p className="text-sm text-muted-foreground">This snapshot expires {preview.expiresAt ? new Date(preview.expiresAt).toLocaleString() : "when you make a change"}.</p>
+            <p className="text-sm text-muted-foreground">This snapshot expires {preview.expiresAt ? formatAccraTime(preview.expiresAt) : "when you make a change"}.</p>
           )}
           <dl className="space-y-2 rounded-md border bg-background p-3 text-sm">
             <div><dt className="text-xs text-muted-foreground">Title</dt><dd className="font-medium">{title.trim()}</dd></div>
@@ -475,9 +476,9 @@ export function AnnouncementComposer({
           </dl>
           {preview.minimumAppVersion && <p className="text-xs text-muted-foreground">Targeted push requires app version {preview.minimumAppVersion} or newer.</p>}
           {preview.recentReminder && (
-            <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-200" role="alert">
+            <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-sm text-warning" role="alert">
               An update reminder already went to {preview.recentReminder.attemptedCount} devices on{" "}
-              {new Date(preview.recentReminder.sentAt).toLocaleString()}.{" "}
+              {formatAccraTime(preview.recentReminder.sentAt)}.{" "}
               {preview.recentReminder.unfinished
                 ? "It still has unsent devices. Resume it instead, or people will get two."
                 : "Sending again now will repeat it for anyone who has not updated."}{" "}

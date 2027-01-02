@@ -50,7 +50,7 @@ export function PerformanceChart({ data }: PerformanceChartProps) {
           }}
           formatter={(value: number | undefined) => [`${value ?? 0}ms`, "p95"]}
         />
-        <Bar dataKey="p95" fill="var(--chart-5)" radius={[0, 4, 4, 0]} maxBarSize={20} />
+        <Bar dataKey="p95" fill="var(--chart-1)" radius={[0, 4, 4, 0]} maxBarSize={20} />
       </BarChart>
     </ResponsiveContainer>
   );

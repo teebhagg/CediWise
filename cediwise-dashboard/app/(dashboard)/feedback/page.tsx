@@ -41,14 +41,14 @@ export default async function FeedbackPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Feedback</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">App feedback</h1>
         <p className="text-muted-foreground">
-          Review beta submissions from the CediWise website.
+          Bugs, ideas and comments sent from the app and the website.
         </p>
       </div>
       <Card>
         <CardHeader>
-          <CardTitle>Feedback Inbox</CardTitle>
+          <CardTitle>All feedback</CardTitle>
           <CardDescription>
             Filter by category, rating, beta flag, date range, and text query.
           </CardDescription>

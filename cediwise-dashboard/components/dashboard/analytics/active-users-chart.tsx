@@ -29,12 +29,13 @@ export function ActiveUsersChart({ data }: ActiveUsersChartProps) {
     const label = new Date(date).toLocaleDateString("en-GB", {
       day: "numeric",
       month: "short",
+      timeZone: "Africa/Accra",
     });
     return {
       label,
-      dau: data.series.dau.find((d) => d.date === date)?.value ?? 0,
-      wau: data.series.wau.find((d) => d.date === date)?.value ?? 0,
-      mau: data.series.mau.find((d) => d.date === date)?.value ?? 0,
+      dau: data.series.dau.find((d) => d.date === date)?.value ?? null,
+      wau: data.series.wau.find((d) => d.date === date)?.value ?? null,
+      mau: data.series.mau.find((d) => d.date === date)?.value ?? null,
     };
   });
 
@@ -56,9 +57,9 @@ export function ActiveUsersChart({ data }: ActiveUsersChartProps) {
           height={36}
           formatter={(value) => <span className="text-sm text-foreground">{value}</span>}
         />
-        <Line type="monotone" dataKey="dau" stroke="var(--chart-1)" strokeWidth={2} dot={false} name="DAU" />
-        <Line type="monotone" dataKey="wau" stroke="var(--chart-2)" strokeWidth={2} dot={false} name="WAU" />
-        <Line type="monotone" dataKey="mau" stroke="var(--chart-3)" strokeWidth={2} dot={false} name="MAU" />
+        <Line type="monotone" dataKey="dau" stroke="var(--chart-1)" strokeWidth={2} dot={false} name="Daily" connectNulls />
+        <Line type="monotone" dataKey="wau" stroke="var(--chart-2)" strokeWidth={2} dot={false} name="Weekly" connectNulls />
+        <Line type="monotone" dataKey="mau" stroke="var(--chart-3)" strokeWidth={2} dot={false} name="Monthly" connectNulls />
       </LineChart>
     </ResponsiveContainer>
   );

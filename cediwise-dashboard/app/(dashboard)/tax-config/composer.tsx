@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -188,7 +189,7 @@ export function TaxConfigComposer({
     <form onSubmit={handleSubmit} className="space-y-6 pb-10">
       {error && <p className="text-sm text-destructive">{error}</p>}
       {initialData && brackets.length === 0 && (
-        <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700">
+        <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
           This saved rule has malformed PAYE bands. Add and review every bracket before saving the draft.
         </p>
       )}
@@ -282,7 +283,7 @@ export function TaxConfigComposer({
       </div>
 
       {initialData && initialData.status !== "draft" && (
-        <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700">
+        <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
           This published version is read-only. Saving changes creates a new draft and keeps this version in history.
         </p>
       )}
@@ -306,11 +307,11 @@ export function TaxConfigComposer({
           <p>SSNIT: employee {(sourcePreview.employee_ssnit_rate * 100).toFixed(2)}%, employer {(sourcePreview.employer_ssnit_rate * 100).toFixed(2)}%, NHIF allocation {(sourcePreview.nhif_transfer_rate * 100).toFixed(2)}%, Tier 2 allocation {(sourcePreview.employer_tier2_rate * 100).toFixed(2)}%, cap GHS {sourcePreview.ssnit_monthly_cap.toLocaleString()}, minimum insurable earnings GHS {sourcePreview.ssnit_minimum_insurable_earnings.toLocaleString()}.</p>
           <p>Maximum/minimum contributions: GHS {sourcePreview.ssnit_maximum_contribution.toLocaleString()} / GHS {sourcePreview.ssnit_minimum_contribution.toLocaleString()}.</p>
           <ul className="space-y-2">{sourcePreview.source_evidence.map((item) => <li key={item.source_url} className="break-all">
-            {item.source_name}: <a className="underline" href={item.source_url} target="_blank" rel="noreferrer">{item.source_url}</a> · retrieved {new Date(item.retrieved_at).toLocaleString()} · SHA-256 {item.content_sha256.slice(0, 12)}…
+            {item.source_name}: <a className="underline" href={item.source_url} target="_blank" rel="noreferrer">{item.source_url}</a> · retrieved {formatAccraTime(item.retrieved_at)} · SHA-256 {item.content_sha256.slice(0, 12)}…
             <ul className="ml-4 list-disc">{item.extracted_fields.map((field) => <li key={field}>{field}</li>)}</ul>
           </li>)}</ul>
         </div>}
-        {sourceEvidenceCleared && <p className="rounded-md border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-700">
+        {sourceEvidenceCleared && <p className="rounded-md border border-warning/30 bg-warning/10 p-3 text-xs text-warning">
           Imported source evidence was cleared because a source-backed rule value changed. Fetch and apply a fresh preview to save evidence with these values.
         </p>}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">

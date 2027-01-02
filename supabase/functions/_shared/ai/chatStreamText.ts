@@ -41,3 +41,33 @@ export function salvagePartialText(raw: string): string | null {
     return null;
   }
 }
+
+/** True once the reply is known to propose a change. Its draft wording is never shown, because it can claim the change is done. */
+export const isActionReply = (raw: string) => /"type"\s*:\s*"action"/.test(raw);
+
+/**
+ * Groq ends the stream with an error when the model ignores the JSON format, and includes what it wrote.
+ * - tool_use_failed: an action written as a tool call. Turned into the action reply we asked for, which
+ *   is still validated and confirmed like any other proposal.
+ * - json_validate_failed: usually a normal answer in plain text. Shown as a text reply.
+ */
+export function replyFromStreamError(error: unknown): string | null {
+  const failed = (error as { code?: unknown; failed_generation?: unknown } | null);
+  if (typeof failed?.failed_generation !== "string") return null;
+  if (failed.code === "json_validate_failed") {
+    const text = failed.failed_generation.trim();
+    if (!text) return null;
+    return text.includes("{") ? text : JSON.stringify({ type: "text", text });
+  }
+  if (failed.code !== "tool_use_failed") return null;
+  try {
+    const call = JSON.parse(failed.failed_generation) as { name?: unknown; arguments?: unknown };
+    const args = typeof call.arguments === "string" ? JSON.parse(call.arguments) : call.arguments;
+    if (!args || typeof args !== "object" || Array.isArray(args)) return null;
+    if ("type" in args) return JSON.stringify(args);
+    if (typeof call.name !== "string") return null;
+    return JSON.stringify({ type: "action", action: call.name.split(".").pop(), text: "", payload: args });
+  } catch {
+    return null;
+  }
+}

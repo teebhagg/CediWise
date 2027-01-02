@@ -106,7 +106,7 @@ describe("SupportCasesTable", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save change" }));
     await screen.findByRole("alert");
 
-    fireEvent.click(screen.getByRole("button", { name: "Save change" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Save change" }));
     await waitFor(() => expect(updateSupportCase).toHaveBeenCalledTimes(2));
     expect(updateSupportCase.mock.calls[1][0].requestKey).toBe(updateSupportCase.mock.calls[0][0].requestKey);
     expect(refresh).toHaveBeenCalled();

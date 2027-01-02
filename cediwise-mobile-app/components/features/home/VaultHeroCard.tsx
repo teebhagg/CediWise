@@ -38,7 +38,7 @@ export function VaultHeroCard({ animatedStyle }: VaultHeroCardProps) {
     summary?.sparklinePoints ?? computeVaultTotal(deposits).sparklinePoints;
 
   /** Badge only for cycle surpluses — editing starting balance updates `initial` timestamps and should not read as a “deposit”. */
-  const rolloverOnly = deposits.filter((d) => d.source === "cycle_rollover");
+  const rolloverOnly = deposits.filter((d) => d.source === "cycle_rollover" && d.amount > 0);
   const sorted = [...rolloverOnly].sort(
     (a, b) =>
       new Date(b.depositedAt).getTime() - new Date(a.depositedAt).getTime(),

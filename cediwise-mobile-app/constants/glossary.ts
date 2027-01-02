@@ -252,7 +252,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     definition:
       "As of November 28, 2026, GDPC compensation is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI), subject to eligibility and exclusions. New limits take effect January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money.",
     tags: ["gdpc", "deposit protection", "bank failure", "insurance"],
-    source: { label: "GDPC — Deposit coverage", url: "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage" },
+    source: { label: "GDPC — Deposit coverage", url: "https://www.gdpc.gov.gh/site/deposit-insurance/deposit-coverage" },
   },
   {
     id: "gls_getfund",
@@ -327,7 +327,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     module_tags: ["MOD-07"],
     source: {
       label: "National Insurance Commission",
-      url: "https://www.nicgh.org",
+      url: "https://nic.gov.gh",
     },
   },
   {
@@ -444,7 +444,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     definition:
       "Ghana's public health insurance scheme that provides subsidised healthcare to registered members. Annual premium is income-based. SSNIT contributors automatically have their NHIS premium deducted. Provides coverage at accredited health facilities.",
     tags: ["nhis", "national health insurance", "health", "insurance"],
-    source: { label: "NHIA Ghana", url: "https://www.nhia.gov.gh" },
+    source: { label: "NHIA Ghana", url: "https://www.nhis.gov.gh" },
   },
   {
     id: "gls_nic",
@@ -453,7 +453,7 @@ export const GLOSSARY: GlossaryTerm[] = [
     definition:
       "The government agency that regulates and supervises the insurance industry in Ghana under the Insurance Act, 2021 (Act 1061). All insurance companies must be licensed by NIC. NIC handles consumer complaints against insurers.",
     tags: ["nic", "national insurance commission", "insurance", "regulator"],
-    source: { label: "NIC Ghana", url: "https://www.nicgh.org" },
+    source: { label: "NIC Ghana", url: "https://nic.gov.gh" },
   },
   {
     id: "gls_npra",

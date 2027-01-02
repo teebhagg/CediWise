@@ -1,16 +1,16 @@
 import { useEffect } from 'react';
-import { ActivityIndicator, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { Pressable } from "@/components/PlatformPressable";
 import * as Haptics from 'expo-haptics';
 import { Lock } from 'lucide-react-native';
-import { Image } from 'expo-image';
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 import Animated, { FadeIn, LinearTransition, useSharedValue, useAnimatedStyle, withTiming, withDelay } from 'react-native-reanimated';
 import { formatCurrency } from '../../../utils/formatCurrency';
+import type { VariableMonth } from '../../../utils/cycleIncome';
 import { Card } from '../../Card';
 import { ProgressBar } from './ProgressBar';
 import { ButtonText } from '@/components/ButtonText';
 
-const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
 interface BudgetCycle {
   paydayDay: number;
@@ -29,6 +29,8 @@ interface BucketTotals {
   savingsLimit: number;
   spentTotal: number | null;
   unspentThisMonth: number | null;
+  /** Set when pay varies: limits then use the money that has come in. */
+  variableMonth?: VariableMonth | null;
 }
 
 function getHealthDisplay(score: number): { label: string; color: string; bgColor: string } {
@@ -69,8 +71,10 @@ export interface BudgetOverviewCardProps {
   healthLabel?: string;
   healthSummary?: string | null;
   canAccessBudget?: boolean;
-  aiSummary?: string | null;
-  aiSummaryLoading?: boolean;
+  /** Unspent money is added to Savings by itself when the cycle ends. */
+  savesLeftover: boolean;
+  /** One sentence worked out from the user's own categories. */
+  categorySummary?: string | null;
   onOpenAIChat?: (initialMessage?: string) => void;
 }
 
@@ -112,9 +116,9 @@ export function BudgetOverviewCard({
   healthScore,
   healthLabel,
   healthSummary,
+  savesLeftover,
   canAccessBudget = true,
-  aiSummary,
-  aiSummaryLoading = false,
+  categorySummary,
   onOpenAIChat,
 }: BudgetOverviewCardProps) {
   if (!visible || !totals) return null;
@@ -122,14 +126,16 @@ export function BudgetOverviewCard({
   const daysLeft = cycle ? daysUntilEnd(cycle.endDate) : 0;
   const healthDisplay = healthScore != null ? getHealthDisplay(healthScore) : null;
   const exactSpending = totals.spentTotal !== null;
+  const overspent = !!totals.variableMonth && (totals.unspentThisMonth ?? 0) < 0;
 
   const strategyLabel = cycle ? getStrategyLabel(cycle.needsPct, cycle.wantsPct, cycle.savingsPct) : '';
   const strategyPercents = cycle ? `${Math.round(cycle.needsPct * 100)}/${Math.round(cycle.wantsPct * 100)}/${Math.round(cycle.savingsPct * 100)}` : '';
 
   // ─── Free user: limited view ──────────────────────────
   if (!canAccessBudget) {
-    const totalSpentPct = exactSpending && totals.monthlyNetIncome > 0 && totals.spentTotal !== null
-      ? totals.spentTotal / totals.monthlyNetIncome
+    const spendable = totals.variableMonth ? totals.variableMonth.cycleIncome : totals.monthlyNetIncome;
+    const totalSpentPct = exactSpending && spendable > 0 && totals.spentTotal !== null
+      ? totals.spentTotal / spendable
       : 0;
 
     return (
@@ -155,13 +161,15 @@ export function BudgetOverviewCard({
           <View className="flex-row justify-between">
             <Text className="text-slate-200 font-medium text-sm">Total Spent</Text>
             <Text className="text-slate-400 font-medium text-sm">
-              {totals.spentTotal == null ? "—" : `₵${formatCurrency(totals.spentTotal)}`} / ₵{formatCurrency(totals.monthlyNetIncome)}
+              {totals.spentTotal == null ? "—" : `₵${formatCurrency(totals.spentTotal)}`} / ₵{formatCurrency(spendable)}
             </Text>
           </View>
           <View className="mt-1.5">
             {exactSpending && <ProgressBar value={totalSpentPct} />}
           </View>
         </View>
+
+        {categorySummary ? <Text className="text-slate-300 text-xs leading-5 mt-3">{categorySummary}</Text> : null}
 
         {/* Upgrade nudge */}
         <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row items-center gap-2">
@@ -178,9 +186,7 @@ export function BudgetOverviewCard({
               onOpenAIChat();
             }}
             className="mt-3 pt-3 border-t border-slate-400/20 flex-row items-center gap-2 active:opacity-80">
-            <View className="w-5 h-5 rounded-full bg-emerald-500/20 items-center justify-center">
-              <Image source={FAB_AVATAR} style={{ width: 14, height: 14 }} contentFit="contain" />
-            </View>
+            <Kwadwo size={30} />
             <ButtonText className="text-emerald-400 text-sm flex-1">Ask CediWise AI</ButtonText>
             <ButtonText className="text-emerald-400 text-xs">Chat →</ButtonText>
           </Pressable>
@@ -237,22 +243,10 @@ export function BudgetOverviewCard({
         ) : null}
         {!exactSpending ? <Text className="text-amber-300 text-xs mt-2">Totals are updating. Progress is hidden for now.</Text> : null}
 
-        {aiSummaryLoading && !aiSummary ? (
-          <View className="mt-2 pt-2 border-t border-slate-400/10 flex-row items-center gap-2">
-            <View className="mt-0.5 w-5 h-5 rounded-full bg-emerald-500/20 items-center justify-center">
-              <Image source={FAB_AVATAR} style={{ width: 14, height: 14 }} contentFit="contain" />
-            </View>
-            <ActivityIndicator color="#34D399" size="small" />
-            <Text className="text-slate-400 text-xs flex-1">Updating AI summary…</Text>
-          </View>
-        ) : null}
-
-        {aiSummary ? (
+        {categorySummary ? (
           <View className="mt-2 pt-2 border-t border-slate-400/10 flex-row items-start gap-2">
-            <View className="mt-0.5 w-5 h-5 rounded-full bg-emerald-500/20 items-center justify-center">
-              <Image source={FAB_AVATAR} style={{ width: 14, height: 14 }} contentFit="contain" />
-            </View>
-            <Text className="text-slate-300 text-xs flex-1 leading-5">{aiSummary}</Text>
+            <Kwadwo size={30} />
+            <Text className="text-slate-300 text-xs flex-1 leading-5">{categorySummary}</Text>
             {onOpenAIChat ? (
               <Pressable
                 onPress={() => {
@@ -321,11 +315,12 @@ export function BudgetOverviewCard({
 
         <View className="mt-3 pt-3 border-t border-slate-400/20 flex-row justify-between items-center gap-3">
           <View className="flex-1">
-            <Text className="text-slate-400 text-sm font-medium">Unspent this month</Text>
-            <Text className="text-slate-500 text-[11px] mt-0.5">Auto-rolls to Savings at cycle end</Text>
+            <Text className="text-slate-400 text-sm font-medium">{!totals.variableMonth ? "Unspent this month" : overspent ? "Spent beyond your money" : "Money left"}</Text>
+            {totals.variableMonth && totals.variableMonth.leftNow > 0 ? <Text className="text-slate-500 text-[11px] mt-0.5">Carries into your next budget month</Text> : null}
+            {savesLeftover ? <Text className="text-slate-500 text-[11px] mt-0.5">Goes to Savings when this cycle ends</Text> : null}
           </View>
-          <Text className="text-emerald-400 font-bold text-base">
-            {totals.unspentThisMonth == null ? "—" : `₵${formatCurrency(totals.unspentThisMonth)}`}
+          <Text className={`${overspent ? "text-amber-300" : "text-emerald-400"} font-bold text-base`}>
+            {totals.unspentThisMonth == null ? "—" : `₵${formatCurrency(overspent ? -totals.unspentThisMonth : totals.unspentThisMonth)}`}
           </Text>
         </View>
       </Animated.View>

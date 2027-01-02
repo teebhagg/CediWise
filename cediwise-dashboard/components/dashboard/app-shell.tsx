@@ -37,7 +37,9 @@ import {
   Notification01Icon,
   SearchIcon,
   Settings01Icon,
+  InboxIcon,
   Mail01Icon,
+  SmartPhone01Icon,
   UserGroupIcon,
   Invoice01Icon,
   AlertCircleIcon,
@@ -64,6 +66,7 @@ const navGroups = [
     id: "people",
     label: "People & support",
     items: [
+      { href: "/inbox", label: "Inbox", icon: InboxIcon },
       { href: "/users", label: "Users", icon: UserGroupIcon },
       { href: "/subscriptions", label: "Subscriptions", icon: Invoice01Icon },
       { href: "/feedback", label: "App Feedback", icon: MessageQuestionIcon },
@@ -92,6 +95,7 @@ const navGroups = [
     label: "Communications",
     items: [
       { href: "/emails", label: "Emails", icon: Mail01Icon },
+      { href: "/sms", label: "SMS", icon: SmartPhone01Icon },
       {
         href: "/notifications",
         label: "Notifications",
@@ -127,7 +131,7 @@ function getActiveGroup(pathname: string) {
   );
 }
 
-function SidebarNavigation({ pathname }: { pathname: string }) {
+function SidebarNavigation({ pathname, unreadCount }: { pathname: string; unreadCount: number }) {
   const { state } = useSidebar();
   const activeGroup = getActiveGroup(pathname);
   const [expandedGroup, setExpandedGroup] = useState<string>(activeGroup);
@@ -168,7 +172,10 @@ function SidebarNavigation({ pathname }: { pathname: string }) {
                   onClick={() => setExpandedGroup(isExpanded ? "" : group.id)}
                   className="flex min-h-11 w-full cursor-pointer items-center justify-between rounded-md px-2 text-left text-xs font-semibold text-sidebar-foreground/70 transition-colors hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring group-data-[collapsible=icon]:hidden"
                 >
-                  <span>{group.label}</span>
+                  <span className="flex items-center gap-2">
+                    {group.label}
+                    {group.id === "people" && !isExpanded ? <UnreadBadge count={unreadCount} /> : null}
+                  </span>
                   <HugeiconsIcon
                     icon={ArrowDown01Icon}
                     strokeWidth={2}
@@ -204,6 +211,7 @@ function SidebarNavigation({ pathname }: { pathname: string }) {
                             <span className="truncate group-data-[collapsible=icon]:hidden">
                               {label}
                             </span>
+                            {href === "/inbox" ? <UnreadBadge count={unreadCount} /> : null}
                           </Link>
                         </SidebarMenuItem>
                       );
@@ -219,13 +227,23 @@ function SidebarNavigation({ pathname }: { pathname: string }) {
   );
 }
 
+function UnreadBadge({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <span className="ml-auto rounded-full bg-primary px-1.5 text-xs font-medium text-primary-foreground tabular-nums group-data-[collapsible=icon]:hidden">
+      {count > 99 ? "99+" : count}<span className="sr-only"> unread</span>
+    </span>
+  );
+}
+
 interface AppShellProps {
   userEmail: string | undefined;
   displayName?: string | null;
+  unreadCount?: number;
   children: React.ReactNode;
 }
 
-export function AppShell({ userEmail, displayName, children }: AppShellProps) {
+export function AppShell({ userEmail, displayName, unreadCount = 0, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
   const [searchOpen, setSearchOpen] = useState(false);
@@ -240,7 +258,7 @@ export function AppShell({ userEmail, displayName, children }: AppShellProps) {
   return (
     <SidebarProvider>
       <SearchCommand open={searchOpen} onOpenChange={setSearchOpen} />
-      <SidebarNavigation pathname={pathname} />
+      <SidebarNavigation pathname={pathname} unreadCount={unreadCount} />
       <SidebarInset>
         <header className="sticky top-0 z-10 flex h-14 shrink-0 items-center justify-between border-b rounded-t-2xl bg-background px-4">
           <div className="flex items-center gap-2">

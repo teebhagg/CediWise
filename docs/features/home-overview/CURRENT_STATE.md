@@ -1,6 +1,8 @@
 # Feature CW-MOB-03 — Home overview
 
 **Last reviewed:** 2026-12-02
+
+**Smart tip (2027-01-01, local source):** free accounts see one tip from `hooks/useSmartTip.ts` when no other Home prompt is showing. Paid plans see theirs on Budget.
 **Status:** Main authenticated tab is present and composes profile, budget, onboarding, MoMo, inbox, connectivity, and feedback state.
 
 ## 1. Purpose and problem solved

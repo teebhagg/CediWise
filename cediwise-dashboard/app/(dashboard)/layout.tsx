@@ -1,6 +1,7 @@
 import { AppShell } from "@/components/dashboard/app-shell";
 import { isAdmin } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
+import { countUnreadInbound } from "@/lib/support-cases/inbox";
 import { redirect } from "next/navigation";
 
 export default async function DashboardLayout({
@@ -29,6 +30,7 @@ export default async function DashboardLayout({
     <AppShell
       userEmail={user.email ?? undefined}
       displayName={displayName}
+      unreadCount={await countUnreadInbound()}
     >
       {children}
     </AppShell>

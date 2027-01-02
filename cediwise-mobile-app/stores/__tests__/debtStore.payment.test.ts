@@ -106,6 +106,15 @@ describe("debtStore recordPayment", () => {
     }));
   });
 
+  it("records a payment with a fixed ID only once", async () => {
+    const details = { cycleId: "cycle-a", categoryId: null, occurredAt: "2026-11-28T12:00:00.000Z", interestRateAtPayment: null };
+    const first = await useDebtStore.getState().recordPayment("debt-a", 75, details, "proposal-1");
+    const again = await useDebtStore.getState().recordPayment("debt-a", 75, details, "proposal-1");
+    expect([first.id, again.id]).toEqual(["proposal-1", "proposal-1"]);
+    expect(enqueueMutation).toHaveBeenCalledTimes(1);
+    expect(useDebtStore.getState().debts[0].remainingAmount).toBe(225);
+  });
+
   it("keeps the payment visibly pending when the RPC cannot sync", async () => {
     (trySyncMutation as jest.Mock).mockResolvedValueOnce({ ok: false, error: "offline" });
 

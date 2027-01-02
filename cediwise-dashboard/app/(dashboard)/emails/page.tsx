@@ -49,7 +49,7 @@ export default async function EmailsPage({
       <Card>
         <CardHeader>
           <CardTitle>Recent campaigns</CardTitle>
-          <CardDescription>Delivery history and outcomes for queued email campaigns.</CardDescription>
+          <CardDescription>Open an email to read it, see who received it, and retry failures.</CardDescription>
         </CardHeader>
         <CardContent>
           <CampaignsTable data={data} total={total} page={page} perPage={perPage} />

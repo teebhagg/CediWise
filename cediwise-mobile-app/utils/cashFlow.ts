@@ -18,7 +18,7 @@ type TransactionInput = {
   bucket?: "needs" | "wants" | "savings";
 };
 
-type RecurringExpenseInput = {
+export type RecurringExpenseInput = {
   amount: number;
   frequency: "weekly" | "bi_weekly" | "monthly" | "quarterly" | "annually";
   isActive: boolean;
@@ -81,7 +81,7 @@ function daysBetween(startKey: string, endKey: string): number | null {
   return start && end ? Math.round((end.getTime() - start.getTime()) / DAY_MS) : null;
 }
 
-function addDateDays(key: string, days: number): string {
+export function addDateDays(key: string, days: number): string {
   const date = parseDateKey(key);
   if (!date) return key;
   date.setUTCDate(date.getUTCDate() + days);
@@ -109,7 +109,8 @@ function getNextPayday(today: string, paydayDay: number | null): string | null {
   return result;
 }
 
-function getRecurringDates(expense: RecurringExpenseInput, from: string, to: string): string[] {
+/** Every date a bill falls due between two days, both included. */
+export function getRecurringDates(expense: RecurringExpenseInput, from: string, to: string): string[] {
   if (!expense.isActive || !Number.isFinite(expense.amount) || expense.amount <= 0 || !expense.startDate) return [];
   const start = parseDateKey(expense.startDate);
   const fromDate = parseDateKey(from);

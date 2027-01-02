@@ -1,6 +1,10 @@
 # CW-MOB-14 — Notifications, inbox, and reminders
 
-**Last reviewed:** 2026-12-05  
+**Last reviewed:** 2027-01-01 (server jobs only; the rest 2026-12-05)
+
+**Server jobs (2027-01-01, local source, not deployed or scheduled):** the budget warning and weekly reminder jobs passed from local pg_cron. The warning appeared on the simulator and opened Budget; Expo itself was simulated. `sendExpoPushNotifications` returns phones that no longer have the app, and `ai-budget-nudge` switches them off. See [the audit](../../audits/AI_AUTOMATION_AUDIT_2026-12-30.md).
+
+**Rent project reminders (2026-12-31, local source):** `services/moneyProjectReminders.ts` schedules up to three local reminders at 6 pm the day after payday while a rent project is active and reminders are on. They show no amounts. Logging out, stopping the project, deleting the account or turning reminders off cancels them. Covered by a unit test; delivery on a device has not been checked.
 **Evidence status:** Client and local Edge Function source reviewed. Explicit reminder opt-in is implemented in source; its additive schema migration is applied to Docker-local Supabase only. Profile now distinguishes on-device Monday/Thursday 8 PM expense reminders from pushed announcements, shows the next computed reminder time when both local slots are registered, and provides a notification setup retry action. Local bounded diagnostics store event IDs, timestamps, event types and coarse deep-link destinations without message text. Focused reminder, permission and response-deduplication tests pass; TypeScript and diff checks pass. Simulator permission flows, notification taps, inbox pagination/read state, remote schedules, provider delivery and hosted migration state remain unchecked.
 
 ## 1. Purpose and problem solved

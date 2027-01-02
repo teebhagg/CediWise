@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { isAutoApplySafeRules } from "@/utils/budgetEngine";
 import { create } from "zustand";
 
 import type { BudgetMutation, BudgetState, VaultDeposit, VaultSummary } from "@/types/budget";
@@ -143,6 +144,8 @@ export type VaultStoreActions = {
     disposableIncome: number;
   }) => Promise<void>;
   setInitialBalance: (amount: number) => Promise<void>;
+  /** Moves the money kept for slow months to Savings. Safe to repeat, on this phone or another one. */
+  moveKeptMoney: (sourceCycleId: string, amount: number) => Promise<VaultDeposit>;
   recompute: () => void;
   resetForLogout: () => void;
 };
@@ -191,7 +194,9 @@ async function readEndedCycleTotals(
       hasPendingAggregateMutations(latest.queue?.items ?? [])) return null;
   const after = await loadBudgetQueue(userId);
   if (hasPendingAggregateMutations(after.items)) return null;
-  return { revision, incomeRevision, totalsByCycle: new Map(result.cycles.map((cycle) => [cycle.cycleId, cycle.exactTotal ?? String(cycle.total)])) };
+  return { revision, incomeRevision, totalsByCycle: new Map(result.cycles
+    // With nothing logged, what was left over is unknown.
+    .filter((cycle) => cycle.count > 0).map((cycle) => [cycle.cycleId, cycle.exactTotal ?? String(cycle.total)])) };
 }
 
 function mergeBackfillDeposits(
@@ -327,7 +332,8 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
     if (!isCurrent()) return;
 
     const budgetState = useBudgetStore.getState().state;
-    if (budgetState?.cycles?.length && !(remoteWasEmpty && hadCachedDeposits)) {
+    if (budgetState?.cycles?.length && !(remoteWasEmpty && hadCachedDeposits) &&
+        isAutoApplySafeRules(budgetState.prefs?.budgetEngineMode)) {
       try {
         const taxConfig = await getActiveTaxConfig();
         if (!isCurrent()) return;
@@ -343,6 +349,8 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
         const alreadyRecorded = new Set(deposits.filter((d) => d.source === "cycle_rollover" && d.sourceCycleId)
           .map((d) => d.sourceCycleId as string));
         const candidateCycleIds = budgetState.cycles.filter((cycle) => cycle.id !== activeCycleId &&
+          // Money left from varying pay stays in the budget to cover slow months.
+          cycle.incomeMode !== "variable" &&
           isCycleEnded(cycle, new Date()) && !alreadyRecorded.has(cycle.id)).map((cycle) => cycle.id);
         const exactTotals = await readEndedCycleTotals(userId, budgetState, candidateCycleIds);
         if (!isCurrent()) return;
@@ -565,6 +573,23 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
       await removeQueuedMutationsByIds(userId, mutationIds);
       throw new Error(flushRes.error);
     }
+  },
+
+  moveKeptMoney: async (sourceCycleId, amount) => {
+    const { userId, logoutEpoch } = get();
+    if (!userId || !supabase) throw new Error("Sign in to add money to Savings.");
+    const { data, error } = await supabase.rpc("move_kept_money", { p_source_cycle_id: sourceCycleId, p_amount: amount });
+    if (error) throw error;
+    const deposit = rowToDeposit((data ?? {}) as Record<string, unknown>);
+    if (deposit.userId !== userId || deposit.sourceCycleId !== sourceCycleId || !Number.isFinite(deposit.amount)) {
+      throw new Error("Unexpected Savings response");
+    }
+    if (get().logoutEpoch === logoutEpoch && get().userId === userId) {
+      const deposits = sortDepositsMerge(get().deposits.filter((d) => d.id !== deposit.id), [deposit]);
+      set({ deposits, summary: computeVaultTotal(deposits) });
+      await saveCache(userId, deposits);
+    }
+    return deposit;
   },
 }));
 

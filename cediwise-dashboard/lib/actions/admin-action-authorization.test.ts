@@ -1,3 +1,4 @@
+import { createFakeAdmin } from "@/lib/test-utils/fake-admin";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { createAdminClient, createClient, isAdmin, requireAdminActionUser } = vi.hoisted(() => ({
@@ -45,9 +46,12 @@ import {
   fetchTierDistribution,
 } from "./subscriptions";
 import { listProgress } from "./progress";
-import { listUsersWithProfiles, updateProfile } from "./users";
+import { listMatchingUserContacts, listUsersWithProfiles, updateProfile } from "./users";
+import { listInboundEmails, setInboundEmailsRead } from "./inbox";
 import {
+  addSupportCaseNote,
   createSupportCase,
+  getSupportCaseDetail,
   listSupportCaseAssignees,
   listSupportCaseEvents,
   listSupportCases,
@@ -57,14 +61,18 @@ import {
   buildNewsletterRecipients,
   buildRecipientFromFeedback,
   buildRecipientsFromUserIds as buildEmailRecipients,
+  getEmailCampaignDetail,
+  listCampaignContacts,
   listEmailCampaigns,
   listEmailRecipients,
   queueEmailCampaign,
+  resumeEmailCampaign,
 } from "./emails";
 import {
   buildRecipientsFromUserIds as buildSmsRecipients,
   listSmsCampaigns,
   queueSmsCampaign,
+  resumeSmsCampaign,
 } from "./sms";
 
 const deniedActions: Array<[string, () => Promise<unknown>]> = [
@@ -78,8 +86,13 @@ const deniedActions: Array<[string, () => Promise<unknown>]> = [
   ["recent users", () => fetchRecentUsers()],
   ["dashboard alerts", () => fetchDashboardAlerts()],
   ["users list", () => listUsersWithProfiles()],
+  ["matching user contacts", () => listMatchingUserContacts({ tier: "free" })],
+  ["support case detail", () => getSupportCaseDetail("00000000-0000-0000-0000-000000000333")],
+  ["support case note", () => addSupportCaseNote({ noteId: "00000000-0000-0000-0000-000000000444", caseId: "00000000-0000-0000-0000-000000000333", body: "Note" })],
   ["profile update", () => updateProfile("user-1", {})],
   ["support case list", () => listSupportCases()],
+  ["customer inbox", () => listInboundEmails()],
+  ["customer inbox mark read", () => setInboundEmailsRead(["00000000-0000-0000-0000-000000000555"])],
   ["support case assignees", () => listSupportCaseAssignees()],
   ["support case history", () => listSupportCaseEvents("00000000-0000-0000-0000-000000000333")],
   ["support case create", () => createSupportCase({ creationKey: "00000000-0000-0000-0000-000000000444", userId: "00000000-0000-0000-0000-000000000111", priority: "normal", reasonCode: "other" })],
@@ -100,6 +113,9 @@ const deniedActions: Array<[string, () => Promise<unknown>]> = [
   ["learning progress", () => listProgress()],
 ];
 
+const EXISTING_ID = "00000000-0000-4000-8000-0000000000c1";
+const MISSING_ID = "00000000-0000-4000-8000-0000000000ff";
+
 const communicationActions: Array<[string, () => Promise<unknown>]> = [
   ["email recipients by user", () => buildEmailRecipients(["user-1"])],
   ["email recipient from feedback", () => buildRecipientFromFeedback("feedback-1")],
@@ -114,6 +130,10 @@ const communicationActions: Array<[string, () => Promise<unknown>]> = [
   })],
   ["email campaigns", () => listEmailCampaigns(1, 10)],
   ["email recipients", () => listEmailRecipients("campaign-1", 1, 10)],
+  ["email campaign detail", () => getEmailCampaignDetail(MISSING_ID)],
+  ["email campaign contacts", () => listCampaignContacts(EXISTING_ID)],
+  ["email campaign resume", () => resumeEmailCampaign(EXISTING_ID)],
+  ["SMS campaign resume", () => resumeSmsCampaign(EXISTING_ID)],
   ["SMS recipients", () => buildSmsRecipients(["user-1"])],
   ["SMS campaign queue", () => queueSmsCampaign({
     templateKey: "general_update",
@@ -144,49 +164,30 @@ const adminCommunicationResults: Record<string, unknown> = {
   "newsletter recipients": [
     { newsletterSubscriberId: "newsletter-1", email: "newsletter@example.test" },
   ],
-  "email campaign queue": { campaignId: "campaign-1", queued: 1 },
-  "email campaigns": { data: [], total: 0 },
+  "email campaign queue": { campaignId: expect.any(String), queued: 1, failed: 0, remaining: 0, skipped: 0 },
+  "email campaign detail": null,
+  "email campaign contacts": [],
+  "email campaign resume": { attempted: 0, failed: 0, remaining: 0, skipped: 0, undelivered: 0 },
+  "SMS campaign resume": { successCount: 0, failureCount: 0, remaining: 0 },
+  "email campaigns": { data: [expect.objectContaining({ id: EXISTING_ID })], total: 1 },
   "email recipients": { data: [], total: 0 },
   "SMS recipients": {
     recipients: [{ userId: "user-1", phone: "+233201234567", name: "Test User" }],
     skipped: [],
   },
   "SMS campaign queue": {
-    campaignId: "campaign-1",
+    campaignId: expect.any(String),
     queued: 1,
     successCount: 1,
     failureCount: 0,
+    remaining: 0,
   },
-  "SMS campaigns": { data: [], total: 0 },
+  "SMS campaigns": { data: [expect.objectContaining({ id: EXISTING_ID })], total: 1 },
 };
 
 function makeSuccessfulAdminClient() {
-  const campaignQuery = {
-    insert: vi.fn(() => ({
-      select: vi.fn(() => ({
-        single: vi.fn().mockResolvedValue({ data: { id: "campaign-1" }, error: null }),
-      })),
-    })),
-    select: vi.fn(() => ({
-      order: vi.fn(() => ({
-        range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
-      })),
-    })),
-    update: vi.fn(() => ({
-      eq: vi.fn().mockResolvedValue({ error: null }),
-    })),
-  };
-
-  const recipientQuery = {
-    insert: vi.fn().mockResolvedValue({ error: null }),
-    select: vi.fn(() => ({
-      eq: vi.fn(() => ({
-        order: vi.fn(() => ({
-          range: vi.fn().mockResolvedValue({ data: [], error: null, count: 0 }),
-        })),
-      })),
-    })),
-  };
+  const existing = () => [{ id: EXISTING_ID, status: "sent", message: "Hi", audience_type: "single" }];
+  const fake = createFakeAdmin({ email_campaigns: existing(), sms_campaigns: existing() });
 
   return {
     auth: {
@@ -204,13 +205,9 @@ function makeSuccessfulAdminClient() {
         }),
       },
     },
+    rpc: fake.rpc,
     from: vi.fn((table: string) => {
-      if (table === "email_campaigns" || table === "sms_campaigns") {
-        return campaignQuery;
-      }
-      if (table === "email_recipients" || table === "sms_recipients") {
-        return recipientQuery;
-      }
+      if (/^(email|sms)_(campaigns|recipients)$/.test(table)) return fake.from(table);
       if (table === "feedback") {
         return {
           select: vi.fn(() => ({

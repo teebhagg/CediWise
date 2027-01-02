@@ -1,13 +1,11 @@
 import { Platform } from "react-native";
 import * as Haptics from "expo-haptics";
-import { Image } from "expo-image";
 import { useRouter } from "expo-router";
 import { useCallback, useRef } from "react";
 import { Text, View, type LayoutChangeEvent } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 export interface AIChatFABProps {
   /** When remaining is low (e.g. ≤2), surface a badge. */
@@ -28,7 +26,7 @@ export function AIChatFAB({
   const insets = useSafeAreaInsets();
   const badge = typeof remaining === "number" && remaining <= 2;
   const shellRef = useRef<React.ComponentRef<typeof View>>(null);
-  const layoutRef = useRef({ w: 56, h: 56 });
+  const layoutRef = useRef({ w: 60, h: 60 });
 
   const onFabLayout = useCallback((e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -51,21 +49,19 @@ export function AIChatFAB({
         ref={shellRef}
         collapsable={false}
         onLayout={onFabLayout}
-        className="h-14 w-14 rounded-full overflow-visible">
+        className="h-[60px] w-[60px] overflow-visible">
         <Pressable
           disabled={disabled}
           accessibilityRole="button"
-          accessibilityLabel="Open AI budget assistant"
+          accessibilityLabel="Ask Kwadwo, CediWise AI"
           onPress={triggerExpand}
-          className={`flex-1 rounded-full bg-emerald-500 items-center justify-center shadow-lg shadow-black/50 border border-emerald-400/25 ${disabled ? "opacity-40" : "active:opacity-95"
+          style={{ borderRadius: 21, borderCurve: "continuous" }}
+          className={`flex-1 bg-slate-950 shadow-lg shadow-black/50 ${disabled ? "opacity-40" : "active:opacity-90"
             }`}>
-          <Image
-            source={FAB_AVATAR}
-            style={{ width: 40, height: 40 }}
-            contentFit="contain"
-            accessibilityElementsHidden
-            importantForAccessibility="no"
-          />
+          {/* He is the button: his body fills it, and the dark edge lifts him off green cards. */}
+          <View pointerEvents="none" style={{ position: "absolute", left: -7, top: -10.6 }}>
+            <Kwadwo size={74} interactive={false} />
+          </View>
         </Pressable>
         {badge ? (
           <View

@@ -123,6 +123,9 @@ export function expandAnalysis(
   };
 }
 
+/** "applying": a phone has claimed it and may not have saved the change yet. */
+export type AIActionStatus = "applying" | "applied" | "skipped" | "undone";
+
 export type AIChatStructuredMessage =
     | {
       type: "text";
@@ -142,7 +145,9 @@ export type AIChatStructuredMessage =
       text: string;
       payload: Record<string, unknown>;
       chips?: string[];
-      status?: "applied" | "skipped";
+      status?: AIActionStatus;
+      /** The server's ID for this proposal. Missing on messages from before it was added. */
+      actionId?: string;
     };
 
 export interface AIUsageState {

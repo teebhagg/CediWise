@@ -74,11 +74,13 @@ export default function BudgetInsightsScreen() {
     budget.state?.historyConfirmedIds ?? [],
   );
 
+  // The analysis is a paid request, so it waits until the user opens it.
+  const [aiOpen, setAiOpen] = useState(false);
   const aiAnalysis = useAIBudgetAnalysis({
     userId: user?.id,
     activeCycleId: derived.activeCycleId,
     budgetState: budget.state,
-    enabled: canAccessBudget && !!user?.id && aiHistoryComplete,
+    enabled: aiOpen && canAccessBudget && !!user?.id && aiHistoryComplete,
   });
 
   const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
@@ -180,6 +182,7 @@ export default function BudgetInsightsScreen() {
         disposableIncome: budget.totals.disposableIncome,
         totalSpentInRange: insightsData.totalSpent,
         spentWindowSpanDays: insightsData.spentWindowSpanDays,
+        incomeVaries: budget.totals.variableMonth !== null,
       })
     : [];
 
@@ -369,7 +372,7 @@ export default function BudgetInsightsScreen() {
               </Text>
             </View> : null}
 
-            {cashFlowEnabled ? (
+            {cashFlowEnabled && !budget.totals?.variableMonth ? (
               <Pressable onPress={() => router.push('/budget/cash-flow')} accessibilityRole="button" className="mt-4 py-3">
                 <Text className="text-emerald-400 text-sm font-semibold">Will your money last until payday? Check cash flow</Text>
               </Pressable>
@@ -436,6 +439,10 @@ export default function BudgetInsightsScreen() {
             {aiHistoryComplete ? <AIInsightsCollapsible
               analysis={aiAnalysis.analysis}
               isLoading={aiAnalysis.isLoading}
+              error={aiAnalysis.error}
+              open={aiOpen}
+              onToggle={() => setAiOpen((value) => !value)}
+              onRetry={() => void aiAnalysis.refresh(true)}
               onAskAI={handleAskAI}
             /> : null}
 

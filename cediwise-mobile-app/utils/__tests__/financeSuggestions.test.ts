@@ -75,6 +75,11 @@ describe("limit rules", () => {
     expect(buildFinanceSuggestions(input({ cycle: late, categories: [cat("food", 500)], spentByCategoryId: { food: 600 } }))).toHaveLength(1);
   });
 
+  it("does not treat saving more than planned for the rent advance as overspending", () => {
+    const rent = cat("rent", 900, { name: "Rent advance" });
+    expect(buildFinanceSuggestions(input({ categories: [rent], spentByCategoryId: { rent: 1000 } }))).toEqual([]);
+  });
+
   it("ignores archived categories and categories without a limit", () => {
     const rows = buildFinanceSuggestions(
       input({

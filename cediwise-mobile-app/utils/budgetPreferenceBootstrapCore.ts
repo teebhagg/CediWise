@@ -7,6 +7,9 @@ import {
 } from "@/utils/budgetFromPreferences";
 import { findPrimaryIncomeSource } from "@/utils/incomeSourceHelpers";
 import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
+import { budgetStartDay } from "@/utils/cycleIncome";
+import { variablePayTarget, type ProfilePay } from "@/utils/profilePay";
+import { toLocalDateYmd } from "@/utils/recurringHelpers";
 
 export type BudgetPreferenceBootstrapFns = {
   setupBudget: (params: {
@@ -23,6 +26,7 @@ export type BudgetPreferenceBootstrapFns = {
       | "retiree"
       | null;
     skipPlanValidation?: boolean;
+    pay?: ProfilePay;
   }) => Promise<void>;
   addIncomeSource: (params: {
     name: string;
@@ -93,10 +97,12 @@ export async function runBudgetPreferenceBootstrapCore(
   if (pendingCount > 0) return "skipped";
   const cycles = state?.cycles ?? [];
   if (cycles.length !== 0) return "skipped";
-  if (!hasMeaningfulPreferenceSignals(vitals)) return "skipped";
-  if (vitals.stable_salary <= 0) return "skipped";
+  // Pay that varies: plan around the monthly budget. There is no salary or payday to wait for.
+  const target = variablePayTarget(vitals.pay);
+  if (!target && !hasMeaningfulPreferenceSignals(vitals)) return "skipped";
+  if (!target && vitals.stable_salary <= 0) return "skipped";
 
-  const payday = vitals.payday_day ?? state?.prefs?.paydayDay ?? null;
+  const payday = target ? budgetStartDay(toLocalDateYmd(new Date())) : vitals.payday_day ?? state?.prefs?.paydayDay ?? null;
   if (
     payday === null ||
     !Number.isFinite(payday) ||
@@ -109,11 +115,16 @@ export async function runBudgetPreferenceBootstrapCore(
   if (inFlightRef.current) return "skipped";
   inFlightRef.current = true;
   try {
-    const allocation = computeIntelligentAllocationFromProfile(vitals, taxConfig);
+    const allocation = computeIntelligentAllocationFromProfile(
+      target ? { ...vitals, stable_salary: target, auto_tax: false, side_income: 0, income_frequency: "monthly" } : vitals,
+      taxConfig,
+    );
     const existingPrimary = findPrimaryIncomeSource(state?.incomeSources);
     // Same stale-revision retry the vitals wizard uses: the wizard and this bootstrap can write concurrently.
     const retryWrite = <T,>(run: () => Promise<T>) => retryOnStateRevisionChange(run, 3, reload);
-    if (existingPrimary) {
+    if (target) {
+      // The monthly budget is never saved as income.
+    } else if (existingPrimary) {
       await retryWrite(() => updateIncomeSource(existingPrimary.id, {
         name: existingPrimary.name || "Primary income",
         type: "primary",
@@ -139,6 +150,7 @@ export async function runBudgetPreferenceBootstrapCore(
       lifeStage: vitals.life_stage ?? null,
       // No user is present to correct a seeded plan; the wizard still validates.
       skipPlanValidation: true,
+      ...(target ? { pay: vitals.pay } : {}),
     }));
     if (isCancelled()) return "skipped";
     await recalculateBudget();

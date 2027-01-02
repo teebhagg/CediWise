@@ -1,85 +1,54 @@
-import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
-import { BackButton } from "@/components/BackButton";
-import { Card } from "@/components/Card";
-import { DEFAULT_STANDARD_HEIGHT, StandardHeader } from "@/components/CediWiseHeader";
 import { estimateShareReturn, parseCediAmount, parseShareCount } from "@/calculators/literacy-extras";
-import { formatCurrency } from "@/utils/formatCurrency";
-import { useExpandedHeaderScroll } from "@/components/header/useExpandedHeaderScroll";
-import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
-import { getNativeExpandedHeaderSnapProps, getNativeHeaderScrollInsetAdjustmentBehavior, usesIOS26NativeHeader } from "@/utils/screenHeaderInsets";
-import React, { useMemo, useState } from "react";
-import { KeyboardAvoidingView, Platform, Text, TextInput, View } from "react-native";
-import Animated from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
-
-const inputStyle = "bg-slate-900 border border-slate-700 rounded-2xl px-4 py-3 text-white";
+import { AMOUNT_ERROR, CalcField, CalcResult, CalculatorScreen, errorFor } from "@/components/features/literacy/calculators/CalculatorParts";
+import { projectStyles } from "@/components/features/moneyProjects/projectStyles";
+import { money } from "@/utils/calculatorInput";
+import { useState } from "react";
+import { Text } from "react-native";
 
 export default function InvestmentCalculatorScreen() {
   const [shares, setShares] = useState("");
-  const [purchasePrice, setPurchasePrice] = useState("");
-  const [salePrice, setSalePrice] = useState("");
+  const [buyPrice, setBuyPrice] = useState("");
+  const [sellPrice, setSellPrice] = useState("");
   const [dividend, setDividend] = useState("");
-  const insets = useSafeAreaInsets();
-  const indicator = useHeaderScrollIndicator();
-  const { scrollY, scrollHandler, expandedHeight, headerInsetTop } = useExpandedHeaderScroll();
   const shareCount = parseShareCount(shares);
-  const purchaseValue = parseCediAmount(purchasePrice);
-  const saleValue = parseCediAmount(salePrice);
+  const buyValue = parseCediAmount(buyPrice);
+  const sellValue = parseCediAmount(sellPrice);
   const dividendValue = dividend.trim() === "" ? 0 : parseCediAmount(dividend);
-  const result = useMemo(() => shareCount === null || purchaseValue === null || saleValue === null || dividendValue === null ? null : estimateShareReturn({
-    shares: shareCount,
-    purchasePricePerShare: purchaseValue,
-    salePricePerShare: saleValue,
-    dividendPerShare: dividendValue,
-  }), [shareCount, purchaseValue, saleValue, dividendValue]);
-  const hasInput = [shares, purchasePrice, salePrice, dividend].some((value) => value.trim() !== "");
+  const complete = shareCount !== null && buyValue !== null && buyValue > 0 && sellValue !== null && dividendValue !== null;
+  const result = complete
+    ? estimateShareReturn({ shares: shareCount, purchasePricePerShare: buyValue, salePricePerShare: sellValue, dividendPerShare: dividendValue })
+    : null;
 
   return (
-    <View collapsable={usesIOS26NativeHeader() ? false : undefined} style={{ flex: 1, backgroundColor: "black" }}>
-      <StandardHeader centered title="Share Return Estimate" leading={<BackButton />} />
-      <KeyboardAvoidingView collapsable={usesIOS26NativeHeader() ? false : undefined} style={{ flex: 1 }} behavior={Platform.OS === "ios" ? "padding" : "height"} keyboardVerticalOffset={Platform.OS === "ios" ? 0 : insets.top}>
-        <Animated.ScrollView
-          onScroll={scrollHandler}
-          scrollEventThrottle={16}
-          snapToEnd={false}
-          decelerationRate="fast"
-          {...getNativeExpandedHeaderSnapProps(expandedHeight)}
-          contentInsetAdjustmentBehavior={getNativeHeaderScrollInsetAdjustmentBehavior()}
-          keyboardShouldPersistTaps="handled"
-          contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: 40, paddingTop: getStandardHeaderBodyOffsetTop(headerInsetTop) }}
-          {...indicator}
-        >
-          <Text className="text-slate-400 text-sm mt-1">For educational purposes only</Text>
-          <Field label="Number of shares" value={shares} setValue={setShares} keyboardType="number-pad" />
-          <Field label="Purchase price per share (GHS)" value={purchasePrice} setValue={setPurchasePrice} keyboardType="decimal-pad" />
-          <Field label="Sale price per share (GHS)" value={salePrice} setValue={setSalePrice} keyboardType="decimal-pad" />
-          <Field label="Total dividend per share for the period (GHS)" value={dividend} setValue={setDividend} keyboardType="decimal-pad" />
-          {hasInput && !result && <Text accessibilityRole="alert" className="text-red-300 mt-4">Enter a positive whole number of shares, a purchase price greater than zero, valid prices and dividends up to GHS 1 billion, and estimated totals no greater than GHS 1 billion.</Text>}
-          {result && hasInput && (
-            <Card padding="sm" className="mt-6">
-              <Text className="text-emerald-400 font-semibold mb-3">Estimated gross result</Text>
-              <View className="gap-2">
-                <Line label="Purchase cost" amount={result.purchaseCost} />
-                <Line label="Sale proceeds" amount={result.saleProceeds} />
-                <Line label="Dividends received" amount={result.dividends} />
-                <View className="h-px bg-slate-700 my-1" />
-                <Line label="Gross gain / loss" amount={result.grossGain} signed />
-                <Line label="Total return for this period" amount={result.returnPercent} percent />
-              </View>
-            </Card>
-          )}
-          <Text className="text-slate-400 text-sm leading-5 mt-5">This simple estimate uses the figures you enter. It does not include broker commissions, market charges, taxes, reinvested dividends, or changes in dividend entitlement. It is not an annualized return or a prediction. Confirm current prices and charges with a licensed broker.</Text>
-        </Animated.ScrollView>
-      </KeyboardAvoidingView>
-    </View>
+    <CalculatorScreen
+      title="Share returns"
+      intro="Work out what you made or lost on shares."
+      note="This leaves out broker fees, market charges and taxes. It is not a yearly return or a prediction, so confirm prices and charges with a licensed broker."
+    >
+      <CalcField whole label="Number of shares" value={shares} onChange={setShares} error={errorFor(shares, shareCount, "Enter a whole number above zero.")} />
+      <CalcField
+        label="Price you paid for each (₵)"
+        value={buyPrice}
+        onChange={setBuyPrice}
+        error={buyValue === 0 ? "Enter a price above zero." : errorFor(buyPrice, buyValue, AMOUNT_ERROR)}
+      />
+      <CalcField label="Price you sell each for (₵)" value={sellPrice} onChange={setSellPrice} error={errorFor(sellPrice, sellValue, AMOUNT_ERROR)} />
+      <CalcField label="Dividends for each share (₵, optional)" value={dividend} onChange={setDividend} error={errorFor(dividend, dividendValue, AMOUNT_ERROR)} />
+      {result ? (
+        <CalcResult
+          label={result.grossGain < 0 ? "You lost" : "You made"}
+          value={money(Math.abs(result.grossGain))}
+          negative={result.grossGain < 0}
+          rows={[
+            { label: "You paid", value: money(result.purchaseCost) },
+            { label: "You sold for", value: money(result.saleProceeds) },
+            { label: "Dividends", value: money(result.dividends) },
+            { label: "Return", value: `${result.returnPercent < 0 ? "−" : ""}${Math.abs(result.returnPercent).toFixed(2)}%` },
+          ]}
+        />
+      ) : complete ? (
+        <Text accessibilityLiveRegion="polite" style={projectStyles.error}>Those totals are above ₵1 billion. Enter smaller amounts.</Text>
+      ) : null}
+    </CalculatorScreen>
   );
-}
-
-function Field({ label, value, setValue, keyboardType }: { label: string; value: string; setValue: (value: string) => void; keyboardType: "number-pad" | "decimal-pad" }) {
-  return <><Text className="text-slate-300 mt-5 mb-2">{label}</Text><TextInput accessibilityLabel={label} value={value} onChangeText={setValue} placeholder="0" placeholderTextColor="#64748b" keyboardType={keyboardType} className={inputStyle} /></>;
-}
-
-function Line({ label, amount, signed = false, percent = false }: { label: string; amount: number; signed?: boolean; percent?: boolean }) {
-  const text = percent ? `${amount.toFixed(2)}%` : `₵${formatCurrency(Math.abs(amount))}`;
-  return <View className="flex-row justify-between gap-3"><Text className="flex-1 flex-wrap text-slate-300">{label}</Text><Text className="shrink-0 text-slate-200">{signed && amount < 0 ? "−" : signed && amount > 0 ? "+" : ""}{text}</Text></View>;
 }

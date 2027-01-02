@@ -45,11 +45,14 @@ import { areasDueForRetry, refreshStaleSyncAreas, staleSyncAreas, type SyncArea 
 import { NotificationOptInCard } from "@/components/features/home/NotificationOptInCard";
 import { AuthRecoveryReminder } from "@/components/features/auth/AuthRecoveryReminder";
 import { Card } from "@/components/Card";
+import { CardStack } from "@/components/CardStack";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { PeriodicFeedbackPromptModal } from "@/components/feedback/PeriodicFeedbackPromptModal";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
+import { useTierContext } from "@/contexts/TierContext";
 import { useTourContext } from "@/contexts/TourContext";
+import { useSmartTip } from "@/hooks/useSmartTip";
 import { useWhatsNew } from "@/hooks/useWhatsNew";
 import { useUpdateCheckContext } from "@/contexts/UpdateCheckContext";
 import { useAppToast } from "@/hooks/useAppToast";
@@ -57,6 +60,9 @@ import { useConnectivity } from "@/hooks/useConnectivity";
 import { usePeriodicFeedbackPrompt } from "@/hooks/usePeriodicFeedbackPrompt";
 import { useStoreReviewPrompt } from "@/hooks/useStoreReviewPrompt";
 import { useHomeVisitSummary } from "@/hooks/useHomeVisitSummary";
+import { useVariableIncome } from "@/hooks/useVariableIncome";
+import { usePaymentEditor } from "@/components/features/budget/usePaymentEditor";
+import { VariableIncomeCard } from "@/components/features/budget/VariableIncomeCard";
 import { completeNotificationGate, enablePushNotifications, shouldShowNotificationPermissionGate } from "@/services/notifications";
 import { isCycleEnded } from "@/utils/budgetCycleRollover";
 import { canShowFeedbackPrompt, recoveryErrorHidesWhatsNew, shouldShowNotificationOptIn, shouldSuppressRoutineHomePrompts } from "@/utils/homePromptPriority";
@@ -233,6 +239,8 @@ export default function DashboardScreen() {
   const hasHomeRecoveryError = Boolean(
     budgetLoadError || budgetRemoteError || profileLoadError || vaultError || showInboxError,
   );
+  const income = useVariableIncome(userId, budgetState, activeCycleId);
+  const payments = usePaymentEditor(income);
   const visitSummary = useHomeVisitSummary(userId, budgetState);
   const canAddExpense =
     !isHomeLoading && !budgetLoadError &&
@@ -537,6 +545,10 @@ export default function DashboardScreen() {
     whatsNewVisible: Boolean(whatsNew.entry),
     ...routinePromptBlockers,
   });
+  // Paid plans get their tip on Budget. One optional card at a time here.
+  const { canAccessBudget } = useTierContext();
+  const tip = useSmartTip("home");
+  const homeTip = canAccessBudget || suppressRoutineHomePrompts || whatsNew.display || showNotificationPrompt ? null : tip;
 
   useStoreReviewPrompt({
     userId: user?.id,
@@ -713,6 +725,7 @@ export default function DashboardScreen() {
               onDismiss={() => { void dismissNotificationPrompt(); }}
             />
           ) : null}
+          {homeTip ? <CardStack items={[homeTip]} /> : null}
           {budgetLoadError && (
             <Card tone="warning" padding="sm" className="gap-2">
               <Text className="text-amber-100 font-semibold">Budget couldn’t load</Text>
@@ -744,10 +757,14 @@ export default function DashboardScreen() {
                 shape="rounded-rect"
                 borderRadius={16}>
                 <View collapsable={false}>
-                  <VitalHeroCard
-                    incomeTaxSummary={incomeTaxSummary}
-                    budgetTotals={budgetTotals}
-                  />
+                  {income.current ? (
+                    <VariableIncomeCard income={income} onAdd={payments.add} />
+                  ) : (
+                    <VitalHeroCard
+                      incomeTaxSummary={incomeTaxSummary}
+                      budgetTotals={budgetTotals}
+                    />
+                  )}
                 </View>
               </TourZone>
               {canAddExpense ? (
@@ -795,7 +812,9 @@ export default function DashboardScreen() {
               <TourZone
                 stepKey="state2-home-vault"
                 name="Your Savings Vault"
-                description="Money left unspent at the end of each pay cycle is added here. Tap it to see the history or set a starting balance."
+                description={income.current
+                  ? "Money you choose to save is kept here. Tap it to see the history or set a starting balance."
+                  : "Money left unspent at the end of each pay cycle is added here. Tap it to see the history or set a starting balance."}
                 shape="rounded-rect"
                 borderRadius={16}>
                 <View collapsable={false}>
@@ -824,6 +843,7 @@ export default function DashboardScreen() {
           )}
         </View>
       </Animated.ScrollView>
+      {payments.sheets}
       {/* Outside the scroll view: an ancestor scroll view in the React tree takes
           the sheet's taps while the keyboard is open, even through a modal. */}
       {!isHomeLoading && setupCompleted ? (

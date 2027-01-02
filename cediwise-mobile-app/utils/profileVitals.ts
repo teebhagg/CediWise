@@ -17,6 +17,7 @@ import {
   writeAccountOnboardingRecordLocal,
 } from "@/utils/onboardingState";
 import { readProfileFields } from "./profileRead";
+import { readProfilePay, type ProfilePay } from "./profilePay";
 
 export type PersonalizationStrategy = "survival" | "balanced" | "aggressive";
 export type UtilitiesMode = "general" | "precise";
@@ -52,6 +53,8 @@ export type ProfileVitals = {
   income_frequency: IncomeFrequency;
   dependents_count: number;
   profile_version: number;
+  /** Missing until the account's backend stores how people are paid. */
+  pay?: ProfilePay;
 };
 
 const STATUS_KEY_PREFIX = "@cediwise_personalization_status:";
@@ -136,7 +139,16 @@ function isVitalsDraft(value: unknown): value is Draft {
     return isValidBudgetSplit(split);
   };
 
-  return Number.isInteger(draft.step) && Number(draft.step) >= 0 && Number(draft.step) <= 2 &&
+  // Drafts saved before pay questions existed have none of these.
+  const optional = (item: unknown, check: (value: unknown) => boolean) => item === undefined || check(item);
+  const isText = (item: unknown) => typeof item === "string";
+
+  return optional(draft.workType, choices(["salaried", "contract"])) &&
+    optional(draft.incomePattern, choices(["fixed", "variable"])) &&
+    optional(draft.taxTreatment, choices(["payroll", "client_withholds", "none", "not_sure"])) &&
+    optional(draft.moneyNow, isText) && optional(draft.monthlyBudget, isText) &&
+    optional(draft.lowMonthIncome, isText) && optional(draft.openingPaymentId, isText) &&
+    Number.isInteger(draft.step) && Number(draft.step) >= 0 && Number(draft.step) <= 2 &&
     typeof draft.stableSalary === "string" && typeof draft.autoTax === "boolean" &&
     typeof draft.paydayDay === "number" && Number.isFinite(draft.paydayDay) &&
     ["weekly", "bi_weekly", "monthly"].includes(String(draft.incomeFrequency)) &&
@@ -380,10 +392,17 @@ export async function fetchProfileVitalsRemote(
   userId: string
 ): Promise<ProfileVitals | null> {
   if (!supabase) throw new Error("Supabase not configured");
+  const payRead = readProfilePay(userId);
+  payRead.catch(() => undefined); // Handled below; the other read may fail first.
   const { data, error } = await readProfileFields(userId, ["setup_completed", "payday_day", "interests", "stable_salary", "auto_tax", "side_income", "rent", "tithe_remittance", "debt_obligations", "utilities_mode", "utilities_total", "utilities_ecg", "utilities_water", "primary_goal", "strategy", "needs_pct", "wants_pct", "savings_pct", "life_stage", "spending_style", "financial_priority", "income_frequency", "dependents_count", "profile_version"]);
 
   if (error) throw error;
-  if (!data) return null;
+  if (!data) {
+    // A signed-out request also finds no row, so only a matching session proves there is none.
+    const { data: auth } = await supabase.auth.getSession();
+    if (auth.session?.user.id !== userId) throw new Error("Profile session is unavailable");
+    return null;
+  }
 
   const interests = Array.isArray((data as any).interests)
     ? ((data as any).interests as string[]).filter((x) => typeof x === "string")
@@ -470,5 +489,6 @@ export async function fetchProfileVitalsRemote(
       typeof (data as any).profile_version === "number"
         ? (data as any).profile_version
         : 0,
+    pay: await payRead,
   };
 }

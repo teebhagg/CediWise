@@ -16,6 +16,7 @@ import {
 import { invalidateBudgetHistoryGeneration, isBudgetHistoryGenerationActive } from "./budgetHistoryGeneration";
 import { withBudgetHistoryOperationLock } from "./budgetHistoryOperationLock";
 import { isUuid, uuidv4 } from "./uuid";
+import { cyclePay } from "./cycleIncome";
 
 const STATE_KEY_PREFIX = "@cediwise_budget_state:";
 const QUEUE_KEY_PREFIX = "@cediwise_budget_queue:";
@@ -425,6 +426,9 @@ export function replayBudgetMutationIntents(state: BudgetState, queue: BudgetQue
         },
         reallocationApplied: typeof payload.reallocation_applied === "boolean" ? payload.reallocation_applied : old?.reallocationApplied ?? false,
         reallocationReason: payload.reallocation_reason == null ? old?.reallocationReason ?? null : String(payload.reallocation_reason),
+        ...("income_target" in payload
+          ? cyclePay(Number(payload.income_target), payload.carried_in_confirmed == null ? null : Number(payload.carried_in_confirmed))
+          : cyclePay(old?.incomeTarget, old?.carriedInConfirmed)),
         createdAt: payloadString(payload, "created_at", "createdAt") ?? old?.createdAt ?? mutation.createdAt,
         updatedAt: payloadString(payload, "updated_at", "updatedAt") ?? old?.updatedAt ?? mutation.createdAt,
       };

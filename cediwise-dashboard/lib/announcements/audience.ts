@@ -25,6 +25,7 @@ export type AnnouncementUserFilters = {
 
 export type AnnouncementAudience =
   | { type: "all" }
+  | { type: "outdated" }
   | { type: "selected"; userIds: string[] }
   | { type: "filters"; filters: AnnouncementUserFilters };
 
@@ -68,6 +69,7 @@ export function normalizeAnnouncementAudience(input: unknown): AnnouncementAudie
   }
 
   if (input.type === "all") return { type: "all" };
+  if (input.type === "outdated") return { type: "outdated" };
 
   if (input.type === "selected") {
     if (!Array.isArray(input.userIds)) {

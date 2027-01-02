@@ -48,6 +48,7 @@ import { SYNC_WAIT_TIMEOUT_ERROR } from "@/utils/budgetSync";
 import { shouldRedirectToBudgetForRestrictedUser } from "@/utils/tierGate";
 import { waitWhile } from "@/utils/waitWhile";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 
 export default function DebtDashboardScreen() {
@@ -420,6 +421,7 @@ export default function DebtDashboardScreen() {
         {!hasDebts && !isLoading && !debtsError && (
           <Animated.View entering={FadeInDown.duration(300).delay(0)}>
             <Card style={styles.emptyCard}>
+              <Kwadwo mood="happy" size={112} />
               <Text style={styles.emptyTitle}>No Active Debts</Text>
               <Text style={styles.emptyText}>
                 {closedDebts.length > 0

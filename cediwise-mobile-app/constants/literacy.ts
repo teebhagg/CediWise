@@ -6,7 +6,7 @@ export const MODULES: ModuleInfo[] = [
     id: "MOD-01",
     title: "Understanding Your Money",
     description:
-      "Master budgeting, payslips, savings, and emergency funds — the foundation of financial literacy in Ghana.",
+      "Get comfortable with budgeting, payslips, savings and emergency funds.",
     icon: "wallet",
     color: "#1B6B3A",
     level: "foundational",
@@ -35,7 +35,7 @@ export const MODULES: ModuleInfo[] = [
     id: "MOD-02",
     title: "Tax & Pension",
     description:
-      "Navigate GRA, PAYE, SSNIT, tax reliefs, and VAT — essential for every working Ghanaian.",
+      "Understand GRA, PAYE, SSNIT, tax reliefs and VAT.",
     icon: "file-text",
     color: "#2D9B5A",
     level: "intermediate",
@@ -61,7 +61,7 @@ export const MODULES: ModuleInfo[] = [
     id: "MOD-03",
     title: "Investing",
     description:
-      "T-Bills, bonds, mutual funds, GSE, and insurance — grow your wealth safely.",
+      "Learn how T-bills, bonds, mutual funds, shares and insurance work, and the risks of each.",
     icon: "trending-up",
     color: "#C9A84C",
     level: "intermediate",
@@ -88,7 +88,7 @@ export const MODULES: ModuleInfo[] = [
     id: "MOD-04",
     title: "Mobile Money & Digital Finance",
     description:
-      "Use Ghana's digital payment ecosystem safely — MoMo, savings, and digital credit.",
+      "Use MoMo, digital savings and digital credit safely.",
     icon: "smartphone",
     color: "#3B82F6",
     level: "foundational",

@@ -44,7 +44,6 @@ export const analysisResponseSchema = z.object({
 });
 
 export const profileSuggestionSchema = z.object({
-  reasoning_scratchpad: z.string().optional(),
   templateKey: z.enum(["smart", "balanced", "moderate", "survival", "aggressive_savings"]),
   templateReason: z.string().optional(),
   budgetSplit: z.object({

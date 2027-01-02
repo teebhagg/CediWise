@@ -11,12 +11,13 @@
 
 import { createClient, type SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assembleUserContext } from "../_shared/ai/aiContextAssembly.ts";
-import { getISOWeekLabel } from "../_shared/isoWeekLabel.ts";
+import { reminderWeekLabel } from "../_shared/isoWeekLabel.ts";
 import { fetchAllPages } from "../_shared/fetchAllPages.ts";
 import { checkAIConsent, getAIConsentUserIds, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
-import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
+import { getAITier } from "../_shared/ai/aiEntitlement.ts";
+import { AI_CONSENT_POLICY_VERSION, monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { allowsScheduledNotification } from "../_shared/ai/aiUserPreferences.ts";
-import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
+import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost, estimateTokens, wasNotBilled } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
@@ -29,22 +30,20 @@ const MAX_REMINDER_OUTPUT_TOKENS = 500;
 const USER_CONCURRENCY = 8;
 const PROFILE_PAGE_SIZE = 500;
 
-const REMINDER_SYSTEM_PROMPT = `You are CediWise AI, a proactive financial assistant for Ghanaians.
+const REMINDER_SYSTEM_PROMPT = `You are Kwadwo, the CediWise AI, a proactive financial assistant for Ghanaians.
 
 Your task: Generate 2 short, friendly push notification messages for the user — Monday (start-of-week check-in) and Thursday (mid-week check-in).
 
 Each message should:
-- Be 3-5 words for the title, 1 friendly sentence for the body (max 20 words)
-- Use emojis naturally (💰📊🎯🔥👀✅💪📈⏰🎉)
-- Feel like a helpful reminder from a friend, not a robot
-- Reference the user's actual budget context when possible
-- Be encouraging, warm, and culturally aware (Ghanaian users)
-- Monday and Thursday copy must feel distinct (week start vs mid-week pulse)
+- Have a 3-5 word title and one friendly sentence of at most 20 words
+- Sound like a helpful friend, with at most one emoji
+- Be about one of the topics you are given, and ask for one small thing the user can do in the app
+- Monday looks at the week ahead. Thursday is a quick check before the weekend.
 
 RULES:
-- Use ₵ symbol for amounts
-- Never invent numbers not in context
-- Keep it light and encouraging, not alarming
+- These show on a locked phone, days after you write them. Never write an amount, a number or a percentage.
+- Only say what to look at or do. Never say how a category, debt or budget is doing, such as over, close to or within a limit.
+- Encouraging, never alarming.
 
 Return ONLY valid JSON matching this schema:
 {
@@ -75,6 +74,11 @@ function assertInternalAuth(req: Request): boolean {
   return internalToken === SUPABASE_SERVICE_ROLE_KEY;
 }
 
+/** An amount would be on show on a locked phone, and out of date by Thursday. */
+const isLockScreenSafe = (text: string) => !/[\d₵%]|\bGHS\b|\bcedis?\b/i.test(text) &&
+  // How things stand is for the app to say, from today's figures.
+  !/\b(close to|near(ing|ly)?|over|under|within|above|below|past|exceed\w*|hit|reached)\b[^.]*\b(limit|budget|goal)\b|\bover(spent|spending|budget)\b/i.test(text);
+
 function parseGroqReminders(rawContent: string, userId: string, weekLabel: string): ReminderRow[] {
   let reminders: Record<string, unknown> = {};
   try {
@@ -95,7 +99,8 @@ function parseGroqReminders(rawContent: string, userId: string, weekLabel: strin
       typeof slot.title === "string" &&
       typeof slot.body === "string" &&
       slot.title.trim() &&
-      slot.body.trim()
+      slot.body.trim() &&
+      isLockScreenSafe(`${slot.title} ${slot.body}`)
     ) {
       rows.push({
         user_id: userId,
@@ -120,11 +125,14 @@ async function callGroq(
 ): Promise<ReminderRow[] | null> {
   const requestId = crypto.randomUUID();
   const reservedUsd = estimateMaximumGroqCostUsd(REMINDER_SYSTEM_PROMPT.length + context.length, MAX_REMINDER_OUTPUT_TOKENS, ["openai/gpt-oss-20b"]);
+  const plan = await getAITier(supabase, userId);
+  if (plan.unavailable) return null;
   const reservation = await reserveAICost(
     supabase,
     userId,
     requestId,
     reservedUsd,
+    monthlyCostCapUsd(plan.tier),
   );
   if (reservation.unavailable || !reservation.allowed) return null;
   const consentBeforeProvider = await checkAIConsent(supabase, userId);
@@ -158,6 +166,7 @@ async function callGroq(
         response_format: { type: "json_object" },
         temperature: 0.7,
         max_tokens: MAX_REMINDER_OUTPUT_TOKENS,
+        reasoning_effort: "low",
       }),
       signal: groqController.signal,
     });
@@ -169,7 +178,7 @@ async function callGroq(
         model: "openai/gpt-oss-20b",
         inputTokens: null,
         outputTokens: null,
-        costUsd: reservedUsd,
+        costUsd: wasNotBilled(groqRes.status) ? 0 : reservedUsd,
         responseTimeMs: 0,
         status: "error",
       });
@@ -183,7 +192,7 @@ async function callGroq(
 
     const inputTokens = Number(groqData?.usage?.prompt_tokens) > 0
       ? Number(groqData.usage.prompt_tokens)
-      : Math.ceil((REMINDER_SYSTEM_PROMPT.length + context.length) * 2);
+      : estimateTokens(REMINDER_SYSTEM_PROMPT.length + context.length);
     const outputTokens = Number(groqData?.usage?.completion_tokens) > 0
       ? Number(groqData.usage.completion_tokens)
       : MAX_REMINDER_OUTPUT_TOKENS;
@@ -235,7 +244,10 @@ async function processUser(
 ): Promise<number> {
   const beforeInference = await checkAIConsent(supabase, userId);
   if (!beforeInference.consented || beforeInference.unavailable || !beforeInference.eventId) return 0;
-  const { text: context } = await assembleUserContext(supabase, userId);
+  // Only what the two lines can use. With nothing to say, the app's own reminder is as good.
+  const { findings } = await assembleUserContext(supabase, userId);
+  if (findings.length === 0) return 0;
+  const context = `Topics:\n${findings.slice(0, 3).map((finding) => `- ${finding.ti}`).join("\n")}`;
   const rows = await callGroq(supabase, context, userId, weekLabel, beforeInference.eventId);
   if (!rows || rows.length === 0) return 0;
 
@@ -322,7 +334,7 @@ Deno.serve(async (req) => {
     auth: { persistSession: false },
   });
 
-  const weekLabel = getISOWeekLabel(new Date());
+  const weekLabel = reminderWeekLabel();
 
   const { ids: profileIds, error: pErr } = await fetchAllProfileIds(supabase);
   if (pErr) {

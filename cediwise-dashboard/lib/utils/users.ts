@@ -20,3 +20,9 @@ export function getPrimaryContact(
   }
   return { primary: "—", secondary: null };
 }
+
+/** The address a person can receive email at, or null. */
+export function getEmailContact(user: { email: string | null }): string | null {
+  const email = user.email?.trim();
+  return email && !isCediwisePhoneUser(email) ? email : null;
+}

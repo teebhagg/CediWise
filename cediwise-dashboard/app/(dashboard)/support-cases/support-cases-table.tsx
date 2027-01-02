@@ -19,6 +19,7 @@ import {
   SUPPORT_CASE_REASON_LABELS,
   SUPPORT_CASE_STATUSES,
 } from "@/lib/support-cases/constants";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { FormEvent, useState, useTransition } from "react";
 
@@ -161,7 +162,7 @@ export function SupportCasesTable(props: Props) {
           </label>
           <Button type="submit" disabled={isPending}>{isPending ? "Opening…" : "Open case"}</Button>
         </div>
-        <p className="text-xs text-muted-foreground">At least one valid user, app feedback, or website report ID is required. No free-text notes are stored.</p>
+        <p className="text-xs text-muted-foreground">At least one valid user, app feedback, or website report ID is required.</p>
       </form>
 
       {error ? <p role="alert" className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p> : null}
@@ -314,13 +315,15 @@ function SupportCaseRow({
       ? `Website report ${item.website_report_id.slice(0, 8)}`
       : item.user_id
         ? "User-linked case"
-        : "Linked source removed";
+        : item.contact_email
+          ? `Email from ${item.contact_name || item.contact_email}`
+          : "Linked source removed";
 
   return (
     <tr className="border-b align-top last:border-0">
       <td className="whitespace-nowrap px-3 py-3 text-muted-foreground">{new Date(item.created_at).toLocaleDateString("en-GB", { timeZone: "Africa/Accra" })}</td>
       <td className="px-3 py-3">
-        <div>{source}</div>
+        <Link href={`/support-cases/${item.id}`} className="font-medium underline underline-offset-4" aria-label={`Open case ${item.id.slice(0, 8)}: ${source}`}>{source}</Link>
         {item.linkedUser ? <div className="text-xs text-muted-foreground">{item.linkedUser.name || "Linked user"}{item.linkedUser.email ? ` · ${item.linkedUser.email}` : ""}</div> : null}
       </td>
       <td className="px-3 py-3">{item.status.replaceAll("_", " ")}</td>

@@ -5,6 +5,7 @@ import {
   type UsersListDirection,
   type UsersListFilters,
 } from "@/lib/actions/users";
+import { targetedPushMinimumVersion } from "@/lib/announcements/targeting";
 import { sanitizeInactiveDays } from "@/lib/utils/user-filters";
 import { UserSearch01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
@@ -80,6 +81,7 @@ async function UsersTableWrapper({
       cursorRecovered={result.cursorRecovered ?? false}
       perPage={perPage}
       filters={filters}
+      pushEnabled={process.env.ENABLE_ADMIN_ANNOUNCEMENTS !== "false" && targetedPushMinimumVersion() !== null}
     />
   );
 }

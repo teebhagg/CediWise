@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { makeStreamUnescaper, salvagePartialText } from "./chatStreamText.ts";
+import { isActionReply, makeStreamUnescaper, replyFromStreamError, salvagePartialText } from "./chatStreamText.ts";
 
 Deno.test("unescaper turns JSON escapes into characters", () => {
   const out: string[] = [];
@@ -24,4 +24,24 @@ Deno.test("salvage recovers text from a reply cut off mid-way", () => {
 
 Deno.test("salvage returns null when there is no text field", () => {
   assertEquals(salvagePartialText('{"type":"chips"'), null);
+});
+
+Deno.test("a failed tool call becomes the action reply we asked for", () => {
+  const recovered = replyFromStreamError({
+    code: "tool_use_failed",
+    failed_generation: '{"name": "functions.record_debt_payment", "arguments": {"debt_name":"Susu loan","amount":90}}',
+  });
+  if (recovered !== '{"type":"action","action":"record_debt_payment","text":"","payload":{"debt_name":"Susu loan","amount":90}}') {
+    throw new Error(String(recovered));
+  }
+  if (!isActionReply(recovered)) throw new Error("not recognised as an action");
+  for (const bad of [null, { code: "rate_limit_exceeded" }, { code: "tool_use_failed", failed_generation: "not json" }]) {
+    if (replyFromStreamError(bad) !== null) throw new Error(JSON.stringify(bad));
+  }
+});
+
+Deno.test("a plain-text answer rejected for not being JSON is still shown", () => {
+  const reply = replyFromStreamError({ code: "json_validate_failed", failed_generation: "Noted: 400 a month." });
+  if (reply !== '{"type":"text","text":"Noted: 400 a month."}') throw new Error(String(reply));
+  if (replyFromStreamError({ code: "json_validate_failed", failed_generation: "" }) !== null) throw new Error("empty");
 });

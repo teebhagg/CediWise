@@ -1,8 +1,12 @@
 "use server";
 
 import { requireAdminActionUser } from "@/lib/admin-action-auth";
+import { blockedAddressReason, resolveSupportCaseContact } from "@/lib/support-cases/contact";
+import { pageBoundary } from "@/lib/support-cases/activity";
+import type { InboundEmail } from "@/lib/support-cases/inbox";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  SUPPORT_CASE_NOTE_MAX_LENGTH,
   SUPPORT_CASE_PRIORITIES,
   SUPPORT_CASE_REASON_CODES,
   SUPPORT_CASE_STATUSES,
@@ -24,6 +28,8 @@ export type SupportCaseRecord = {
   created_at: string;
   updated_at: string;
   closed_at: string | null;
+  contact_email: string | null;
+  contact_name: string | null;
   linkedUser: { name: string | null; email: string | null } | null;
   assignee: { name: string | null; email: string | null } | null;
 };
@@ -42,6 +48,34 @@ export type SupportCaseEvent = {
 
 export type SupportCaseAssignee = { id: string; name: string | null; email: string | null };
 export type SupportCaseHistoryCursor = { createdAt: string; id: string };
+
+export type SupportCaseNote = {
+  id: string;
+  body: string;
+  created_at: string;
+  author: { name: string | null; email: string | null } | null;
+};
+export type SupportCaseEmail = {
+  id: string;
+  subject: string;
+  status: string;
+  created_at: string;
+  message_body_text: string;
+};
+export type SupportCaseDetail = {
+  supportCase: SupportCaseRecord;
+  /** Masked address a reply goes to, or null when the customer has no email. */
+  replyTo: { name: string | null; email: string | null } | null;
+  /** Set when the customer's address must not be emailed. */
+  blockedReason: string | null;
+  original: { kind: "feedback" | "report"; message: string; created_at: string } | null;
+  notes: SupportCaseNote[];
+  emails: SupportCaseEmail[];
+  /** Newest first. */
+  received: InboundEmail[];
+  /** Where the next, older page of emails and notes starts, or null on the last one. */
+  olderBefore: string | null;
+};
 
 export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
 export type SupportCasePriority = (typeof SUPPORT_CASE_PRIORITIES)[number];
@@ -98,7 +132,7 @@ export async function listSupportCases(
   const admin = createAdminClient();
   let query = admin
     .from("support_cases")
-    .select("id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at", { count: "exact" });
+    .select("id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at,contact_email,contact_name", { count: "exact" });
   if (status) query = query.eq("status", status);
   const { data, error, count } = await query
     .order("created_at", { ascending: false })
@@ -110,6 +144,7 @@ export async function listSupportCases(
   return {
     data: (data ?? []).map((item) => ({
       ...(item as Omit<SupportCaseRecord, "linkedUser" | "assignee">),
+      contact_email: displayEmail(item.contact_email),
       linkedUser: item.user_id ? userMap.get(item.user_id) ?? null : null,
       assignee: item.assignee_user_id ? userMap.get(item.assignee_user_id) ?? null : null,
     })),
@@ -237,5 +272,101 @@ export async function updateSupportCase(input: {
   });
   if (error) throw new Error(error.message);
   revalidatePath("/support-cases");
+  return { success: true };
+}
+
+const CASE_COLUMNS = "id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at,contact_email,contact_name";
+const CASE_ACTIVITY_LIMIT = 100;
+
+/** Emails and notes come in pages. `before` is the `olderBefore` of the page before. */
+export async function getSupportCaseDetail(caseId: string, before?: string): Promise<SupportCaseDetail | null> {
+  await requireAdminActionUser();
+  if (!UUID_PATTERN.test(caseId)) return null;
+  const admin = createAdminClient();
+  const { data: row, error } = await admin
+    .from("support_cases").select(CASE_COLUMNS).eq("id", caseId)
+    .maybeSingle<Omit<SupportCaseRecord, "linkedUser" | "assignee">>();
+  if (error) throw new Error(error.message);
+  if (!row) return null;
+
+  const until = before && !Number.isNaN(Date.parse(before)) ? new Date(before).toISOString() : "infinity";
+  const [contact, notes, emails, received, source] = await Promise.all([
+    resolveSupportCaseContact(admin, caseId),
+    admin.from("support_case_notes").select("id,author_user_id,body,created_at")
+      .eq("case_id", caseId).lte("created_at", until)
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .limit(CASE_ACTIVITY_LIMIT + 1),
+    admin.from("email_campaigns").select("id,subject,status,created_at,message_body_text")
+      .eq("source_support_case_id", caseId).lte("created_at", until)
+      .order("created_at", { ascending: false }).order("id", { ascending: false })
+      .limit(CASE_ACTIVITY_LIMIT + 1),
+    admin.from("support_inbound_emails")
+      .select("id,case_id,from_email,from_name,subject,body_text,attachments,sender_verified,from_other_address,is_automatic,received_at,read_at")
+      .eq("case_id", caseId).lte("received_at", until)
+      .order("received_at", { ascending: false }).order("id", { ascending: false })
+      .limit(CASE_ACTIVITY_LIMIT + 1),
+    row.feedback_id
+      ? admin.from("feedback").select("message:feedback_text,created_at").eq("id", row.feedback_id)
+        .maybeSingle<{ message: string; created_at: string }>()
+      : row.website_report_id
+        ? admin.from("website_reports").select("message,created_at").eq("id", row.website_report_id)
+          .maybeSingle<{ message: string; created_at: string }>()
+        : { data: null, error: null },
+  ]);
+  for (const result of [notes, emails, received, source]) {
+    if (result.error) throw new Error(result.error.message);
+  }
+
+  const { since, before: olderBefore } = pageBoundary([
+    (notes.data ?? []).map((note) => note.created_at as string),
+    (emails.data ?? []).map((email) => email.created_at as string),
+    (received.data ?? []).map((email) => email.received_at as string),
+  ], CASE_ACTIVITY_LIMIT);
+  const onPage = (at: string) => since === null || Date.parse(at) >= since;
+
+  const userMap = await resolveAuthUsers([
+    row.user_id,
+    row.assignee_user_id,
+    ...(notes.data ?? []).map((note) => note.author_user_id as string | null),
+  ]);
+  return {
+    supportCase: {
+      ...row,
+      contact_email: displayEmail(row.contact_email),
+      linkedUser: row.user_id ? userMap.get(row.user_id) ?? null : null,
+      assignee: row.assignee_user_id ? userMap.get(row.assignee_user_id) ?? null : null,
+    },
+    replyTo: contact ? { name: contact.name ?? null, email: displayEmail(contact.email) } : null,
+    blockedReason: contact ? await blockedAddressReason(admin, contact.email) : null,
+    original: source.data ? { kind: row.feedback_id ? "feedback" : "report", ...source.data } : null,
+    olderBefore,
+    notes: (notes.data ?? []).filter((note) => onPage(note.created_at)).map((note) => ({
+      id: note.id,
+      body: note.body,
+      created_at: note.created_at,
+      author: note.author_user_id ? userMap.get(note.author_user_id) ?? null : null,
+    })),
+    emails: ((emails.data ?? []) as SupportCaseEmail[]).filter((email) => onPage(email.created_at)),
+    received: ((received.data ?? []) as InboundEmail[]).filter((email) => onPage(email.received_at)),
+  };
+}
+
+export async function addSupportCaseNote(input: { noteId: string; caseId: string; body: string }): Promise<{ success: true }> {
+  const actor = await requireAdminActionUser();
+  const noteId = validateOptionalId(input.noteId, "Note ID");
+  const caseId = validateOptionalId(input.caseId, "Support case ID");
+  if (!noteId || !caseId) throw new Error("A note ID and support case ID are required.");
+  const body = typeof input.body === "string" ? input.body.trim() : "";
+  if (!body || body.length > SUPPORT_CASE_NOTE_MAX_LENGTH) {
+    throw new Error(`Notes must be between 1 and ${SUPPORT_CASE_NOTE_MAX_LENGTH} characters.`);
+  }
+  const { error } = await createAdminClient().rpc("admin_add_support_case_note", {
+    p_note_id: noteId,
+    p_case_id: caseId,
+    p_body: body,
+    p_actor_user_id: actor.id,
+  });
+  if (error) throw new Error(error.message);
+  revalidatePath(`/support-cases/${caseId}`);
   return { success: true };
 }

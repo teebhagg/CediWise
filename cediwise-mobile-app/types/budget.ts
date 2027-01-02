@@ -37,6 +37,11 @@ export type BudgetCycle = {
   };
   reallocationApplied: boolean;
   reallocationReason?: string | null;
+  /** Set only when pay varies. The month is then planned around `incomeTarget`, not income sources. */
+  incomeMode?: "variable";
+  incomeTarget?: number;
+  /** What the person said was left from the month before. Replaces the worked-out amount. */
+  carriedInConfirmed?: number | null;
   createdAt: string;
   updatedAt: string;
 };

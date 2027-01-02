@@ -6,8 +6,9 @@ import { spendingPace, type PaceInput } from "./cashFlowPrompt";
  * pace that runs out early, only ever lower it. Money saved never does.
  */
 export function computeBudgetScore(
-  input: PaceInput & { savingsLimit: number },
+  input: PaceInput & { savingsLimit: number; until?: string },
 ): { score: number; summary: string } | null {
+  const until = input.until ?? "payday";
   const pace = spendingPace(input);
   if (!pace) return null;
 
@@ -20,12 +21,12 @@ export function computeBudgetScore(
   // Never reaches 0 and never levels off, so a bigger overspend always reads worse.
   const score = risk > 0 ? Math.floor(100 / (1 + 3 * risk)) : 100;
 
-  let summary = "Your money should last until payday.";
+  let summary = `Your money should last until ${until}.`;
   if (needsOver > 0 || wantsOver > 0) {
     const [name, over] = needsOver >= wantsOver ? ["Needs", needsOver] : ["Wants", wantsOver];
     summary = `${name} spending is ₵${formatCurrency(over)} over its limit.`;
   } else if (short > 0) {
-    summary = `At this pace you'll be ₵${formatCurrency(short)} short before payday.`;
+    summary = `At this pace you'll be ₵${formatCurrency(short)} short before ${until}.`;
   } else if (input.savingsLimit > 0 && spentIn("savings") >= input.savingsLimit) {
     summary = "Savings target reached and spending is on pace.";
   }

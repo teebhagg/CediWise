@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { replyText } from "@/utils/aiChatReply";
 import type { BudgetGiftedMessage } from "@/components/templates/chat-v1/budget-chat-v1";
 
 /** Chat history per user and session: memory first, then device storage. Scoped by user id. */
@@ -7,7 +8,7 @@ const MAX_MESSAGES = 200;
 const memory = new Map<string, BudgetGiftedMessage[]>();
 
 /** Empty placeholders (a reply that never arrived) must not be restored as a permanent loading bubble. */
-const hasContent = (m: BudgetGiftedMessage) => String(m.text ?? "").trim().length > 0;
+const hasContent = (m: BudgetGiftedMessage) => replyText(m).length > 0;
 
 const keyFor = (userId: string, sessionId: string) => `${PREFIX}${userId}_${sessionId}`;
 

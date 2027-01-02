@@ -12,6 +12,7 @@ import {
   useBudgetAggregateStore,
 } from "../stores/budgetAggregateStore";
 import { useBudgetStore } from "../stores/budgetStore";
+import { clearIncomePaymentsLocal } from "@/stores/incomePaymentsStore";
 import { useVaultStore } from "../stores/vaultStore";
 import { usePersonalizationStore } from "../stores/personalizationStore";
 import { useProfileVitalsStore } from "../stores/profileVitalsStore";
@@ -76,7 +77,6 @@ import {
   flushBudgetQueue,
   flushBudgetQueueUntilMutationIdsCleared,
   SYNC_WAIT_TIMEOUT_ERROR,
-  syncCycleDirect,
   trySyncMutation,
   trySyncMutationWithin,
 } from "../utils/budgetSync";
@@ -101,6 +101,9 @@ import { selectActiveBudgetCycle } from "../utils/budgetCycleSelector";
 import { calculateRolloverAmount, roundMoneyExact } from "../utils/vaultCalculator";
 import { prorateMonthlyIncomeForCycle } from "../utils/budgetCycleRollover";
 import { log } from "../utils/logger";
+import { cyclePay, cyclePayPayload, fundBuckets, planningIncomeSources, type VariableMonth } from "../utils/cycleIncome";
+import { variablePayTarget, type ProfilePay } from "../utils/profilePay";
+import { useVariableMonths } from "./useVariableIncome";
 
 function makeQueueId() {
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`;
@@ -113,6 +116,13 @@ function hasPendingBudgetIncomeMutation(): boolean {
   return (useBudgetStore.getState().queue?.items ?? []).some((item) => BUDGET_INCOME_MUTATION_KINDS.has(item.kind));
 }
 
+
+/** A new month follows how the person is paid now. Without that, it follows the month before. */
+function nextCyclePay(userId: string, previous: BudgetCycle) {
+  const profile = useProfileVitalsStore.getState();
+  const pay = profile.userId === userId ? profile.vitals?.pay : undefined;
+  return cyclePay(pay ? variablePayTarget(pay) : previous.incomeTarget);
+}
 
 function toISODate(d: Date) {
   const yyyy = d.getFullYear();
@@ -200,6 +210,8 @@ export type UseBudgetReturn = {
     spentTotal: number | null;
     unspentThisMonth: number | null;
     spentByBucket: Record<BudgetBucket, number | null>;
+    /** This month's sums when pay varies. Null on fixed pay. */
+    variableMonth: VariableMonth | null;
   } | null;
   setupBudget: (params: {
     paydayDay: number;
@@ -274,6 +286,15 @@ export type UseBudgetReturn = {
     /** When set, marks this transaction as a payment toward a specific debt */
     debtId?: string | null;
   }) => Promise<{ wouldExceedNeeds?: boolean }>;
+  /** Saves every expense or none. Reusing an ID replaces that expense instead of adding another. */
+  addTransactions: (rows: {
+    id: string;
+    bucket: BudgetBucket;
+    categoryId: string | null;
+    amount: number;
+    note?: string;
+    occurredAt: Date;
+  }[]) => Promise<void>;
   updateTransaction: (
     id: string,
     updates: {
@@ -292,6 +313,8 @@ export type UseBudgetReturn = {
     incomeSourceId: string,
   ) => Promise<{ syncError?: string } | void>;
   addCategory: (params: {
+    /** Stable ID, so a retry cannot create a second category. */
+    id?: string;
     name: string;
     bucket: BudgetBucket;
     limitAmount?: number;
@@ -311,6 +334,7 @@ export type UseBudgetReturn = {
     allocation: { needsPct: number; wantsPct: number; savingsPct: number },
     options?: { reallocationReason?: string },
   ) => Promise<BudgetState | void>;
+  updateVariableMonth: (cycleId: string, change: { incomeTarget?: number; carriedInConfirmed?: number }) => Promise<void>;
   updateBudgetEngineMode: (mode: BudgetEngineMode) => Promise<void>;
   updateBudgetEnforcement: (mode: BudgetEnforcement) => Promise<void>;
   applyTemplate: (
@@ -436,19 +460,25 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     return { startDate: toISODate(start), endDate: toISODate(end) };
   }, [state?.prefs?.paydayDay]);
 
+  const { months: variableMonths } = useVariableMonths(state);
+
   const totals = useMemo(() => {
     if (!state || !activeCycle) return null;
 
+    // When pay varies, plan around the monthly budget but spend from what has come in.
+    const variableMonth = variableMonths.find((month) => month.id === activeCycle.id) ?? null;
+    const planSources = planningIncomeSources(state.incomeSources, activeCycle);
     const monthlyNetIncome = getMonthlyNetIncome(
-      state.incomeSources,
+      planSources,
       taxConfig ?? undefined,
     );
-    const { disposableIncome, totalRecurringMonthly } =
+    const { disposableIncome: planned, totalRecurringMonthly } =
       getMonthlyDisposableIncome(
-        state.incomeSources,
+        planSources,
         recurringSnapshot,
         taxConfig ?? undefined,
       );
+    const disposableIncome = variableMonth ? variableMonth.cycleIncome : planned;
     const recurringByBucket = recurringTotalsByBucket(
       recurringSnapshot,
       new Date(),
@@ -456,9 +486,12 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
 
     // Bucket limits are shares of full net income when positive.
     const limitsBase = disposableIncome > 0 ? disposableIncome : 0;
-    const needsLimit = limitsBase * activeCycle.needsPct;
-    const wantsLimit = limitsBase * activeCycle.wantsPct;
-    const savingsLimit = limitsBase * activeCycle.savingsPct;
+    const funded = variableMonth
+      ? fundBuckets(variableMonth.cycleIncome, variableMonth.planIncome, activeCycle)
+      : null;
+    const needsLimit = funded ? funded.needs : limitsBase * activeCycle.needsPct;
+    const wantsLimit = funded ? funded.wants : limitsBase * activeCycle.wantsPct;
+    const savingsLimit = funded ? funded.savings : limitsBase * activeCycle.savingsPct;
 
     const aggregate = cycleAggregates[activeCycle.id];
     const exactAggregate = !aggregateMutationItems.length && !hasPendingBudgetAggregateMutation() &&
@@ -472,7 +505,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       ? cycleSpend.buckets
       : { needs: null, wants: null, savings: null };
     const spentTotal = cycleSpend ? cycleSpend.total : null;
-    const unspentThisMonth = cycleSpend ? Math.max(0, disposableIncome - cycleSpend.total) : null;
+    // With varying pay this includes money kept for later months.
+    const spendable = variableMonth ? variableMonth.available : disposableIncome;
+    const unspentThisMonth = cycleSpend ? Math.max(0, spendable - cycleSpend.total) : null;
 
     return {
       monthlyNetIncome,
@@ -485,8 +520,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       spentTotal,
       unspentThisMonth,
       spentByBucket,
+      variableMonth,
     };
-  }, [state, activeCycle, taxConfig, recurringSnapshot, cycleAggregates, aggregateMutationItems.length]);
+  }, [state, activeCycle, taxConfig, recurringSnapshot, cycleAggregates, aggregateMutationItems.length, variableMonths]);
 
   const budgetEngineMode = useMemo(
     () => normalizeBudgetEngineMode(state?.prefs?.budgetEngineMode ?? null),
@@ -556,6 +592,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       customCategories,
       lifeStage,
       skipPlanValidation,
+      pay,
     }: {
       paydayDay: number;
       needsPct?: number;
@@ -577,6 +614,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         | "retiree"
         | null;
       skipPlanValidation?: boolean;
+      /** How the person is paid. Sent before the month, because the server copies it onto new months. */
+      pay?: ProfilePay;
     }) => {
       if (!userId) return;
       const latestState = await loadBudgetState(userId);
@@ -613,6 +652,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           savings: 0,
         },
         reallocationApplied: existingCycle?.reallocationApplied ?? false,
+        ...(existingCycle
+          ? cyclePay(existingCycle.incomeTarget && (variablePayTarget(pay) ?? existingCycle.incomeTarget), existingCycle.carriedInConfirmed)
+          : cyclePay(variablePayTarget(pay))),
         createdAt,
         updatedAt: new Date().toISOString(),
       };
@@ -623,8 +665,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
 
       const recurringSnap =
         useRecurringExpensesStore.getState().recurringExpenses;
+      const planSources = planningIncomeSources(current.incomeSources, cycle);
       const { disposableIncome } = getMonthlyDisposableIncome(
-        current.incomeSources,
+        planSources,
         recurringSnap,
         taxConfig ?? undefined,
       );
@@ -661,7 +704,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
               lifeStage,
               disposableIncome,
               mergedFixed,
-              state: current,
+              state: { ...current, incomeSources: planSources },
               skipValidation: skipPlanValidation,
               taxConfig: taxConfig ?? undefined,
             });
@@ -708,6 +751,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
             payday_day: paydayDay,
             enable_auto_reallocation: isAutoApplySafeRules(current.prefs?.budgetEngineMode ?? null),
             ...(Array.isArray(interests) ? { interests } : {}),
+            ...(pay ?? {}),
             local_prefs: {
               ...(next.prefs.lifeStage !== current.prefs.lifeStage ? { lifeStage: next.prefs.lifeStage ?? null } : {}),
               ...(next.prefs.budgetEngineMode !== current.prefs.budgetEngineMode ? { budgetEngineMode: next.prefs.budgetEngineMode } : {}),
@@ -722,6 +766,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
             payday_day: paydayDay, needs_pct: needsPct, wants_pct: wantsPct, savings_pct: savingsPct,
             rollover_from_previous: cycle.rolloverFromPrevious,
             created_at: cycle.createdAt, updated_at: cycle.updatedAt,
+            ...cyclePayPayload(cycle),
           },
         },
         ...cycleCategories.map((cat) => ({
@@ -765,6 +810,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
     const prevCycle = activeCycle ?? current.cycles[0];
     if (!prevCycle) return null;
+    // Money left from varying pay stays in the budget, so there is nothing to share out.
+    if (prevCycle.incomeMode === "variable") return null;
 
     const monthlyNetIncome = getMonthlyNetIncome(
       current.incomeSources,
@@ -962,6 +1009,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         savingsPct: prevCycle.savingsPct,
         rolloverFromPrevious: rollover,
         reallocationApplied: false,
+        ...nextCyclePay(userId, prevCycle),
         createdAt: cycleCreatedAt,
         updatedAt: cycleCreatedAt,
       };
@@ -1008,7 +1056,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       const queued = await commitBudgetMutations(userId, [
         {
           id: makeQueueId(), userId, createdAt: cycle.createdAt, kind: "upsert_cycle",
-          payload: { ...cyclePayload, created_at: cycle.createdAt, updated_at: cycle.updatedAt },
+          payload: { ...cyclePayload, ...cyclePayPayload(cycle), created_at: cycle.createdAt, updated_at: cycle.updatedAt },
         },
         ...categories.map((cat) => ({
           id: makeQueueId(), userId, createdAt: cat.createdAt, kind: "upsert_category" as const,
@@ -1110,7 +1158,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     const rollover = {
       needs: 0,
       wants: 0,
-      savings: calculateRolloverAmount(cycleDisposableIncome, exactTotalSpent),
+      savings: prevCycle.incomeMode === "variable" ? 0 : calculateRolloverAmount(cycleDisposableIncome, exactTotalSpent),
     };
 
     const paydayDay = prevCycle.paydayDay;
@@ -1138,6 +1186,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       savingsPct: prevCycle.savingsPct,
       rolloverFromPrevious: rollover,
       reallocationApplied: false,
+      ...nextCyclePay(userId, prevCycle),
       createdAt: cycleCreatedAt,
       updatedAt: cycleCreatedAt,
     };
@@ -1173,7 +1222,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     const queued = await commitBudgetMutations(userId, [
       {
         id: makeQueueId(), userId, createdAt: cycle.createdAt, kind: "upsert_cycle",
-        payload: { ...cyclePayload, created_at: cycle.createdAt, updated_at: cycle.updatedAt },
+        payload: { ...cyclePayload, ...cyclePayPayload(cycle), created_at: cycle.createdAt, updated_at: cycle.updatedAt },
       },
       ...categories.map((cat) => ({
         id: makeQueueId(), userId, createdAt: cat.createdAt, kind: "upsert_category" as const,
@@ -1598,6 +1647,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           bucket: updated.bucket,
           category_id: updated.categoryId,
           amount: updated.amount,
+          // Only for totals on this phone while the edit waits. budgetSync never sends it.
+          previous_amount: existing.amount,
           note: updated.note ?? null,
           occurred_at: updated.occurredAt,
           source: updated.source,
@@ -1668,13 +1719,67 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     [deleteTransactionOnce],
   );
 
+  const addTransactions = useCallback<UseBudgetReturn["addTransactions"]>(
+    (rows) => retryOnStateRevisionChange(
+      async () => {
+        const current = userId ? useBudgetStore.getState().state : null;
+        const cycleId = activeCycle?.id ?? current?.cycles[0]?.id;
+        if (!userId || !current || !cycleId) throw new Error("Set up a budget before adding expenses.");
+        const now = new Date().toISOString();
+        const transactions = rows.map((row): BudgetTransaction => ({
+          id: row.id,
+          userId,
+          cycleId,
+          bucket: row.bucket,
+          categoryId: row.categoryId,
+          amount: row.amount,
+          note: row.note,
+          occurredAt: row.occurredAt.toISOString(),
+          source: "manual",
+          debtId: null,
+          createdAt: now,
+        }));
+        const ids = new Set(transactions.map((tx) => tx.id));
+        const queued = await commitBudgetMutations(userId, transactions.map((tx) => ({
+          id: makeQueueId(),
+          userId,
+          createdAt: now,
+          kind: "insert_transaction" as const,
+          payload: {
+            intent_uuid: tx.id,
+            id: tx.id,
+            user_id: userId,
+            cycle_id: cycleId,
+            bucket: tx.bucket,
+            category_id: tx.categoryId,
+            amount: tx.amount,
+            note: tx.note ?? null,
+            occurred_at: tx.occurredAt,
+            source: tx.source,
+            debt_id: null,
+          },
+        })), {
+          ...current,
+          transactions: [...transactions, ...current.transactions.filter((tx) => !ids.has(tx.id))],
+        });
+        void refreshQueue().catch(() => undefined);
+        syncQueuedInBackground(userId, queued);
+      },
+      3,
+      () => useBudgetStore.getState().reload(),
+    ),
+    [activeCycle?.id, refreshQueue, syncQueuedInBackground, userId],
+  );
+
   const addCategory = useCallback(
     async ({
+      id,
       name,
       bucket,
       limitAmount = 0,
       icon,
     }: {
+      id?: string;
       name: string;
       bucket: BudgetBucket;
       limitAmount?: number;
@@ -1701,7 +1806,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       const limit = isEmergencyCategory ? 0 : Math.max(0, limitAmount);
       const userSetLimit = !isEmergencyCategory && limit > 0;
       const newCat: BudgetCategory = {
-        id: uuidv4(),
+        id: id ?? uuidv4(),
         userId,
         cycleId: activeCycleId,
         bucket,
@@ -1839,7 +1944,9 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       const currentCycle = activeCycle ?? current.cycles[0];
       if (!currentCycle) return;
 
-      const day = Math.max(1, Math.min(31, Math.floor(nextPaydayDay)));
+      // Varying-pay months start on a day every month has.
+      const lastDay = currentCycle.incomeMode === "variable" ? 28 : 31;
+      const day = Math.max(1, Math.min(lastDay, Math.floor(nextPaydayDay)));
       const { start, end } = computePaydayCycle(new Date(), day);
       const now = new Date().toISOString();
 
@@ -1894,6 +2001,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           needs_pct: updatedCycle.needsPct,
           wants_pct: updatedCycle.wantsPct,
           savings_pct: updatedCycle.savingsPct,
+          ...cyclePayPayload(updatedCycle),
         },
       });
     },
@@ -1954,11 +2062,36 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
               needs_pct: updatedCycle.needsPct,
               wants_pct: updatedCycle.wantsPct,
               savings_pct: updatedCycle.savingsPct,
+              ...cyclePayPayload(updatedCycle),
             },
       });
       return next;
     },
     [enqueueAndTry, persistState, state, userId],
+  );
+
+  /** Changes one varying-pay month: its budget, or what was left from the month before. */
+  const updateVariableMonth = useCallback(
+    async (cycleId: string, change: { incomeTarget?: number; carriedInConfirmed?: number }) => {
+      if (!userId) return;
+      // A sync can finish while the sheet is open, so build the change on the latest budget.
+      await retryOnStateRevisionChange(async () => {
+        const current = useBudgetStore.getState().state ?? createEmptyBudgetState(userId);
+        const cycle = current.cycles.find((c) => c.id === cycleId);
+        if (cycle?.incomeMode !== "variable") return;
+        const now = new Date().toISOString();
+        const updated: BudgetCycle = { ...cycle, ...change, updatedAt: now };
+        await commitAndTry({
+          id: makeQueueId(), userId, createdAt: now, kind: "upsert_cycle",
+          payload: {
+            id: updated.id, user_id: userId, start_date: updated.startDate, end_date: updated.endDate,
+            payday_day: updated.paydayDay, needs_pct: updated.needsPct, wants_pct: updated.wantsPct,
+            savings_pct: updated.savingsPct, ...cyclePayPayload(updated),
+          },
+        }, { ...current, cycles: current.cycles.map((c) => (c.id === cycleId ? updated : c)) });
+      }, 3, () => useBudgetStore.getState().reload());
+    },
+    [commitAndTry, userId],
   );
 
   const updateBudgetEngineMode = useCallback(
@@ -2057,6 +2190,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
 
     // Clear local immediately
     const empty = await clearBudgetLocal(userId);
+    await clearIncomePaymentsLocal(userId);
     if (useBudgetStore.getState().userId === userId) {
       useBudgetStore.setState({ state: empty });
     }
@@ -2068,7 +2202,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       userId,
       createdAt: new Date().toISOString(),
       kind: "reset_budget",
-      payload: { user_id: userId },
+      payload: { user_id: userId, intent_uuid: uuidv4() },
     });
   }, [enqueueAndTry, refreshQueue, userId]);
 
@@ -2077,6 +2211,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
       if (!userId) return;
       // Local-first: clear local state now, queue remote reset for eventual sync.
       const empty = await clearBudgetLocal(userId);
+      await clearIncomePaymentsLocal(userId);
       if (useBudgetStore.getState().userId === userId) {
         useBudgetStore.setState({ state: empty });
       }
@@ -2089,6 +2224,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
         kind: "reset_budget",
         payload: {
           user_id: userId,
+          intent_uuid: uuidv4(),
           remove_profile: removeProfile,
         },
       });
@@ -2384,6 +2520,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     deleteIncomeSource,
     addCategory,
     addTransaction,
+    addTransactions,
     updateTransaction,
     deleteTransaction,
     deleteCategory,
@@ -2391,6 +2528,7 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
     updateCategoryLimit,
     updateCycleDay,
     updateCycleAllocation,
+    updateVariableMonth,
     updateBudgetEngineMode,
     updateBudgetEnforcement,
     applyTemplate,

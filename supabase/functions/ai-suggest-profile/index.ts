@@ -16,7 +16,7 @@ import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts
 import { corsHeaders } from "../_shared/ai/cors.ts";
 import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
-import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
+import { costAfterFailure, groqChatCompletion } from "../_shared/ai/groqClient.ts";
 import type { GroqCompletionResult } from "../_shared/ai/groqClient.ts";
 
 function bodyToSuggestProfileInput(body: Record<string, unknown>): Partial<SuggestProfileInput> {
@@ -52,6 +52,8 @@ function bodyToSuggestProfileInput(body: Record<string, unknown>): Partial<Sugge
   }
   return out;
 }
+
+const MAX_OUTPUT_TOKENS = 2_000;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") {
@@ -154,7 +156,7 @@ Deno.serve(async (req) => {
     const userPrompt = formatSuggestProfileUserPrompt(promptInput);
     promptCharacters = SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length;
 
-    reservedUsd = estimateMaximumGroqCostUsd(SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length, 3000, [groqModel, groqFallback]);
+    reservedUsd = estimateMaximumGroqCostUsd(SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length, MAX_OUTPUT_TOKENS, [groqModel, groqFallback]);
     const aiTier = await getAITier(admin, userId);
     if (aiTier.unavailable) {
       return new Response(JSON.stringify({ error: "ai_plan_unavailable" }), { status: 503, headers: { ...corsHeaders, "Content-Type": "application/json" } });
@@ -187,7 +189,7 @@ Deno.serve(async (req) => {
       },
       stream: false,
       jsonMode: true,
-      maxTokens: 3000,
+      maxTokens: MAX_OUTPUT_TOKENS,
       messages: [
         { role: "system", content: SUGGEST_PROFILE_SYSTEM_PROMPT },
         { role: "user", content: userPrompt },
@@ -227,7 +229,8 @@ Deno.serve(async (req) => {
       groqResult.inputTokens,
       groqResult.outputTokens,
       SUGGEST_PROFILE_SYSTEM_PROMPT.length + userPrompt.length,
-      3000,
+      MAX_OUTPUT_TOKENS,
+      groqResult.primaryNotBilled,
     );
     await settleAICost(admin, {
       requestId,
@@ -277,7 +280,8 @@ Deno.serve(async (req) => {
               providerResult.inputTokens,
               providerResult.outputTokens,
               promptCharacters,
-              3000,
+              MAX_OUTPUT_TOKENS,
+              providerResult.primaryNotBilled,
             ),
             responseTimeMs: elapsed,
             status: "error",
@@ -289,7 +293,7 @@ Deno.serve(async (req) => {
             model: groqModel,
             inputTokens: null,
             outputTokens: null,
-            costUsd: reservedUsd,
+            costUsd: costAfterFailure(e, reservedUsd),
             responseTimeMs: elapsed,
             status: "error",
           });

@@ -10,7 +10,7 @@ import { useAuthSunsetPhase } from "@/hooks/useAuthSunsetPhase";
 
 const privacyContent = (showOtpSunset: boolean) => `
 # Privacy Policy for CediWise
-Last updated: **December 11, 2026**
+Last updated: **December 30, 2026**
 
 **1. Introduction**
 CediWise (“we”, “us”, “our”) provides a salary calculator, budgeting, SME ledger, and financial literacy tools via web and mobile applications (the “Services”). This Privacy Policy describes what personal information we collect, how we use it, with whom we share it, and your rights. By using our Services you agree to the terms below.
@@ -22,7 +22,7 @@ Contact: **privacy@cediwise.app**
 **3. What we collect**
 * **Account & identity data:** email address, phone number (used for OTP sign-in${showOtpSunset ? " through 31 January 2027" : ""}), name, and Google or Apple account identifiers when you use or connect those providers.${showOtpSunset ? " Phone OTP sign-in is scheduled to end on 1 February 2027." : ""}
 * **Financial & usage data:** salary inputs, budgets, SME ledger entries, transactions users input into the app (this data is stored to provide the service).
-* **AI assistance (on by default):** you can turn it off at any time in Profile → AI privacy. While it is on, the financial context needed for an AI request and your submitted chat text may be sent to Groq for a response. This includes background AI budget nudges and weekly reminders when those notifications are enabled. CediWise AI chat history and generated memory are retained for up to 90 days. Groq may access or retain inference data for reliability and abuse monitoring for up to 30 days.
+* **AI assistance (on by default):** you can turn it off at any time in Profile → AI and memory. While it is on, the financial context needed for an AI request and your submitted chat text may be sent to Groq for a response. This includes background AI budget nudges and weekly reminders when those notifications are enabled. CediWise AI chat history and chat summaries are retained for up to 90 days. Facts and preferences you tell the AI about yourself are remembered until you remove them, clear AI memory, turn AI off or delete your account. Groq may access or retain inference data for reliability and abuse monitoring for up to 30 days.
 * **Device & technical data:** device model, OS version, app version, IP address, crash reports. (Collected for troubleshooting and analytics.)
 * **Analytics & telemetry:** we collect analytics data (via Firebase Analytics) to understand usage patterns and improve the app.
 * **Communications:** emails you send to us, newsletter sign-ups (email), and responses to support requests.
@@ -42,7 +42,7 @@ This feature is **off by default** and requires your explicit consent in the app
 * Legitimate interests — security, product improvement, analytics.
 * Consent — marketing emails and newsletters.
 * Consent — optional MoMo SMS import and related device permissions (withdraw by disabling the feature).
-* Consent — AI processing of financial context by Groq is on by default (withdraw at any time in Profile → AI privacy).
+* Consent — AI processing of financial context by Groq is on by default (withdraw at any time in Profile → AI and memory).
 
 **6. How we use your data**
 * Provide, operate, and maintain the Services.
@@ -60,7 +60,7 @@ We retain personal data only as long as necessary to provide the Services, compl
 
 **MoMo SMS import logs:** raw SMS text and import metadata used for troubleshooting and deduplication are kept for up to **180 days**, then deleted. Budget transactions created from imports are kept like other transactions until you delete them or close your account.
 
-**AI assistance data:** while AI assistance is on, CediWise retains AI chat history, generated memory, context, scheduled AI reminders, and AI usage records for up to **90 days**. If you withdraw consent, stored AI chat history, memory, scheduled reminders, cached analysis, and daily AI usage records are deleted; identifying links are removed from retained AI cost records. The month-to-date AI provider-cost total may remain linked to your account through the end of the current calendar month to enforce the monthly usage ceiling, then is deleted. A minimal record of the consent choice and policy version is kept until account deletion. Groq may access or retain inference inputs and outputs for reliability and abuse monitoring for up to **30 days**.
+**AI assistance data:** while AI assistance is on, CediWise retains AI chat history, chat summaries, scheduled AI reminders, and AI usage records for up to **90 days**. Facts and preferences you tell the AI about yourself (its memory) are kept until you remove them, clear all memory in Profile → AI and memory, turn AI off or delete your account. If you withdraw consent, stored AI chat history, memory, scheduled reminders, cached analysis, and daily AI usage records are deleted; identifying links are removed from retained AI cost records. The month-to-date AI provider-cost total may remain linked to your account through the end of the current calendar month to enforce the monthly usage ceiling, then is deleted. A minimal record of the consent choice and policy version is kept until account deletion. Groq may access or retain inference inputs and outputs for reliability and abuse monitoring for up to **30 days**.
 
 **9. Your rights**
 You have rights to request: access to your personal data, correction, deletion (right to be forgotten), portability, restriction of processing, and to object to processing where applicable. To exercise these rights, contact **privacy@cediwise.app**.

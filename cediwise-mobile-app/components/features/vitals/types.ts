@@ -1,5 +1,6 @@
 import type { BudgetSplit } from "./resolveBudgetSplit";
 import type { RecurringExpenseFrequency } from "@/types/budget";
+import type { IncomePattern, TaxTreatment, WorkType } from "@/utils/profilePay";
 
 export type LifeStage = "student" | "young_professional" | "family" | "retiree";
 
@@ -67,6 +68,14 @@ export type Draft = {
   aiBudgetSplit: { needsPct: number; wantsPct: number; savingsPct: number } | null;
   /** User-edited split. Overrides AI, template, and engine suggestions in the final preview. */
   customBudgetSplit?: BudgetSplit | null;
+  // How the person is paid. Missing in drafts saved before these questions, which means salaried.
+  workType?: WorkType;
+  incomePattern?: IncomePattern | null;
+  taxTreatment?: TaxTreatment | null;
+  moneyNow?: string;
+  monthlyBudget?: string;
+  lowMonthIncome?: string;
+  openingPaymentId?: string;
 };
 
 export type UpdateDraft = (patch: Partial<Draft>) => void;

@@ -6,6 +6,47 @@ type CycleAdvanceResponse = {
   transitions: Array<{ source_cycle_id: string; next_cycle_id: string }>;
 };
 
+/** One automatic change of cycle, as the account recorded it. */
+export type CycleRollover = {
+  sourceCycleId: string;
+  sourceStart: string;
+  sourceEnd: string;
+  amount: number;
+  /** No spending was logged, so nothing was moved. */
+  nothingLogged: boolean;
+  recordedAt: string;
+  undoneAt: string | null;
+  canUndo: boolean;
+};
+
+/** What was moved automatically, newest first. Null when it could not be read. */
+export async function readCycleRollovers(): Promise<CycleRollover[] | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc("read_cycle_rollovers");
+  if (error || !Array.isArray(data)) return null;
+  return data.map((row: Record<string, unknown>) => ({
+    sourceCycleId: String(row.source_cycle_id),
+    sourceStart: String(row.source_start),
+    sourceEnd: String(row.source_end),
+    amount: Number(row.amount) || 0,
+    nothingLogged: row.nothing_logged === true,
+    recordedAt: String(row.recorded_at),
+    undoneAt: typeof row.undone_at === "string" ? row.undone_at : null,
+    canUndo: row.can_undo === true,
+  }));
+}
+
+export async function undoCycleRollover(sourceCycleId: string): Promise<void> {
+  if (!supabase) throw new Error("Budget cycle service is unavailable.");
+  const { error } = await supabase.rpc("undo_cycle_rollover", { p_source_cycle_id: sourceCycleId });
+  if (error) throw error;
+}
+
+/** Asks for one line about a finished cycle, for the chat to remember. The server checks plan and permission. */
+export async function requestCycleInsight(userId: string, cycleId: string): Promise<void> {
+  await supabase?.functions.invoke("ai-analyze-cycle", { body: { user_id: userId, cycle_id: cycleId } }).catch(() => undefined);
+}
+
 const inFlightByUser = new Map<string, Promise<CycleAdvanceResponse>>();
 
 /** Runs the owner-checked, server-side due-cycle transition once per account at a time. */

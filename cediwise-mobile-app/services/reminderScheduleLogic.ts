@@ -5,7 +5,7 @@ export type ReminderFrequency = "twice_weekly";
 
 export type ReminderSlotDay = "monday" | "thursday";
 
-export const REMINDER_SCHEDULE_VERSION = "v10";
+export const REMINDER_SCHEDULE_VERSION = "v11";
 
 /** Fixed reminder slots — users do not pick days. Expo weekday: 1=Sun, 2=Mon, 5=Thu. */
 export const REMINDER_SLOTS: readonly {

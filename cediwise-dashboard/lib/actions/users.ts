@@ -143,6 +143,29 @@ export async function listUsersWithProfiles(
   return pageData;
 }
 
+export type UserContact = Pick<UserWithProfile, "id" | "email" | "phone" | "name">;
+
+const MAX_MATCHING_USERS = 1_000;
+
+/** Contacts for everyone matching the current Users filters, not just one page. */
+export async function listMatchingUserContacts(filters: UsersListFilters): Promise<UserContact[]> {
+  await requireAdminActionUser();
+  if (Object.keys(normalizeUserFilters(filters)).length === 0) {
+    throw new Error("Choose at least one filter first.");
+  }
+  const contacts = new Map<string, UserContact>();
+  let cursor: UsersListCursor | null = null;
+  for (;;) {
+    const result: ListUsersResult = await listUsersWithProfiles(100, filters, cursor, "next");
+    if (result.total > MAX_MATCHING_USERS) {
+      throw new Error("More than 1,000 people match. Add another filter.");
+    }
+    for (const { id, email, phone, name } of result.users) contacts.set(id, { id, email, phone, name });
+    if (result.cursorRecovered || !result.hasNext || !result.nextCursor) return [...contacts.values()];
+    cursor = result.nextCursor;
+  }
+}
+
 export type ProfileUpdate = {
   paydayDay?: number | null;
   setupCompleted?: boolean;

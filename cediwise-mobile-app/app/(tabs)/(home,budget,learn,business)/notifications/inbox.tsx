@@ -15,7 +15,7 @@ import { getStandardHeaderBodyOffsetTop } from "@/utils/screenHeaderInsets";
 import { router } from "expo-router";
 import * as Haptics from "expo-haptics";
 
-import { ChevronRight, Inbox, Megaphone } from "lucide-react-native";
+import { ChevronRight, Megaphone } from "lucide-react-native";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, FlatList, Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
@@ -23,6 +23,7 @@ import { AppDialog } from "@/components/AppDialog";
 import Animated, { FadeInDown, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useHeaderScrollIndicator } from "@/components/header/useHeaderScrollIndicator";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 function formatSentAt(iso: string | null): string {
   if (!iso) return "";
@@ -195,6 +196,9 @@ export default function AnnouncementInboxScreen() {
           ListEmptyComponent={
             lastError ? (
               <View className="flex-1 items-center justify-center py-20 px-6">
+                <View className="mb-2">
+                  <Kwadwo mood="scared" size={112} />
+                </View>
                 <Text accessibilityRole="header" style={{ fontFamily: "Figtree-Bold" }} className="text-white text-lg text-center mb-2">
                   Couldn’t load updates
                 </Text>
@@ -207,8 +211,8 @@ export default function AnnouncementInboxScreen() {
               </View>
             ) : (
               <View className="flex-1 items-center justify-center py-20 px-6">
-                <View className="w-16 h-16 rounded-2xl bg-emerald-500/15 items-center justify-center mb-4">
-                  <Inbox size={32} color="#34d399" />
+                <View className="mb-2">
+                  <Kwadwo mood="resting" size={112} />
                 </View>
                 <Text
                   style={{ fontFamily: "Figtree-Bold" }}

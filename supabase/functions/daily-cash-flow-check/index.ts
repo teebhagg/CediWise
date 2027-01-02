@@ -58,6 +58,8 @@ Deno.serve(async (req) => {
       .select("id,cash_flow_balance,cash_flow_monthly_income,notification_preferences")
       .not("cash_flow_balance", "is", null)
       .not("cash_flow_monthly_income", "is", null)
+      // These alerts assume a salary. Pay that varies shows weeks covered instead.
+      .neq("income_pattern", "variable")
       .gt("id", cursor).order("id", { ascending: true }).limit(PAGE_SIZE);
     if (error) {
       console.error("Cash-flow profile page failed", safeAIErrorName(error));

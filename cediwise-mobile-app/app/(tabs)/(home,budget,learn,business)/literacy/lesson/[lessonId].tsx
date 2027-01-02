@@ -29,9 +29,7 @@ import { CheckCircle2, MessageCircle } from "lucide-react-native";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/PlatformPressable";
-import Animated, {
-  FadeInDown,
-} from "react-native-reanimated";
+import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getNativeExpandedHeaderSnapProps,
@@ -269,7 +267,8 @@ function LessonScreen() {
   const screenContent = (
     <>
       <StandardHeader centered
-        title={lesson.title}
+        // The full lesson title is the first thing on the page, so the bar names the topic instead.
+        title={MODULES.find((m) => m.id === lesson.module)?.title ?? "Lesson"}
         leading={<BackButton />}
         actions={[
           <Pressable
@@ -322,14 +321,11 @@ function LessonScreen() {
           <Text style={styles.lessonTitle}>{lesson.title}</Text>
           <View style={styles.lessonMeta}>
             <Text style={styles.lessonMetaText}>
-              {lesson.duration_minutes} min
+              {lesson.duration_minutes} min read, {lesson.difficulty.toLowerCase()}
             </Text>
-            <View style={styles.metaDot} />
-            <Text style={styles.lessonMetaText}>{lesson.difficulty}</Text>
             {isDone && (
               <>
-                <View style={styles.metaDot} />
-                <CheckCircle2 size={13} color="#2D9B5A" />
+                <CheckCircle2 size={16} color="#34D399" style={styles.doneIcon} />
                 <Text style={[styles.lessonMetaText, styles.doneText]}>
                   Completed
                 </Text>
@@ -345,21 +341,14 @@ function LessonScreen() {
 
         {/* Quiz section */}
         <View style={styles.quizSection}>
-          <View style={styles.quizDivider} />
-
           {hasQuiz ? (
             isDone ? (
               // Already completed — show a compact "retake" option
-              <Animated.View
-                entering={FadeInDown.duration(300).springify()}
-                style={styles.completedQuizCard}>
-                <CheckCircle2 size={20} color={quizScoreStale ? "#D99022" : "#2D9B5A"} />
-                <Text style={styles.completedQuizText}>
-                  {quizScoreStale
-                    ? "Lesson content has changed since this quiz. Retake it to record a score for the current version."
-                    : "Quiz completed. Feel free to retake it below."}
-                </Text>
-              </Animated.View>
+              <Text style={styles.quizNote}>
+                {quizScoreStale
+                  ? "This lesson has changed since you took the quiz. Retake it to update your score."
+                  : "You have completed this quiz. You can retake it any time."}
+              </Text>
             ) : null
           ) : null}
 
@@ -375,17 +364,15 @@ function LessonScreen() {
 
           {!hasQuiz && !isDone && (
             <PrimaryButton onPress={handleMarkComplete}>
-              Mark as Complete
+              Mark as complete
             </PrimaryButton>
           )}
 
           {!hasQuiz && isDone && (
-            <Animated.View
-              entering={FadeInDown.duration(300).springify()}
-              style={styles.completedBanner}>
-              <CheckCircle2 size={18} color="#2D9B5A" />
-              <Text style={styles.completedBannerText}>Lesson completed</Text>
-            </Animated.View>
+            <View style={styles.completed}>
+              <CheckCircle2 size={20} color="#34D399" />
+              <Text style={styles.completedText}>Lesson completed</Text>
+            </View>
           )}
         </View>
       </Animated.ScrollView>
@@ -429,88 +416,22 @@ const styles = StyleSheet.create({
     paddingBottom: 60,
   },
 
-  // Lesson header
-  lessonHeader: {
-    gap: 6,
-    marginBottom: 24,
-  },
-  lessonTitle: {
-    fontSize: 22,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-    lineHeight: 30,
-  },
-  lessonMeta: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    flexWrap: "wrap",
-  },
-  lessonMetaText: {
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#64748b",
-    textTransform: "capitalize",
-  },
-  doneText: { color: "#2D9B5A", fontFamily: "Figtree-Medium" },
-  metaDot: {
-    width: 3,
-    height: 3,
-    borderRadius: 1.5,
-    backgroundColor: "#334155",
-  },
+  lessonHeader: { gap: 6, marginBottom: 20 },
+  lessonTitle: { color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 28, lineHeight: 35 },
+  lessonMeta: { flexDirection: "row", alignItems: "center", gap: 6, flexWrap: "wrap" },
+  lessonMetaText: { color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 15, lineHeight: 21 },
+  doneIcon: { marginLeft: 8 },
+  doneText: { color: "#34D399", fontFamily: "Figtree-Medium" },
 
   // Content
   contentWrap: {
     marginBottom: 8,
   },
 
-  // Quiz
-  quizSection: {
-    marginTop: 16,
-    gap: 16,
-  },
-  quizDivider: {
-    height: 1,
-    backgroundColor: "rgba(51,65,85,0.5)",
-    marginBottom: 8,
-  },
-
-  // Completed states
-  completedQuizCard: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "rgba(45,155,90,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(45,155,90,0.25)",
-    borderRadius: 30,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  completedQuizText: {
-    flex: 1,
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#86efac",
-    lineHeight: 19,
-  },
-  completedBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    backgroundColor: "rgba(45,155,90,0.08)",
-    borderWidth: 1,
-    borderColor: "rgba(45,155,90,0.25)",
-    borderRadius: 30,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-  },
-  completedBannerText: {
-    fontSize: 14,
-    fontFamily: "Figtree-Medium",
-    color: "#86efac",
-  },
+  quizSection: { marginTop: 24, gap: 16 },
+  quizNote: { color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 15, lineHeight: 22 },
+  completed: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 8, paddingVertical: 12 },
+  completedText: { color: "#34D399", fontFamily: "Figtree-Medium", fontSize: 16 },
 
   // Not found
   notFound: {

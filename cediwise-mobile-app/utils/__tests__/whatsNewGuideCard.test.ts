@@ -6,7 +6,8 @@ jest.mock("@/components/Card", () => ({ Card: "card" }));
 jest.mock("@/components/PlatformPressable", () => ({ Pressable: "pressable" }));
 jest.mock("@/components/PrimaryButton", () => ({ PrimaryButton: "primary-button" }));
 jest.mock("@/components/SecondaryButton", () => ({ SecondaryButton: "secondary-button" }));
-jest.mock("lucide-react-native", () => ({ Sparkles: "sparkles", X: "close-icon" }));
+jest.mock("lucide-react-native", () => ({ X: "close-icon" }));
+jest.mock("@/components/mascot/Kwadwo", () => ({ Kwadwo: "kwadwo" }));
 
 type ElementProps = {
   children?: ReactNode;

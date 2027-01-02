@@ -11,6 +11,7 @@ import type {
 } from "@/utils/profileVitals";
 
 import { BUDGET_TEMPLATE_LIST } from "./budgetTemplates";
+import { payToDraft } from "./pay";
 import type { BudgetTemplateKey, Draft, IncomeFrequency } from "./types";
 
 export const DEFAULT_MIN_LIVING_BUFFER = 600;
@@ -299,6 +300,7 @@ export function vitalsToInitialDraft(
       : [];
 
   return {
+    ...payToDraft(vitals.pay),
     step: 0,
     stableSalary: vitals.stable_salary > 0
       ? String(fromMonthlySalary(vitals.stable_salary, vitals.income_frequency))

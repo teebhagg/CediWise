@@ -39,19 +39,19 @@ SELECT is(
 );
 
 SELECT is(
-  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000821', date '2026-12-01', 0.06, 0.10)),
+  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000821', date_trunc('month', now())::date, 0.06, 0.10)),
   true,
   'first provider cost reservation is accepted'
 );
 SELECT is(
-  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000822', date '2026-12-01', 0.05, 0.10)),
+  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000822', date_trunc('month', now())::date, 0.05, 0.10)),
   false,
   'concurrent reservation beyond the monthly ceiling is rejected'
 );
 SELECT is(public.release_ai_cost_reservation('00000000-0000-0000-0000-000000000821'), true, 'failed provider request releases its reservation');
 SELECT is(public.release_ai_cost_reservation('00000000-0000-0000-0000-000000000821'), false, 'reservation release is idempotent');
 SELECT is(
-  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000823', date '2026-12-01', 0.05, 0.10)),
+  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000823', date_trunc('month', now())::date, 0.05, 0.10)),
   true,
   'released budget becomes available again'
 );
@@ -66,7 +66,7 @@ SELECT is(
   'settlement records actual cost once'
 );
 SELECT is(
-  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000824', date '2026-12-01', 0.05, 0.10)),
+  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000824', date_trunc('month', now())::date, 0.05, 0.10)),
   true,
   'in-flight provider request reserves its monthly maximum'
 );
@@ -147,7 +147,7 @@ SELECT is((SELECT count(*) FROM public.ai_chat_history WHERE user_id = '00000000
 SELECT is((SELECT count(*) FROM public.ai_user_context WHERE user_id = '00000000-0000-0000-0000-000000000811'), 0::bigint, 'withdrawal deletes AI memory');
 SELECT is((SELECT count(*) FROM public.ai_analysis_cache WHERE user_id = '00000000-0000-0000-0000-000000000811'), 0::bigint, 'withdrawal deletes cached analysis');
 SELECT is((SELECT user_id FROM public.ai_cost_log WHERE request_id = '00000000-0000-0000-0000-000000000823'), NULL::uuid, 'withdrawal removes the user link from cost audit data');
-SELECT is((SELECT spent_usd FROM public.ai_monthly_cost_usage WHERE user_id = '00000000-0000-0000-0000-000000000811' AND usage_month = date '2026-12-01'), 0.000225::numeric, 'withdrawal keeps only the current-month cap total until expiry');
+SELECT is((SELECT spent_usd FROM public.ai_monthly_cost_usage WHERE user_id = '00000000-0000-0000-0000-000000000811' AND usage_month = date_trunc('month', now())::date), 0.000225::numeric, 'withdrawal keeps only the current-month cap total until expiry');
 SELECT is((SELECT count(*) FROM public.ai_notification_deliveries WHERE user_id = '00000000-0000-0000-0000-000000000811' AND notification_type = 'N-AI-NUDGE'), 0::bigint, 'withdrawal deletes AI nudge delivery history');
 SELECT is((SELECT count(*) FROM public.ai_notification_deliveries WHERE user_id = '00000000-0000-0000-0000-000000000811' AND notification_type = 'N-02'), 1::bigint, 'withdrawal preserves non-AI cash-flow delivery evidence');
 SELECT is(
@@ -161,7 +161,7 @@ SELECT lives_ok(
   'user can explicitly re-consent after withdrawal'
 );
 SELECT is(
-  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000825', date '2026-12-01', 0.06, 0.10)),
+  (SELECT allowed FROM public.reserve_ai_cost_budget('00000000-0000-0000-0000-000000000811', '2026-12-11-v1', '00000000-0000-0000-0000-000000000825', date_trunc('month', now())::date, 0.06, 0.10)),
   false,
   're-consent cannot reset current-month spent and uncertain provider costs'
 );

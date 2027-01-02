@@ -7,10 +7,18 @@ import {
 } from "@/types/ai";
 import { analytics } from "@/utils/analytics";
 import { supabase } from "@/utils/supabase";
+import { readServerErrorCode } from "@/utils/aiSuggestionError";
 
+// Withdrawing AI consent deletes this exact key, so keep the name.
 const CACHE_PREFIX = "cediwise_ai_analysis";
+/** Results saved before version 2 hold figures written by the model. */
+const SAVED_VERSION = 2;
+
+/** The user and budget state currently being analysed. */
+let inFlight: string | null = null;
 
 type AnalysisPersist = {
+  version?: number;
   fingerprint: string;
   analysis: AIBudgetAnalysis;
   savedAt: number;
@@ -86,7 +94,7 @@ export const useAIAnalysisStore = create<
       const raw = await AsyncStorage.getItem(diskKey(userId));
       if (!raw) return;
       const parsed = JSON.parse(raw) as AnalysisPersist;
-      if (parsed?.fingerprint === fingerprint && parsed?.analysis) {
+      if (parsed?.version === SAVED_VERSION && parsed.fingerprint === fingerprint && parsed?.analysis) {
         set({
           analysis: parsed.analysis,
           fingerprint: parsed.fingerprint,
@@ -116,6 +124,11 @@ export const useAIAnalysisStore = create<
       return;
     }
 
+    // Two screens can ask for the same analysis at once; one paid request is enough.
+    const requestKey = `${userId}|${fingerprint}`;
+    if (inFlight === requestKey) return;
+    inFlight = requestKey;
+
     set({ isLoading: true, error: null });
     analytics.aiAnalysisRequested({ fingerprint });
 
@@ -139,7 +152,7 @@ export const useAIAnalysisStore = create<
             ? p.detail
             : typeof p?.error === "string"
               ? p.error
-              : error?.message ?? "fetch_failed";
+              : (await readServerErrorCode(error)) ?? error?.message ?? "fetch_failed";
         analytics.aiAnalysisError({ message: errMsg });
         set({
           isLoading: false,
@@ -183,6 +196,7 @@ export const useAIAnalysisStore = create<
       });
 
       const persistPayload: AnalysisPersist = {
+        version: SAVED_VERSION,
         fingerprint,
         analysis: expanded,
         savedAt: now,
@@ -195,6 +209,8 @@ export const useAIAnalysisStore = create<
       const msg = e instanceof Error ? e.message : String(e);
       analytics.aiAnalysisError({ message: msg });
       set({ isLoading: false, error: msg });
+    } finally {
+      if (inFlight === requestKey) inFlight = null;
     }
   },
 }));

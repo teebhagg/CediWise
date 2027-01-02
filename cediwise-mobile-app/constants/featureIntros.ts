@@ -1,5 +1,6 @@
 /** First-visit guides for screens that new users find hard to read. Plain language, no claims about bank data. */
 export type FeatureIntroKey =
+  | "ai-assistant"
   | "debt"
   | "savings-vault"
   | "recurring"
@@ -21,6 +22,17 @@ export type FeatureIntro = {
 };
 
 export const FEATURE_INTROS: Record<FeatureIntroKey, FeatureIntro> = {
+  "ai-assistant": {
+    title: "CediWise AI",
+    what: "Kwadwo is an AI that explains your money. AI is on for your account.",
+    steps: [
+      "Your message and the money details needed to answer it go to Groq, the company that runs the AI.",
+      "He remembers what you tell him about yourself, so his answers fit your life.",
+      "In your budget chat, he can prepare changes like a new limit. Nothing is saved until you confirm.",
+      "To see or clear what he remembers, or turn AI off, go to Profile, then AI and memory.",
+    ],
+    note: "AI can make mistakes. Check important figures before you act on them.",
+  },
   "real-or-scam": {
     title: "Real or Scam?",
     what: "Practise spotting money scams before one reaches you. Read each message and decide if it is real or a trick.",

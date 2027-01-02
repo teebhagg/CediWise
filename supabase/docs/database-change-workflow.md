@@ -90,7 +90,7 @@ Publication names and Edge schedules are **not** migrations. Document in non-sch
 
 ### 6.5 RLS
 
-All user tables stay RLS-enabled. New tables ship with policies in the same migration that creates the table.
+All user tables stay RLS-enabled. New tables ship with policies in the same migration that creates the table. The exception is a table only the server uses: enable RLS with no policy, revoke everything from `PUBLIC`, `anon` and `authenticated`, and grant `service_role` only what it needs.
 
 ---
 

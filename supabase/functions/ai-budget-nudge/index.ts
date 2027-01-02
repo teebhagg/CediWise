@@ -1,13 +1,12 @@
-/** Scheduled, consent-gated AI budget nudges. */
+/**
+ * Scheduled budget check-ins for people who allow AI and reminders. The decision is made in code
+ * (shouldNudge) and the message is fixed, so no AI request is made.
+ */
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { assembleUserContext } from "../_shared/ai/aiContextAssembly.ts";
-import { NUDGE_SYSTEM_PROMPT } from "../_shared/ai/aiPromptTemplates.ts";
-import { parseBudgetNudgeResponse } from "../_shared/ai/aiBudgetNudgeValidation.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
 import { hasInternalServiceToken } from "../_shared/internalServiceAuth.ts";
 import { checkAIConsent, getAIConsentUserIds, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
-import { estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost } from "../_shared/ai/aiCostTracker.ts";
-import { groqChatCompletion } from "../_shared/ai/groqClient.ts";
 import { AI_CONSENT_POLICY_VERSION, isWithinPushQuietHours, localCalendarDate, PUSH_DAILY_CAP } from "../_shared/ai/aiPolicy.ts";
 import { corsHeaders } from "../_shared/ai/cors.ts";
 import { sendExpoPushNotifications } from "../_shared/ai/expoPush.ts";
@@ -17,10 +16,6 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const CRON_SECRET = (Deno.env.get("CRON_SECRET") ?? "").trim();
 const EXPO_ACCESS_TOKEN = Deno.env.get("EXPO_ACCESS_TOKEN") ?? "";
-const GROQ_API_KEY = Deno.env.get("GROQ_API_KEY") ?? "";
-const GROQ_MODEL = Deno.env.get("GROQ_MODEL") ?? "openai/gpt-oss-20b";
-const GROQ_FALLBACK = Deno.env.get("GROQ_FALLBACK_MODEL") ?? "openai/gpt-oss-20b";
-const GROQ_URL = Deno.env.get("GROQ_API_URL") ?? "https://api.groq.com/openai/v1/chat/completions";
 const CORS_HEADERS = {
   ...corsHeaders,
   "Access-Control-Allow-Headers": `${corsHeaders["Access-Control-Allow-Headers"]}, x-internal-service-token`,
@@ -28,7 +23,6 @@ const CORS_HEADERS = {
 const NOTIFICATION_KIND = "N-AI-NUDGE";
 const COOLDOWN_HOURS = 72;
 const PAGE_SIZE = 200;
-const MAX_OUTPUT_TOKENS = 500;
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS_HEADERS });
@@ -38,7 +32,7 @@ Deno.serve(async (req) => {
   if (!hasInternalServiceToken(req, CRON_SECRET, SERVICE_ROLE_KEY)) return new Response(JSON.stringify({ error: "unauthorized" }), {
     status: 401, headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
   });
-  if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !GROQ_API_KEY || !EXPO_ACCESS_TOKEN) return new Response(JSON.stringify({ error: "service_unavailable" }), {
+  if (!SUPABASE_URL || !SERVICE_ROLE_KEY || !EXPO_ACCESS_TOKEN) return new Response(JSON.stringify({ error: "service_unavailable" }), {
     status: 503, headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
   });
 
@@ -81,94 +75,13 @@ Deno.serve(async (req) => {
 
       const consent = await checkAIConsent(admin, userId);
       if (!consent.consented || consent.unavailable || !consent.eventId) continue;
-      const consentEventId = consent.eventId;
       const { data: devices, error: devicesError } = await admin.from("push_devices")
         .select("expo_push_token").eq("user_id", userId).eq("is_active", true);
       if (devicesError || !devices?.length) continue;
 
-      let requestId: string | null = null;
-      let reserved = false;
-      let providerAttempted = false;
-      let promptCharacters = 0;
-      let reservedUsd = 0;
-      let providerResult: Awaited<ReturnType<typeof groqChatCompletion>> | null = null;
-      const started = Date.now();
       try {
-        const { text: context, cycleId } = await assembleUserContext(admin, userId);
-        promptCharacters = NUDGE_SYSTEM_PROMPT.length + context.length;
-        if (!cycleId) continue;
-        const latestConsent = await checkAIConsent(admin, userId);
-        if (!isSameAIConsentEvent(latestConsent, consent.eventId)) continue;
-        requestId = crypto.randomUUID();
-        reservedUsd = estimateMaximumGroqCostUsd(promptCharacters, MAX_OUTPUT_TOKENS, [GROQ_MODEL, GROQ_FALLBACK]);
-        const reservation = await reserveAICost(
-          admin,
-          userId,
-          requestId,
-          reservedUsd,
-        );
-        if (reservation.unavailable || !reservation.allowed) continue;
-        reserved = true;
-        const consentBeforeProvider = await checkAIConsent(admin, userId);
-        if (!isSameAIConsentEvent(consentBeforeProvider, consent.eventId)) {
-          await releaseAICost(admin, requestId);
-          reserved = false;
-          continue;
-        }
-
-        providerResult = await groqChatCompletion({
-          apiKey: GROQ_API_KEY,
-          apiUrl: GROQ_URL,
-          model: GROQ_MODEL,
-          fallbackModel: GROQ_FALLBACK,
-          beforeAttempt: async () => {
-            const currentConsent = await checkAIConsent(admin, userId);
-            const allowed = isSameAIConsentEvent(currentConsent, consentEventId);
-            providerAttempted = providerAttempted || allowed;
-            return allowed;
-          },
-          stream: false,
-          jsonMode: true,
-          maxTokens: MAX_OUTPUT_TOKENS,
-          messages: [
-            { role: "system", content: NUDGE_SYSTEM_PROMPT },
-            { role: "user", content: context },
-          ],
-        });
-        const consentAfterInference = await checkAIConsent(admin, userId);
-        if (!isSameAIConsentEvent(consentAfterInference, consent.eventId)) {
-          await settleAICost(admin, {
-            requestId,
-            endpoint: "ai-budget-nudge",
-            model: providerResult.model,
-            inputTokens: providerResult.inputTokens,
-            outputTokens: providerResult.outputTokens,
-            costUsd: estimateGroqCostWithFallbackAllowance(
-              GROQ_MODEL, providerResult.model, providerResult.inputTokens, providerResult.outputTokens,
-              promptCharacters, MAX_OUTPUT_TOKENS,
-            ),
-            responseTimeMs: Date.now() - started,
-            status: "success",
-          });
-          reserved = false;
-          continue;
-        }
-        const parsed = parseBudgetNudgeResponse(providerResult.content);
-        await settleAICost(admin, {
-          requestId,
-          endpoint: "ai-budget-nudge",
-          model: providerResult.model,
-          inputTokens: providerResult.inputTokens,
-          outputTokens: providerResult.outputTokens,
-          costUsd: estimateGroqCostWithFallbackAllowance(
-            GROQ_MODEL, providerResult.model, providerResult.inputTokens, providerResult.outputTokens,
-            promptCharacters, MAX_OUTPUT_TOKENS,
-          ),
-          responseTimeMs: Date.now() - started,
-          status: parsed === null ? "error" : "success",
-        });
-        reserved = false;
-        if (!parsed || !parsed.should_nudge) continue;
+        const { nudge } = await assembleUserContext(admin, userId);
+        if (!nudge) continue;
 
         const dispatchTime = new Date();
         const dispatchTimezone = await getUserNotificationTimeZone(admin, userId);
@@ -229,12 +142,17 @@ Deno.serve(async (req) => {
           title: "CediWise check-in",
           body: "A budget check-in is ready. Open CediWise to review it.",
           data: {
-            deep_link: "/budget/ai-chat",
+            deep_link: "/budget",
             notification_id: NOTIFICATION_KIND,
           },
           sound: "default",
         }));
         const delivery = await sendExpoPushNotifications(EXPO_ACCESS_TOKEN, messages);
+        if (delivery.goneTokens.length > 0) {
+          const { error: goneError } = await admin.from("push_devices").update({ is_active: false })
+            .eq("user_id", userId).in("expo_push_token", delivery.goneTokens);
+          if (goneError) console.error("AI nudge device update failed", safeAIErrorName(goneError));
+        }
         const { data: completionResult, error: completionError } = await admin.rpc("complete_ai_notification_delivery", {
           p_delivery_id: claim.delivery_id,
           p_outcome: delivery.outcome,
@@ -251,38 +169,6 @@ Deno.serve(async (req) => {
       } catch (error) {
         errors++;
         console.error("AI nudge processing failed", safeAIErrorName(error));
-        if (reserved && requestId) {
-          try {
-            if (providerResult) {
-              await settleAICost(admin, {
-                requestId,
-                endpoint: "ai-budget-nudge",
-                model: providerResult.model,
-                inputTokens: providerResult.inputTokens,
-                outputTokens: providerResult.outputTokens,
-                costUsd: estimateGroqCostWithFallbackAllowance(
-                  GROQ_MODEL, providerResult.model, providerResult.inputTokens, providerResult.outputTokens,
-                  promptCharacters, MAX_OUTPUT_TOKENS,
-                ),
-                responseTimeMs: Date.now() - started,
-                status: "error",
-              });
-            } else if (providerAttempted) {
-              await settleAICost(admin, {
-                requestId,
-                endpoint: "ai-budget-nudge",
-                model: GROQ_MODEL,
-                inputTokens: null,
-                outputTokens: null,
-                costUsd: reservedUsd,
-                responseTimeMs: Date.now() - started,
-                status: "error",
-              });
-            } else await releaseAICost(admin, requestId);
-          } catch (costError) {
-            console.error("AI nudge cost finalization failed", safeAIErrorName(costError));
-          }
-        }
       }
     }
     if (consentPage.nextCursor === null) break;

@@ -11,7 +11,7 @@ describe("lesson links and quizzes", () => {
         expect(resolveCtaRoute(section.destination) ?? "").not.toMatch(/^feature:/);
       }
     }
-    expect(resolveCtaRoute("feature://fund-finder")).toBeNull();
+    expect(resolveCtaRoute("feature://risk-profiler")).toBeNull();
     expect(resolveCtaRoute("feature://loan-calculator")).toBe("/literacy/calculator/loan-amortization-v1");
   });
 

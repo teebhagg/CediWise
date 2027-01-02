@@ -57,6 +57,11 @@ import {
   type NotificationPermissionState,
 } from "@/utils/notificationPermission";
 import { useAnnouncementInboxStore } from "@/stores/notificationsStore";
+import { cancelLocalReminders } from "@/services/localReminders";
+import { clearAutomationForDeletedAccount } from "@/stores/automationStore";
+import { clearLearningPathsForDeletedAccount } from "@/stores/learningPathsStore";
+import { clearIncomePaymentsLocal } from "@/stores/incomePaymentsStore";
+import { clearMoneyProjectsForDeletedAccount } from "@/stores/moneyProjectsStore";
 import { clearProgressQueueForDeletedAccount } from "@/stores/progressStore";
 import { androidPlayStoreReviewDeepLink, androidPlayStoreReviewUrl, iosAppStoreReviewUrl } from "@/constants/update";
 import { deleteAccountRemote, getDisplayContact } from "@/utils/auth";
@@ -299,6 +304,11 @@ export default function ProfileScreen() {
       }
       try {
         await clearProgressQueueForDeletedAccount(user.id);
+        await clearMoneyProjectsForDeletedAccount(user.id);
+        await clearIncomePaymentsLocal(user.id);
+        await clearLearningPathsForDeletedAccount(user.id);
+        await clearAutomationForDeletedAccount(user.id);
+        await cancelLocalReminders();
       } catch (e) {
         log.warn("Could not clear deleted account literacy queue:", e);
       }
@@ -846,8 +856,8 @@ export default function ProfileScreen() {
                     <IconPrefix icon={ShieldCheck} color="#34D399" />
                   </ListGroup.ItemPrefix>
                   <ListGroup.ItemContent>
-                    <ListGroup.ItemTitle>AI privacy and consent</ListGroup.ItemTitle>
-                    <ListGroup.ItemDescription className="text-slate-400">Choose whether financial context can be sent to Groq</ListGroup.ItemDescription>
+                    <ListGroup.ItemTitle>AI and memory</ListGroup.ItemTitle>
+                    <ListGroup.ItemDescription className="text-slate-400">See what the AI uses and remembers, or turn it off</ListGroup.ItemDescription>
                   </ListGroup.ItemContent>
                   <ListGroup.ItemSuffix />
                 </ListGroup.Item>

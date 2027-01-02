@@ -286,7 +286,7 @@ export function useHomeScreenState(): UseHomeScreenStateReturn {
     budgetTotals
   );
 
-  const profileState = profileHomeState({ isLoading: profileVitals.isLoading, vitals: profileVitals.vitals });
+  const profileState = profileHomeState(profileVitals);
   const profileUnavailable = profileState === "unavailable";
   const isHomeLoading = authLoading || profileVitals.isLoading || (!!user?.id && (budgetLoading || budgetUserId !== user.id));
   const setupCompleted = profileState === "ready";

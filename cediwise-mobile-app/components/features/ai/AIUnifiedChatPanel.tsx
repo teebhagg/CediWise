@@ -1,5 +1,8 @@
 import { getCachedChat, loadStoredChat, saveChat } from "@/utils/aiChatCache";
 import { AIActionCard } from "@/components/features/ai/AIActionCard";
+import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
+import { FEATURE_INTROS } from "@/constants/featureIntros";
+import { useFeatureIntro } from "@/hooks/useFeatureIntro";
 import { AIChatHistorySheet } from "@/components/features/ai/AIChatHistorySheet";
 import { ChatMessageActionSheet } from "@/components/features/ai/ChatMessageActionSheet";
 import { BackButton } from "@/components/BackButton";
@@ -18,7 +21,6 @@ import { useAuth } from "@/contexts/AuthContext";
 import {
   fetchChatHistory,
   fetchChatUsage,
-  resolveCategoryByAiName,
   sendAiChatTurn,
 } from "@/hooks/aiChatTransport";
 import {
@@ -27,14 +29,18 @@ import {
 } from "@/types/ai";
 
 import { useAIChatShellStore } from "@/stores/aiChatShellStore";
-import type { BudgetBucket, BudgetCategory, Debt } from "@/types/budget";
+import type { AIActionStatus } from "@/types/ai";
+import type { BudgetCategory, Debt } from "@/types/budget";
+import { type AIActionHandlers, confirmAIAction, isActionSaved, planAIAction, setAIActionStatus, settleAIAction } from "@/utils/aiActions";
+import { finishReply } from "@/utils/aiChatReply";
 import { analytics } from "@/utils/analytics";
+import { getAIErrorCategory } from "@/utils/aiSuggestionError";
 import { getStoredAuthData, refreshStoredSession } from "@/utils/auth";
 import { supabase, supabasePublicKey } from "@/utils/supabase";
 import { uuidv4 } from "@/utils/uuid";
 import * as Clipboard from "expo-clipboard";
 import * as Haptics from "expo-haptics";
-import { useFocusEffect } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import React, {
   useCallback,
   useEffect,
@@ -51,6 +57,7 @@ import {
   View,
   Text,
   type ViewStyle,
+  useWindowDimensions,
 } from "react-native";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import { Pressable } from "@/components/PlatformPressable";
@@ -72,7 +79,6 @@ const chatHeaderStyles = StyleSheet.create({
   actionTrigger: { minWidth: 44, minHeight: 44, alignItems: "center", justifyContent: "center" },
 });
 
-const FAB_AVATAR = require("@/assets/images/my-notion-face-transparent.png");
 
 const userBubbleShadow = Platform.select<ViewStyle>({
   ios: {
@@ -84,36 +90,16 @@ const userBubbleShadow = Platform.select<ViewStyle>({
   android: { elevation: 8 },
 });
 
-function parseOccurredAt(iso?: string): Date {
-  const t = Date.parse(String(iso ?? ""));
-  return Number.isFinite(t) ? new Date(t) : new Date();
-}
-
 export interface AIUnifiedChatPanelProps {
   userId: string | null | undefined;
   timezone: string;
   categories: BudgetCategory[];
-  activeCycleId: string | null;
+  /** The active cycle's current split; null when there is no budget yet. */
+  split: { needsPct: number; wantsPct: number; savingsPct: number } | null;
   healthScore?: { score: number } | null;
   contextType?: "budget" | "debt" | "sme";
-  // Budget Actions
-  addTransaction: (params: {
-    bucket: BudgetBucket;
-    categoryId?: string | null;
-    amount: number;
-    note?: string;
-    occurredAt?: Date;
-  }) => Promise<{ wouldExceedNeeds?: boolean } | void>;
-  updateCategoryLimit: (id: string, limit: number) => Promise<void>;
-  addCategory: (params: { name: string; bucket: BudgetBucket; limitAmount: number }) => Promise<void>;
-  updateCycleAllocation: (
-    id: string,
-    alloc: { needsPct: number; wantsPct: number; savingsPct: number },
-    opts: { reallocationReason: string },
-  ) => Promise<void>;
-  // Debt Actions
-  recordDebtPayment?: (debtId: string, amount: number) => Promise<void>;
-  createDebt?: (params: any) => Promise<void>;
+  /** How confirmed proposals are saved. Leave out in a chat that cannot change anything. */
+  actions?: AIActionHandlers;
   debts?: Debt[];
   debtToIncomeRatio?: number;
 
@@ -127,13 +113,9 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
     userId,
     timezone,
     categories,
-    activeCycleId,
+    split,
     healthScore,
-    addTransaction,
-    updateCategoryLimit,
-    addCategory,
-    updateCycleAllocation,
-    recordDebtPayment,
+    actions,
     debts,
     debtToIncomeRatio,
     onClose,
@@ -144,6 +126,9 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
 
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const { width: windowWidth } = useWindowDimensions();
+  const aiAssistant = useFeatureIntro("ai-assistant", userId);
   const abortRef = useRef<AbortController | null>(null);
 
   const budgetSessionId = useAIChatShellStore((s) => s.sessionId);
@@ -252,7 +237,6 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
     () => ({
       _id: AI_ID,
       name: "AI",
-      avatar: FAB_AVATAR,
     }),
     [],
   );
@@ -349,10 +333,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
               m._id === assistantId
                 ? ({
                   ...m,
-                  text:
-                    structured?.type === "text"
-                      ? structured.text
-                      : streamed || String(m.text ?? ""),
+                  ...finishReply(structured, streamed),
                   structured: structured ?? undefined,
                 } as BudgetGiftedMessage)
                 : m,
@@ -381,9 +362,10 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
               m._id === assistantId
                 ? {
                   ...m,
+                  failed: !streamed && !stopped && !consentRequired,
                   text:
                     streamed || (stopped ? "Stopped." : consentRequired
-                      ? "AI assistance is off. Open Profile → AI privacy and choose whether to enable it."
+                      ? "AI assistance is off. You can turn it on in Profile → AI and memory."
                       : `I'm having trouble connecting right now. Please try again in a moment.`),
                 }
                 : m,
@@ -398,7 +380,6 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
       }
     },
     [
-      activeCycleId,
       aiBubble,
       anonKey,
       giftedUser,
@@ -441,151 +422,108 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
     setActionTarget(message);
   }, []);
 
+  // Finish what an earlier visit saved but could not mark as applied.
+  const settling = useRef(new Set<string>());
+  useEffect(() => {
+    if (!actions) return;
+    for (const { structured } of messages) {
+      if (structured?.type !== "action" || structured.status !== "applying" || !structured.actionId) continue;
+      if (settling.current.has(structured.actionId) || !isActionSaved(structured, actions)) continue;
+      settling.current.add(structured.actionId);
+      void settleAIAction(structured.actionId, "applied").catch(() => undefined);
+    }
+  }, [messages, actions]);
+
+  const actionsInProgress = useRef(new Set<IMessage["_id"]>());
+  /** Undo lasts while this chat is open; afterwards the change can be edited on its own screen. */
+  const undoActions = useRef(new Map<IMessage["_id"], () => Promise<void>>());
+
   const renderBubble = useCallback(
     (bubbleProps: BubbleProps<BudgetGiftedMessage>): ReactElement => {
       const current = bubbleProps.currentMessage;
       const isUser = current.user._id === USER_ID;
 
-      const cancelAction = async () => {
-        const newStructured =
-          current.structured?.type === "action"
-            ? { ...current.structured, status: "skipped" as const }
-            : current.structured;
-
-        setMessages((prev) =>
-          prev.map((m) =>
-            m._id === current._id
-              ? ({
-                ...m,
-                structured: newStructured,
-              } as BudgetGiftedMessage)
-              : m,
-          ),
-        );
-
-        if (newStructured && supabase) {
-          try {
-            await supabase
-              .from("ai_chat_history")
-              .update({ content: JSON.stringify(newStructured) })
-              .eq("id", current._id);
-          } catch (e) {
-            console.error("Failed to persist skip:", e);
-          }
+      // Older chats can hold payoff comparisons, which are answers with nothing to confirm.
+      const proposal = current.structured?.type === "action" && current.structured.action !== "suggest_payoff_strategy"
+        ? current.structured
+        : null;
+      const plan = !proposal
+        ? null
+        : actions
+          ? planAIAction(proposal, { categories, debts: debts ?? [], split })
+          : { error: "I can't make changes from this chat." };
+      // Saved, but the app was closed before it could be marked as applied.
+      const shown = proposal?.status === "applying" && actions && isActionSaved(proposal, actions)
+        ? { ...proposal, status: "applied" as const } : proposal;
+      const showStatus = (status: AIActionStatus) =>
+        setMessages((prev) => prev.map((m) =>
+          m._id === current._id && m.structured?.type === "action"
+            ? { ...m, structured: { ...m.structured, status } }
+            : m,
+        ));
+      /** Runs one step at a time per proposal, so a second tap does nothing. */
+      const once = async (work: () => Promise<void>) => {
+        if (actionsInProgress.current.has(current._id)) return;
+        actionsInProgress.current.add(current._id);
+        try {
+          await work();
+        } finally {
+          actionsInProgress.current.delete(current._id);
         }
       };
 
-      const confirmAction = async () => {
-        if (current.structured?.type !== "action") return;
-        const { action, payload } = current.structured;
+      const cancelAction = () => once(async () => {
+        if (!proposal) return;
+        showStatus("skipped");
+        analytics.aiActionCancelled({ action: proposal.action });
+        // Skipping saves nothing, so a failure here only means the card may be offered again.
+        if (proposal.actionId) await setAIActionStatus(proposal.actionId, "skipped").catch(() => undefined);
+      });
 
-        try {
-          if (action === "bulk_create_transactions") {
-            type Row = { cat?: string; qty?: number; amt?: number; date?: string };
-            const raw = payload.transactions;
-            const rows: Row[] = Array.isArray(raw) ? raw : [];
-            for (const row of rows) {
-              const catMatch = resolveCategoryByAiName(
-                String(row.cat ?? ""),
-                categories,
-              );
-              if (!catMatch) continue;
-              const qty = Math.max(1, Math.floor(Number(row.qty) || 1));
-              const amt = Math.max(0, Number(row.amt) || 0);
-              const when = parseOccurredAt(String(row.date));
-              for (let j = 0; j < qty; j++) {
-                await addTransaction({
-                  bucket: catMatch.bucket,
-                  categoryId: catMatch.id,
-                  amount: amt,
-                  occurredAt: when,
-                  note: "AI bulk log",
-                });
-              }
-            }
-          } else if (action === "update_category_limit") {
-            const catId = String(payload.category_id || "");
-            const limit = Number(payload.new_limit || 0);
-            if (catId && !isNaN(limit)) {
-              await updateCategoryLimit(catId, limit);
-            }
-          } else if (action === "create_category") {
-            const name = String(payload.name || "");
-            const bucket = (payload.bucket as BudgetBucket) || "wants";
-            const limit = Number(payload.limit_amount || 0);
-            if (name) {
-              await addCategory({ name, bucket, limitAmount: limit });
-            }
-          } else if (action === "reallocate_budget") {
-            const cycleId = activeCycleId;
-            if (!cycleId) return;
-            const parsePct = (val: any) => {
-              if (typeof val === "string") val = val.replace(/%/g, "");
-              const n = Number(val);
-              if (isNaN(n)) return 0;
-              return n > 1 ? n / 100 : n;
-            };
-            const needs = parsePct(payload.needs_pct);
-            const wants = parsePct(payload.wants_pct);
-            const savings = parsePct(payload.savings_pct);
-            if (!isNaN(needs) && !isNaN(wants) && !isNaN(savings)) {
-              await updateCycleAllocation(
-                cycleId,
-                { needsPct: needs, wantsPct: wants, savingsPct: savings },
-                { reallocationReason: "AI suggested reallocation" },
-              );
-            }
-          } else if (action === "record_debt_payment") {
-            const debtId = String(payload.debt_id || "");
-            const amt = Number(payload.amount || 0);
-            if (debtId && amt > 0 && recordDebtPayment) {
-              await recordDebtPayment(debtId, amt);
-            }
-          }
-          const newStructured =
-            current.structured?.type === "action"
-              ? { ...current.structured, status: "applied" as const }
-              : current.structured;
-
-          setMessages((prev) =>
-            prev.map((m) =>
-              m._id === current._id
-                ? ({
-                  ...m,
-                  structured: newStructured,
-                } as BudgetGiftedMessage)
-                : m,
-            ),
-          );
-
-          if (newStructured && supabase) {
-            try {
-              await supabase
-                .from("ai_chat_history")
-                .update({ content: JSON.stringify(newStructured) })
-                .eq("id", current._id);
-            } catch (e) {
-              console.error("Failed to persist apply:", e);
-            }
-          }
-
-          void Haptics.notificationAsync(
-            Haptics.NotificationFeedbackType.Success,
-          ).catch(() => undefined);
-          analytics.aiActionConfirmed({ action });
-        } catch (e) {
-          console.error("Action failed:", e);
-          Alert.alert("Action Failed", "Something went wrong while performing this action.");
-          void cancelAction();
-          analytics.aiActionFailed({ action });
+      const confirmAction = () => once(async () => {
+        if (!proposal || !plan || "error" in plan || !actions) return;
+        if (!proposal.actionId) {
+          Alert.alert("This suggestion has expired", "Nothing was changed. Ask me again and I'll make a new one.");
           return;
         }
-      };
+        const result = await confirmAIAction({ ...proposal, actionId: proposal.actionId }, plan, actions);
+        if (result.outcome === "handled") {
+          if (result.status === "applying") {
+            Alert.alert("Already being saved", "You confirmed this on another phone. It will show here once that phone has saved it.");
+          } else showStatus(result.status);
+          return;
+        }
+        if (result.outcome === "failed") {
+          if (result.reason === "save") {
+            console.error("AI action failed:", getAIErrorCategory(result.error));
+            analytics.aiActionFailed({ action: proposal.action });
+          }
+          Alert.alert("Not saved", {
+            missing: "Nothing was changed, because this suggestion wasn't stored. Ask me again and I'll make a new one.",
+            offline: "I couldn't reach CediWise, so nothing was changed. Check your connection and try again.",
+            save: "Nothing was changed. Please try again.",
+          }[result.reason]);
+          return;
+        }
+        if (result.undo) undoActions.current.set(current._id, result.undo);
+        showStatus("applied");
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => undefined);
+        analytics.aiActionConfirmed({ action: proposal.action });
+      });
 
-      const isSkipped =
-        current.structured?.type === "action" &&
-        (current.structured.status === "skipped" ||
-          current.structured.status === "applied");
+      const undoAction = () => once(async () => {
+        const undo = undoActions.current.get(current._id);
+        if (!undo || !proposal) return;
+        try {
+          await undo();
+        } catch (e) {
+          Alert.alert("Couldn't undo", e instanceof Error && e.message ? e.message : "Please try again.");
+          return;
+        }
+        undoActions.current.delete(current._id);
+        showStatus("undone");
+        if (proposal.actionId) await settleAIAction(proposal.actionId, "undone").catch(() => undefined);
+      });
 
       return (
         <View style={{ marginBottom: chatTheme.messageRowGap, flexShrink: 1 }}>
@@ -625,22 +563,15 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
               },
             }}
           />
-          {!isUser && current.structured?.type === "action" ? (
-            <View style={{ paddingLeft: 0, paddingRight: 14, width: "100%" }}>
+          {!isUser && shown && plan ? (
+            <View style={{ paddingRight: 14, width: Math.min(windowWidth - 48, 480) }}>
               <AIActionCard
-                message={current.structured}
-                categories={categories}
-                debts={debts}
+                message={shown}
+                plan={plan}
+                canUndo={undoActions.current.has(current._id)}
                 onConfirm={confirmAction}
-                isSkipped={isSkipped}
-                onCancel={() => {
-                  const act =
-                    current.structured?.type === "action"
-                      ? current.structured.action
-                      : "";
-                  void cancelAction();
-                  analytics.aiActionCancelled({ action: act });
-                }}
+                onCancel={cancelAction}
+                onUndo={undoAction}
               />
             </View>
           ) : null}
@@ -648,15 +579,11 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
       );
     },
     [
-      addTransaction,
+      actions,
       categories,
-      addCategory,
-      updateCategoryLimit,
-      updateCycleAllocation,
-      recordDebtPayment,
-      activeCycleId,
       debts,
-      handleBubbleLongPress,
+      split,
+      windowWidth,
     ],
   );
 
@@ -704,6 +631,7 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
 
   return (
     <>
+      <FeatureIntroSheet intro={FEATURE_INTROS["ai-assistant"]} isOpen={aiAssistant.isOpen} onOpenChange={aiAssistant.onOpenChange} />
       <StandardHeader
         title={contextType === "debt" ? "Debt Assistant" : contextType === "sme" ? "SME Assistant" : "CediWise AI"}
         centered
@@ -753,8 +681,21 @@ export function AIUnifiedChatPanel(props: AIUnifiedChatPanelProps) {
           giftedUser={giftedUser as IMessage["user"]}
           topChromeHeight={topChromeHeight}
           chipOptions={[]}
-          welcomeTitle="CediWise AI"
-          welcomeSubtitle={contextType === 'debt' ? "Ask about paying off debt faster." : contextType === 'sme' ? "Ask about your sales, expenses, profit or VAT." : "Ask about your budget or spending."}
+          welcomeTitle="Hi, I'm Kwadwo"
+          welcomeSubtitle={contextType === 'debt' ? "I'm your CediWise AI. Ask me about paying off debt faster." : contextType === 'sme' ? "I'm your CediWise AI. Ask me about your sales, expenses, profit or VAT." : "I'm your CediWise AI. Ask me about your budget or spending."}
+          welcomeFooter={
+            <Pressable
+              onPress={() => router.push("/profile/ai-privacy" as never)}
+              accessibilityRole="link"
+              className="min-h-[44px] px-7 justify-center">
+              <Text style={{ color: "#94a3b8", fontSize: 13, lineHeight: 19, textAlign: "center" }}>
+                {contextType === "sme"
+                  ? "AI is on. It uses your business records and what you tell it. "
+                  : "AI is on. It uses your budget and what you tell it. "}
+                <Text style={{ color: "#6ee7b7", fontWeight: "600" }}>AI and memory settings</Text>
+              </Text>
+            </Pressable>
+          }
           onSendPlain={(t) => {
             void runSend(t);
           }}

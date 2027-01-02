@@ -24,10 +24,8 @@ import { checkCategoryLimitImpact } from "../../../utils/allocationExceeded";
 import {
   applyRebalancePreview,
   buildRebalancePreview,
-  mergeAIRebalancePreview,
   type RebalancePreview,
 } from "../../../utils/budgetRebalance";
-import { fetchAIRebalancePlan } from "../../../utils/fetchAIRebalancePlan";
 import {
   trackBudgetOverNetAcknowledged,
   trackBudgetReconcileApplied,
@@ -58,6 +56,9 @@ import {
   type CycleDeficitResolutionChoice,
 } from "../../../utils/cycleDeficit";
 import { computeGhanaTax2026Monthly } from "../../../utils/ghanaTax";
+import { planningIncomeSources } from "../../../utils/cycleIncome";
+import { getMonthlyNetIncome } from "../../../utils/incomeCalculations";
+import { useVariableMonths } from "../../../hooks/useVariableIncome";
 import {
   analyzeAndSuggestReallocation,
   type ReallocationSuggestion,
@@ -67,6 +68,7 @@ import {
   type SpendingInsight,
 } from "../../../utils/spendingPatterns";
 import { computeBudgetScore } from "../../../utils/budgetScore";
+import { budgetSummaryLine } from "../../../utils/budgetSummaryLine";
 import {
   getActiveTaxConfig,
   subscribeTaxConfig,
@@ -98,6 +100,8 @@ export function useBudgetScreenState() {
     updateIncomeSource,
     deleteIncomeSource,
     addTransaction,
+    addTransactions,
+    deleteTransaction,
     submitBatchTransactions,
     addCategory,
     deleteCategory,
@@ -105,6 +109,7 @@ export function useBudgetScreenState() {
     updateCategoryLimit,
     updateCycleDay,
     updateCycleAllocation,
+    updateVariableMonth,
     updateBudgetEngineMode,
     updateBudgetEnforcement,
     resetBudget,
@@ -324,6 +329,8 @@ export function useBudgetScreenState() {
     return sorted[1] ?? null;
   }, [state?.cycles]);
 
+  const { months: variableMonths } = useVariableMonths(state);
+
   const reallocationSuggestion = useMemo((): ReallocationSuggestion | null => {
     if (!shouldShowBudgetEngineRecommendations(budgetEngineMode)) {
       return null;
@@ -341,6 +348,11 @@ export function useBudgetScreenState() {
     if (activeCycle?.reallocationApplied) {
       return null;
     }
+    // Compare last month's spending with the money it really had, when pay varies or has just changed.
+    const previousIncome = previousCycle.incomeMode === "variable"
+      ? variableMonths.find((month) => month.id === previousCycle.id)?.cycleIncome ?? 0
+      : activeCycle?.incomeMode === "variable" ? getMonthlyNetIncome(state?.incomeSources ?? [], taxConfig ?? undefined) : null;
+    if (previousIncome !== null && previousIncome <= 0) return null;
     const suggestion = analyzeAndSuggestReallocation(
       previousCycle,
       aggregate.value.categories.map((category, index) => ({
@@ -354,8 +366,8 @@ export function useBudgetScreenState() {
         createdAt: previousCycle.endDate,
         source: "manual",
       })) satisfies BudgetTransaction[],
-      totals.monthlyNetIncome,
-      totals.disposableIncome,
+      previousIncome ?? totals.monthlyNetIncome,
+      previousIncome ?? totals.disposableIncome,
     );
     return suggestion.shouldReallocate ? suggestion : null;
   }, [
@@ -366,11 +378,20 @@ export function useBudgetScreenState() {
     pendingCount,
     user?.id,
     activeCycle?.reallocationApplied,
+    activeCycle?.incomeMode,
+    variableMonths,
+    state?.incomeSources,
+    taxConfig,
     budgetEngineMode,
   ]);
 
   const cycleIsSet = !!state?.prefs?.paydayDay && !!activeCycleId;
-  const hasIncomeSources = (state?.incomeSources?.length ?? 0) > 0;
+  /** What this month is planned around: income sources, or the monthly budget when pay varies. */
+  const planSources = useMemo(
+    () => planningIncomeSources(state?.incomeSources ?? [], activeCycle),
+    [state?.incomeSources, activeCycle],
+  );
+  const hasIncomeSources = planSources.length > 0;
   // ─── Active Cycle: Check if the cycle has ended: "endDate + "T23:59:59" means 11:59:59 PM of the end date" ─────────────────────────────────────
   const cycleHasEnded =
     !!activeCycle && isCycleEnded(activeCycle.endDate);
@@ -409,13 +430,13 @@ export function useBudgetScreenState() {
   }, [activeCycleId, state]);
 
   const planValidation = useMemo(() => {
-    if (!activeCycle || !state?.incomeSources?.length) return null;
+    if (!activeCycle || !planSources.length) return null;
     return validateBudgetPlan({
       cycle: activeCycle,
       categories: cycleCategories,
-      incomeSources: state.incomeSources,
+      incomeSources: planSources,
     });
-  }, [activeCycle, cycleCategories, state?.incomeSources]);
+  }, [activeCycle, cycleCategories, planSources]);
 
   const rebalanceContext = useMemo(() => {
     const spentByCategoryId: Record<string, number> = {};
@@ -473,7 +494,6 @@ export function useBudgetScreenState() {
   const [rebalancePreview, setRebalancePreview] = useState<RebalancePreview | null>(
     null,
   );
-  const [rebalanceLoading, setRebalanceLoading] = useState(false);
 
   const isSurvivalMode = useMemo(
     () => planValidation?.violations.some((v) => v.type === "L4") ?? false,
@@ -505,7 +525,7 @@ export function useBudgetScreenState() {
   );
 
   const nwsAdjustPreview = useMemo(() => {
-    if (!activeCycle || !state?.incomeSources?.length) return null;
+    if (!activeCycle || !planSources.length) return null;
     return buildNwsAdjustPreview({
       cycle: activeCycle,
       proposed: {
@@ -514,9 +534,9 @@ export function useBudgetScreenState() {
         savingsPct: activeCycle.savingsPct,
       },
       categories: cycleCategories,
-      incomeSources: state.incomeSources,
+      incomeSources: planSources,
     });
-  }, [activeCycle, cycleCategories, state?.incomeSources]);
+  }, [activeCycle, cycleCategories, planSources]);
 
   const showUnassignedNudge = false;
 
@@ -662,8 +682,15 @@ export function useBudgetScreenState() {
       transactions: (state?.transactions ?? []).filter((t) => t.cycleId === activeCycle.id),
       cycleStartDate: activeCycle.startDate,
       cycleEndDate: activeCycle.endDate,
+      until: activeCycle.incomeMode === "variable" ? "the end of your budget month" : undefined,
     });
   }, [activeCycle, totals, state?.historyCoverage, state?.transactions]);
+
+  const budgetSummary = useMemo(() => {
+    const coverage = state?.historyCoverage;
+    if (!activeCycle || coverage?.state !== "complete" || !(coverage.windowStart <= activeCycle.startDate)) return null;
+    return budgetSummaryLine(cycleCategories, (state?.transactions ?? []).filter((t) => t.cycleId === activeCycle.id));
+  }, [activeCycle, cycleCategories, state?.historyCoverage, state?.transactions]);
 
   const needsOverLimitFor = useMemo(() => {
     if (!state || !activeCycleId) return () => false;
@@ -814,7 +841,7 @@ export function useBudgetScreenState() {
       const result = checkCategoryLimitImpact({
         cycle: activeCycle,
         categories: state.categories,
-        incomeSources: state.incomeSources,
+        incomeSources: planSources,
         bucket: params.bucket,
         newLimit: params.limitAmount ?? 0,
         categoryId: undefined,
@@ -828,7 +855,7 @@ export function useBudgetScreenState() {
       setPendingCategoryAction({ type: "add", params });
       setShowAllocationExceededModal(true);
     },
-    [activeCycle, state?.categories, state?.incomeSources, addCategory],
+    [activeCycle, state?.categories, planSources, addCategory],
   );
 
   const handleUpdateCategoryLimit = useCallback(
@@ -849,7 +876,7 @@ export function useBudgetScreenState() {
       const result = checkCategoryLimitImpact({
         cycle: activeCycle,
         categories: state.categories,
-        incomeSources: state.incomeSources,
+        incomeSources: planSources,
         bucket: category.bucket,
         newLimit: nextLimit,
         categoryId: id,
@@ -864,7 +891,7 @@ export function useBudgetScreenState() {
       setPendingCategoryAction({ type: "update", id, nextLimit, icon });
       setShowAllocationExceededModal(true);
     },
-    [activeCycle, state?.categories, state?.incomeSources, updateCategoryLimit],
+    [activeCycle, state?.categories, planSources, updateCategoryLimit],
   );
 
   const proceedPendingCategoryAction = useCallback(async () => {
@@ -1007,46 +1034,10 @@ export function useBudgetScreenState() {
     await reload();
   }, [cycleCategories, deleteCategory, rebalancePreview, reload, updateCategoryLimit]);
 
-  const handleBalanceForMe = useCallback(async () => {
+  const handleBalanceForMe = useCallback(() => {
     if (!planValidation || !user?.id || !activeCycleAggregateExact) return;
-    setRebalanceLoading(true);
-    try {
-      let preview = buildRebalancePreview(
-        cycleCategories,
-        planValidation,
-        rebalanceContext,
-      );
-
-      const ai = await fetchAIRebalancePlan({
-        categories: cycleCategories,
-        validation: planValidation,
-        context: rebalanceContext,
-        lockedCategoryIds: preview.lockedCategoryIds,
-        proposedByCategoryId: preview.proposedByCategoryId,
-        mergeIntoWinner: preview.mergeIntoWinner,
-      });
-
-      if (ai) {
-        preview = mergeAIRebalancePreview(
-          cycleCategories,
-          preview,
-          ai,
-          preview.lockedCategoryIds,
-        );
-      } else if (preview.totalAfter > preview.takeHome + 0.01) {
-        preview = {
-          ...preview,
-          note:
-            (preview.note ? preview.note + " " : "") +
-            "AI refinement unavailable — showing weighted plan from your recurring bills.",
-        };
-      }
-
-      setRebalancePreview(preview);
-      setShowRebalancePreview(true);
-    } finally {
-      setRebalanceLoading(false);
-    }
+    setRebalancePreview(buildRebalancePreview(cycleCategories, planValidation, rebalanceContext));
+    setShowRebalancePreview(true);
   }, [
     cycleCategories,
     planValidation,
@@ -1159,8 +1150,9 @@ export function useBudgetScreenState() {
       const deficit = computeCycleDeficit({
         cycleId: activeCycle.id,
         transactions,
-        monthlyNetIncome: totals.monthlyNetIncome,
-        budgetBaseline: totals.disposableIncome,
+        // With varying pay, spending money kept from earlier months is not overspending.
+        monthlyNetIncome: totals.variableMonth?.available ?? totals.monthlyNetIncome,
+        budgetBaseline: totals.variableMonth?.available ?? totals.disposableIncome,
       });
       if (deficit) {
         const existing = await getResolutionForCycle(user.id, activeCycle.id);
@@ -1182,7 +1174,8 @@ export function useBudgetScreenState() {
       await reload();
       return;
     }
-    if (budgetEngineMode === "auto_apply_safe_rules") {
+    // With nothing logged the whole salary looks unspent, so ask before saving it.
+    if (budgetEngineMode === "auto_apply_safe_rules" && aggregate?.status !== "empty") {
       await autoApplyRollover(preview);
       return;
     }
@@ -1329,12 +1322,15 @@ export function useBudgetScreenState() {
       updateIncomeSource,
       deleteIncomeSource,
       addTransaction,
+      addTransactions,
+      deleteTransaction,
       submitBatchTransactions,
       addCategory,
       deleteCategory,
       deleteCategories,
       updateCategoryLimit,
       updateCycleAllocation,
+      updateVariableMonth,
       updateBudgetEngineMode,
       updateBudgetEnforcement,
       updateCycleDay,
@@ -1400,6 +1396,7 @@ export function useBudgetScreenState() {
       spendingInsightsLoading,
       advisorRecommendations,
       budgetHealthScore,
+      budgetSummary,
       pendingRollover,
       setPendingRollover,
     },
@@ -1444,7 +1441,6 @@ export function useBudgetScreenState() {
       showRebalancePreview,
       setShowRebalancePreview,
       rebalancePreview,
-      rebalanceLoading,
       handleApplyRebalance,
       handleBalanceForMe,
       handleDismissReconcileSheet,

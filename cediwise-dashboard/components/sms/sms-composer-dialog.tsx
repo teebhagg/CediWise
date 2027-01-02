@@ -25,7 +25,7 @@ import type {
   SmsRecipientInput,
   SmsSource,
 } from "@/lib/actions/sms";
-import { queueSmsCampaign } from "@/lib/actions/sms";
+import { queueSmsCampaign, resumeSmsCampaign } from "@/lib/actions/sms";
 import {
   getRemainingChars,
   getSegmentCount,
@@ -67,6 +67,8 @@ export function SmsComposerDialog({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [progress, setProgress] = useState<string | null>(null);
 
   function applyTemplate(key: SmsTemplateKey) {
     setTemplateKey(key);
@@ -92,7 +94,13 @@ export function SmsComposerDialog({
       return;
     }
 
+    if (recipients.length > 1 && !confirming) {
+      setConfirming(true);
+      return;
+    }
+
     setLoading(true);
+    let created = false;
     try {
       const result = await queueSmsCampaign({
         templateKey,
@@ -102,27 +110,53 @@ export function SmsComposerDialog({
         source,
       });
 
-      const failedPart =
-        result.failureCount > 0
-          ? ` (${result.failureCount} failed)`
-          : "";
-      setSuccess(
-        `Queued ${result.queued} SMS. ${result.successCount} sent${failedPart}.`
-      );
+      created = true;
+      if (result.stopped) throw new Error("Sending stopped");
+
+      let { successCount, failureCount, remaining } = result;
+      while (remaining > 0) {
+        setProgress(`Processed ${result.queued - remaining} of ${result.queued}. Keep this open.`);
+        const next = await resumeSmsCampaign(result.campaignId);
+        const stalled = next.remaining >= remaining;
+        ({ successCount, failureCount, remaining } = next);
+        if (stalled) break;
+      }
+
+      const problems = [
+        failureCount > 0 ? `${failureCount} failed` : null,
+        remaining > 0 ? `${remaining} still waiting` : null,
+      ].filter(Boolean).join(", ");
+      setSuccess(`${successCount} of ${result.queued} SMS sent${problems ? ` (${problems})` : ""}.`);
       router.refresh();
       onSent?.();
-      setTimeout(() => setOpen(false), 1500);
     } catch (submitError) {
-      setError(
-        submitError instanceof Error ? submitError.message : "Failed to queue SMS campaign."
-      );
+      // Once the campaign exists, sending again here would message people twice.
+      if (created) {
+        setSuccess("Sending stopped part-way. Continue it from the SMS page.");
+        router.refresh();
+      } else {
+        setError(
+          submitError instanceof Error ? submitError.message : "Failed to queue SMS campaign."
+        );
+      }
     } finally {
       setLoading(false);
+      setConfirming(false);
+      setProgress(null);
     }
   }
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (loading) return;
+        setOpen(nextOpen);
+        setConfirming(false);
+        setError(null);
+        setSuccess(null);
+      }}
+    >
       <DialogTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
         {triggerLabel}
       </DialogTrigger>
@@ -133,8 +167,6 @@ export function SmsComposerDialog({
         </DialogHeader>
 
         <form className="space-y-4" onSubmit={handleSubmit}>
-          {error ? <FieldError>{error}</FieldError> : null}
-          {success ? <p className="text-sm text-emerald-600">{success}</p> : null}
 
           <FieldGroup>
             <Field>
@@ -218,10 +250,28 @@ export function SmsComposerDialog({
             ) : null}
           </FieldGroup>
 
+          {error ? <FieldError>{error}</FieldError> : null}
+          {success ? <p role="status" className="text-sm font-medium">{success}</p> : null}
+          {progress ? <p role="status" className="text-sm text-muted-foreground">{progress}</p> : null}
+          {confirming && !loading ? (
+            <p role="alert" className="text-sm font-medium">
+              Send this to {recipients.length} people? That is about {recipients.length * segmentCount} billed
+              SMS, and long names can add more.
+            </p>
+          ) : null}
           <DialogFooter>
-            <Button type="submit" disabled={loading || isOverLimit}>
-              {loading ? "Sending..." : "Send SMS"}
-            </Button>
+            {success ? (
+              <Button type="button" onClick={() => { setOpen(false); setSuccess(null); }}>Done</Button>
+            ) : (
+              <>
+                {confirming && !loading ? (
+                  <Button type="button" variant="outline" onClick={() => setConfirming(false)}>Back</Button>
+                ) : null}
+                <Button type="submit" disabled={loading || isOverLimit}>
+                  {loading ? "Sending…" : confirming ? "Confirm and send" : "Send SMS"}
+                </Button>
+              </>
+            )}
           </DialogFooter>
         </form>
       </DialogContent>

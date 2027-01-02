@@ -46,3 +46,11 @@ export function trackBudgetOverNetAcknowledged(params: {
 export function trackBudgetUnassignedSlack(params: { amount: number }) {
   getPostHogOptional()?.capture("budget_unassigned_slack", params);
 }
+
+export function trackAutopilotChanged(params: { on: boolean }) {
+  getPostHogOptional()?.capture("budget_autopilot_changed", params);
+}
+
+export function trackAutopilotOffer(params: { action: "opened" | "dismissed" }) {
+  getPostHogOptional()?.capture("budget_autopilot_offer", params);
+}

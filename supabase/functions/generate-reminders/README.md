@@ -58,8 +58,8 @@ During rollout, if `CRON_SECRET` is unset, the function falls back to accepting 
 
 1. Validates `x-internal-service-token` against `CRON_SECRET` (or service role key during rollout)
 2. Paginates profiles opted in to `N-REMINDER`
-3. Skips users who already have both Monday and Thursday rows for the current ISO week
-4. Calls Groq with budget context to generate Monday + Thursday messages
+3. Skips users who already have both Monday and Thursday rows for the coming ISO week
+4. Sends Groq up to three topic lines, with no amounts, and drops any message that contains a number
 5. Upserts into `scheduled_reminders` with unique `(user_id, week_label, scheduled_day)`
 6. Mobile app schedules two fixed local notifications (Monday and Thursday, 20:00)
 

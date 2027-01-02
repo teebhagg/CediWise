@@ -1,10 +1,12 @@
 import type { LessonSection } from "@/types/literacy";
-import { resolveCtaRoute } from "@/utils/literacyCtaRoutes";
+import { useAppToast } from "@/hooks/useAppToast";
+import { getCtaCopy, resolveCtaRoute } from "@/utils/literacyCtaRoutes";
 import * as Haptics from "expo-haptics";
 import { router } from "expo-router";
-import { ArrowRight, Calculator, PiggyBank, TrendingUp, Wallet } from "lucide-react-native";
+import { Calculator, ChevronRight, ExternalLink, Globe, PiggyBank, TrendingUp, Wallet } from "lucide-react-native";
 import React, { useCallback } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Linking, StyleSheet, Text, View } from "react-native";
+import { Card } from "@/components/Card";
 import { Pressable } from "@/components/PlatformPressable";
 
 type CtaSection = Extract<LessonSection, { type: "cta_link" }>;
@@ -13,85 +15,58 @@ type CtaLinkSectionProps = {
   section: CtaSection;
 };
 
-function getCtaIcon(destination: string) {
-  if (destination.includes("budget")) return Wallet;
-  if (destination.includes("savings")) return PiggyBank;
-  if (destination.includes("tbill") || destination.includes("invest")) return TrendingUp;
-  return Calculator;
+function CtaIcon({ destination, isWeb }: { destination: string; isWeb: boolean }) {
+  const icon = { size: 22, color: "#34D399" };
+  if (isWeb) return <Globe {...icon} />;
+  if (destination.includes("budget")) return <Wallet {...icon} />;
+  if (destination.includes("savings") || destination.includes("retirement")) return <PiggyBank {...icon} />;
+  if (destination.includes("tbill") || destination.includes("invest")) return <TrendingUp {...icon} />;
+  return <Calculator {...icon} />;
 }
 
 export function CtaLinkSection({ section }: CtaLinkSectionProps) {
-  const Icon = getCtaIcon(section.destination);
-
+  const { showError } = useAppToast();
+  const { label, description } = getCtaCopy(section);
   const route = resolveCtaRoute(section.destination);
+  const isWeb = Boolean(route?.startsWith("http"));
+  const Arrow = isWeb ? ExternalLink : ChevronRight;
 
   const handlePress = useCallback(() => {
     if (!route) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+    if (isWeb) {
+      Linking.openURL(route).catch(() => showError("Couldn’t open the page", "Check your connection and try again."));
+      return;
+    }
     router.push(route as Parameters<typeof router.push>[0]);
-  }, [route]);
+  }, [isWeb, route, showError]);
 
   if (!route) return null;
 
   return (
     <Pressable
       onPress={handlePress}
+      accessibilityRole={isWeb ? "link" : "button"}
+      accessibilityLabel={label}
+      accessibilityHint={isWeb ? `${description ?? ""} Opens in your browser.`.trim() : description}
       style={({ pressed }) => [styles.container, pressed && styles.pressed]}
     >
-      <View style={styles.iconWrap}>
-        <Icon size={22} color="#1B6B3A" />
-      </View>
-      <View style={styles.textWrap}>
-        <Text style={styles.label}>{section.label}</Text>
-        {section.description && (
-          <Text style={styles.description} numberOfLines={2}>
-            {section.description}
-          </Text>
-        )}
-      </View>
-      <ArrowRight size={18} color="#2D9B5A" />
+      <Card tone="accent" className="flex-row items-center gap-4">
+        <CtaIcon destination={section.destination} isWeb={isWeb} />
+        <View style={styles.textWrap}>
+          <Text style={styles.label}>{label}</Text>
+          {description ? <Text style={styles.description}>{description}</Text> : null}
+        </View>
+        <Arrow size={20} color="#94A3B8" />
+      </Card>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    marginVertical: 8,
-    backgroundColor: "rgba(27,107,58,0.15)",
-    borderWidth: 1,
-    borderColor: "rgba(45,155,90,0.35)",
-    borderRadius: 35,
-    paddingHorizontal: 14,
-    paddingVertical: 14,
-  },
-  pressed: {
-    opacity: 0.8,
-  },
-  iconWrap: {
-    width: 40,
-    height: 40,
-    borderRadius: 18,
-    backgroundColor: "rgba(27,107,58,0.25)",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-  },
-  textWrap: {
-    flex: 1,
-    gap: 2,
-  },
-  label: {
-    fontSize: 15,
-    fontFamily: "Figtree-Bold",
-    color: "#86efac",
-  },
-  description: {
-    fontSize: 13,
-    fontFamily: "Figtree-Regular",
-    color: "#94a3b8",
-    lineHeight: 18,
-  },
+  container: { marginVertical: 10 },
+  pressed: { opacity: 0.85, transform: [{ scale: 0.98 }] },
+  textWrap: { flex: 1, gap: 2 },
+  label: { color: "#F1F5F9", fontFamily: "Figtree-Medium", fontSize: 16, lineHeight: 22 },
+  description: { color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 14, lineHeight: 20 },
 });

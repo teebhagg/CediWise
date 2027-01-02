@@ -1,73 +1,25 @@
+import { Card } from "@/components/Card";
 import type { LessonSection } from "@/types/literacy";
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
-import { Surface } from "heroui-native";
-import { Card } from "@/components/Card";
+import { StyleSheet, Text } from "react-native";
+import { LessonText } from "./LessonText";
 
 type ExampleSection = Extract<LessonSection, { type: "example" }>;
 
-type ExampleCardProps = {
-  section: ExampleSection;
-};
-
-export function ExampleCard({ section }: ExampleCardProps) {
+/** `labelled` is false when the heading just above already says "Example". */
+export function ExampleCard({ section, labelled = true }: { section: ExampleSection; labelled?: boolean }) {
   return (
-    <Card tone="warning" padding="none" style={styles.container}>
-      {/* Ghana gold accent strip */}
-      <View style={styles.accentStrip} />
-
-      <View style={styles.body}>
-        <View style={styles.badgeRow}>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>Worked Example</Text>
-          </View>
-        </View>
-
-        <Text style={styles.title}>{section.title}</Text>
-        <Text style={styles.content}>{section.content}</Text>
-      </View>
+    <Card style={styles.card}>
+      {labelled ? <Text style={styles.label}>Example</Text> : null}
+      <Text style={styles.title}>{section.title}</Text>
+      <LessonText style={styles.content}>{section.content}</LessonText>
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { marginVertical: 8, overflow: "hidden", flexDirection: "row" },
-  accentStrip: {
-    width: 4,
-    backgroundColor: "#C9A84C",
-  },
-  body: {
-    flex: 1,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-  },
-  badgeRow: {
-    flexDirection: "row",
-    marginBottom: 8,
-  },
-  badge: {
-    backgroundColor: "rgba(201,168,76,0.2)",
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  badgeText: {
-    fontSize: 10,
-    fontFamily: "Figtree-Bold",
-    color: "#C9A84C",
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  title: {
-    fontSize: 15,
-    fontFamily: "Figtree-Bold",
-    color: "#f1f5f9",
-    marginBottom: 6,
-  },
-  content: {
-    fontSize: 15,
-    lineHeight: 23,
-    fontFamily: "Figtree-Regular",
-    color: "#cbd5e1",
-  },
+  card: { marginVertical: 10 },
+  label: { color: "#94A3B8", fontFamily: "Figtree-Regular", fontSize: 14, lineHeight: 20 },
+  title: { marginTop: 2, marginBottom: 8, color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 17, lineHeight: 24 },
+  content: { color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 16, lineHeight: 25 },
 });

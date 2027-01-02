@@ -74,6 +74,7 @@ declare module "expo-notifications" {
     };
     trigger:
       | null
+      | { type: "date"; date: Date; channelId?: string }
       | {
           hour: number;
           minute: number;

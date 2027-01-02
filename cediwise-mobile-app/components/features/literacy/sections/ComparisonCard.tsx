@@ -1,105 +1,30 @@
+import { Card } from "@/components/Card";
 import type { LessonSection } from "@/types/literacy";
-import { CheckCircle2 } from "lucide-react-native";
 import React from "react";
 import { StyleSheet, Text, View } from "react-native";
-import { Surface } from "heroui-native";
-import { Card } from "@/components/Card";
+import { BulletRow } from "./LessonText";
 
 type ComparisonSection = Extract<LessonSection, { type: "comparison" }>;
 
-type ComparisonCardProps = {
-  section: ComparisonSection;
-};
-
-type ColumnProps = {
-  label: string;
-  points: string[];
-  accent: string;
-  bg: string;
-};
-
-function Column({ label, points, accent, bg }: ColumnProps) {
+/** Stacked, because two columns of sentences are too narrow to read on a phone. */
+export function ComparisonCard({ section }: { section: ComparisonSection }) {
   return (
-    <View style={[styles.column, { backgroundColor: bg, borderColor: accent + "40" }]}>
-      <View style={[styles.columnHeader, { borderBottomColor: accent + "50" }]}>
-        <Text style={[styles.columnLabel, { color: accent }]}>{label}</Text>
-      </View>
-      <View style={styles.pointsList}>
-        {points.map((point, idx) => (
-          <View key={idx} style={styles.pointRow}>
-            <CheckCircle2 size={12} color={accent} style={styles.pointIcon} />
-            <Text style={styles.pointText}>{point}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
-}
-
-export function ComparisonCard({ section }: ComparisonCardProps) {
-  return (
-    <Card padding="none" style={styles.container}>
-      <View style={styles.row}>
-        <Column
-          label={section.left.label}
-          points={section.left.points}
-          accent="#2D9B5A"
-          bg="rgba(45,155,90,0.08)"
-        />
-        <View style={styles.divider} />
-        <Column
-          label={section.right.label}
-          points={section.right.points}
-          accent="#C9A84C"
-          bg="rgba(201,168,76,0.08)"
-        />
-      </View>
+    <Card style={styles.card}>
+      {[section.left, section.right].map((side, index) => (
+        <View key={side.label} style={index > 0 && styles.second}>
+          <Text style={styles.label}>{side.label}</Text>
+          {side.points.map((point) => (
+            <BulletRow key={point} style={styles.point}>{point}</BulletRow>
+          ))}
+        </View>
+      ))}
     </Card>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { marginVertical: 8, overflow: "hidden" },
-  row: {
-    flexDirection: "row",
-  },
-  column: {
-    flex: 1,
-    borderWidth: 0,
-    borderRadius: 0,
-  },
-  columnHeader: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
-  },
-  columnLabel: {
-    fontSize: 13,
-    fontFamily: "Figtree-Bold",
-    textAlign: "center",
-  },
-  pointsList: {
-    padding: 12,
-    gap: 8,
-  },
-  pointRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 6,
-  },
-  pointIcon: {
-    marginTop: 2,
-    flexShrink: 0,
-  },
-  pointText: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: "#cbd5e1",
-    fontFamily: "Figtree-Regular",
-    flex: 1,
-  },
-  divider: {
-    width: 1,
-    backgroundColor: "rgba(71,85,105,0.4)",
-  },
+  card: { marginVertical: 10 },
+  second: { marginTop: 16, paddingTop: 16, borderTopWidth: 1, borderTopColor: "rgba(148,163,184,0.14)" },
+  label: { marginBottom: 6, color: "#F1F5F9", fontFamily: "Figtree-Bold", fontSize: 16, lineHeight: 23 },
+  point: { color: "#CBD5E1", fontFamily: "Figtree-Regular", fontSize: 15, lineHeight: 22 },
 });

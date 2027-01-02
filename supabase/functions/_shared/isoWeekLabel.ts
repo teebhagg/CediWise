@@ -14,3 +14,13 @@ export function getISOWeekLabel(date: Date = new Date()): string {
   );
   return `${isoYear}-W${String(week).padStart(2, "0")}`;
 }
+
+/**
+ * The week a batch of reminders is for. The job runs on Sunday, but its messages are
+ * for the Monday and Thursday that follow, and the app looks them up by that week.
+ */
+export function reminderWeekLabel(now: Date = new Date()): string {
+  const day = new Date(now);
+  if (day.getUTCDay() === 0) day.setUTCDate(day.getUTCDate() + 1);
+  return getISOWeekLabel(day);
+}

@@ -417,12 +417,16 @@ export function buildRecurringCommitmentInsights(params: {
   totalSpentInRange?: number;
   /** Days matching `totalSpentInRange`; recurring is scaled by spentWindowSpanDays/30. */
   spentWindowSpanDays?: number;
+  /** Income is a monthly budget, and `disposableIncome` is the part that has come in. */
+  incomeVaries?: boolean;
 }): RecurringCommitmentInsight[] {
   const {
     monthlyNetIncome,
     totalRecurringMonthly,
+    disposableIncome,
     totalSpentInRange,
     spentWindowSpanDays,
+    incomeVaries = false,
   } = params;
   const items: RecurringCommitmentInsight[] = [];
 
@@ -439,16 +443,17 @@ export function buildRecurringCommitmentInsights(params: {
   }
 
   if (totalRecurringMonthly > 0) {
+    const spendable = incomeVaries ? disposableIncome : monthlyNetIncome;
     const pctOfIncome = (totalRecurringMonthly / monthlyNetIncome) * 100;
     const flexibleAfterLogged =
       typeof totalSpentInRange === 'number' && totalSpentInRange > 0
-        ? Math.max(0, monthlyNetIncome - totalSpentInRange)
-        : monthlyNetIncome;
+        ? Math.max(0, spendable - totalSpentInRange)
+        : spendable;
     items.push({
       id: 'rec-flex',
       title: 'Tracked recurring bills',
       variant: 'info',
-      body: `About ₵${totalRecurringMonthly.toFixed(0)}/mo in recurring commitments (${pctOfIncome.toFixed(0)}% of net). Budget uses full net income; log bills under Expenses when you pay them. Flexible left after logged spend: about ₵${flexibleAfterLogged.toFixed(0)}.`,
+      body: `About ₵${totalRecurringMonthly.toFixed(0)}/mo in recurring commitments (${pctOfIncome.toFixed(0)}% of ${incomeVaries ? "your monthly budget" : "net"}). ${incomeVaries ? "Log" : "Budget uses full net income; log"} bills under Expenses when you pay them. Flexible left after logged spend: about ₵${flexibleAfterLogged.toFixed(0)}.`,
     });
 
     if (pctOfIncome >= 60) {
@@ -456,7 +461,7 @@ export function buildRecurringCommitmentInsights(params: {
         id: 'rec-heavy',
         title: 'High recurring load',
         variant: 'warning',
-        body: 'Over 60% of net income is tied up in tracked recurring bills. Review subscriptions or renegotiate fixed costs if flexible spending feels tight.',
+        body: `Over 60% of ${incomeVaries ? 'your monthly budget' : 'net income'} is tied up in tracked recurring bills. Review subscriptions or renegotiate fixed costs if flexible spending feels tight.`,
       });
     }
   }

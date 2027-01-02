@@ -1,5 +1,6 @@
 "use client";
 
+import { EmailComposerDialog } from "@/components/emails/email-composer-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -284,15 +285,22 @@ export function ReportsTable({ reports, total, page, perPage, filters }: Reports
                   <dt>Report ID</dt>
                   <dd className="font-mono text-xs text-foreground break-all">{selected.id}</dd>
                 </dl>
-                <a
-                  href={`mailto:${selected.reporter_email}?subject=${encodeURIComponent("Re: your CediWise report")}`}
-                  className="inline-flex text-sm font-medium underline underline-offset-4"
-                >
-                  Reply by email
-                </a>
-                <Link href={`/support-cases?websiteReportId=${encodeURIComponent(selected.id)}`}>
-                  <Button variant="outline" size="sm">Open support case</Button>
-                </Link>
+                <div className="flex flex-wrap gap-2">
+                  <EmailComposerDialog
+                    triggerLabel="Reply by email"
+                    triggerVariant="default"
+                    audienceType="single"
+                    source="website_report"
+                    websiteReportId={selected.id}
+                    recipientLabel={senderLabel(selected)}
+                    initialTemplate="support_response"
+                    title="Reply to report"
+                    description="Sends a branded email. If this report has a support case, the reply is added to it."
+                  />
+                  <Link href={`/support-cases?websiteReportId=${encodeURIComponent(selected.id)}`}>
+                    <Button variant="outline" size="sm">Open support case</Button>
+                  </Link>
+                </div>
               </div>
             </>
           ) : null}

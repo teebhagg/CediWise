@@ -11,6 +11,8 @@ import { create } from "zustand";
 export type ProfileVitalsStoreState = {
   userId: string | null;
   vitals: ProfileVitals | null;
+  /** The server confirmed this account has no profile yet, as before a new user finishes setup. */
+  notCreated: boolean;
   isLoading: boolean;
   lastError: string | null;
 };
@@ -47,6 +49,7 @@ async function withProfileVitalsTimeout<T>(request: Promise<T>): Promise<T> {
 export const useProfileVitalsStore = create<ProfileVitalsStore>((set, get) => ({
   userId: null,
   vitals: null,
+  notCreated: false,
   isLoading: true,
   lastError: null,
 
@@ -63,7 +66,7 @@ export const useProfileVitalsStore = create<ProfileVitalsStore>((set, get) => ({
       userId,
       isLoading: true,
       lastError: null,
-      ...(userId !== currentUserId ? { vitals: null } : {}),
+      ...(userId !== currentUserId ? { vitals: null, notCreated: false } : {}),
     });
     if (!userId) {
       set({ vitals: null, isLoading: false });
@@ -82,7 +85,7 @@ export const useProfileVitalsStore = create<ProfileVitalsStore>((set, get) => ({
     const saveGeneration = refreshGeneration;
     await writeProfileVitalsCache(userId, vitals, { required: true });
     if (ownsStore && get().userId === userId && refreshGeneration === saveGeneration) {
-      set({ vitals, isLoading: false, lastError: null });
+      set({ vitals, notCreated: false, isLoading: false, lastError: null });
     }
   },
 
@@ -133,12 +136,16 @@ export const useProfileVitalsStore = create<ProfileVitalsStore>((set, get) => ({
               ? { ...cached.vitals, setup_completed: true }
               : { ...remote, setup_completed: true }
             : remote;
-          set({ vitals: resolved });
+          set({ vitals: resolved, notCreated: false });
           await writeProfileVitalsCache(startUserId, resolved);
           if (!isCurrent()) return;
           freshness.mark(startUserId);
           set({ lastError: null });
+        } else if (!cached?.vitals && !cachedStatus?.setupCompleted) {
+          freshness.mark(startUserId);
+          set({ notCreated: true, lastError: null });
         } else {
+          // This device knows of a finished setup, so a missing row is a problem, not a new user.
           set({ lastError: "Profile data is unavailable" });
         }
       } catch (error) {

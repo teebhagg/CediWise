@@ -548,7 +548,7 @@
         "definition": "As of November 28, 2026, GDPC compensation is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI). Under the 2026 amendment, GDPC announced new limits effective January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money. Limits apply to eligible deposits and are subject to exclusions.",
         "source": {
           "label": "GDPC — Deposit coverage",
-          "url": "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage"
+          "url": "https://www.gdpc.gov.gh/site/deposit-insurance/deposit-coverage"
         }
       }
     ]
@@ -1349,7 +1349,7 @@
       {
         "type": "cta_link",
         "label": "File your GRA returns",
-        "destination": "https://egra.ghana.gov.gh",
+        "destination": "https://taxpayersportal.com",
         "description": "Visit the GRA e-portal to file and pay taxes online through the official government portal."
       },
       {
@@ -2226,7 +2226,7 @@
         "definition": "The regular payment you make to an insurance company to keep your policy active.",
         "source": {
           "label": "NIC Ghana",
-          "url": "https://www.nicgh.org"
+          "url": "https://nic.gov.gh"
         }
       },
       {
@@ -2464,7 +2464,7 @@
         "content": "Under the Electronic Transactions Act 2008 (Act 772), mobile money fraud is a criminal offence in Ghana. Perpetrators face fines and imprisonment. Report all fraud to your provider and, for large amounts, to the Ghana Police Service.",
         "source": {
           "label": "Electronic Transactions Act 2008 (Act 772)",
-          "url": "https://www.moc.gov.gh"
+          "url": "https://csa.gov.gh/resources/Electronic%20Transactions%20Act.pdf"
         }
       },
       {
@@ -2579,7 +2579,7 @@
         "content": "As of November 28, 2026, eligible deposits are covered by GDPC up to GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI), subject to exclusions. Effective January 1, 2027, GDPC announced new limits of GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money.",
         "source": {
           "label": "Ghana Deposit Protection Corporation — coverage limits",
-          "url": "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage"
+          "url": "https://www.gdpc.gov.gh/site/deposit-insurance/deposit-coverage"
         }
       },
       {
@@ -2588,7 +2588,7 @@
         "definition": "As of November 28, 2026, GDPC compensation is capped at GH¢6,250 per depositor per bank and GH¢1,250 per depositor per specialised deposit-taking institution (SDI). Under the 2026 amendment, GDPC announced new limits effective January 1, 2027: GH¢12,500 per bank, GH¢5,000 per SDI, and GH¢2,000 for eligible e-money. The scheme is established under the Ghana Deposit Protection Act, 2016 (Act 931), as amended.",
         "source": {
           "label": "Ghana Deposit Protection Corporation — coverage limits",
-          "url": "https://www.gdpc.gov.gh/deposit-insurance/deposit-coverage"
+          "url": "https://www.gdpc.gov.gh/site/deposit-insurance/deposit-coverage"
         }
       },
       {
@@ -2743,7 +2743,7 @@
         "content": "Over 60% of SME failures in Ghana are linked to poor financial management, with mixing personal and business finances being a leading cause.",
         "source": {
           "label": "Ghana Enterprise Agency Report 2024",
-          "url": "https://gea.org.gh"
+          "url": "https://gea.gov.gh"
         }
       },
       {
@@ -2972,7 +2972,7 @@
       {
         "type": "cta_link",
         "label": "Register your business with GRA",
-        "destination": "https://gra.gov.gh/registration",
+        "destination": "https://gra.gov.gh/domestic-tax/tax-registration/",
         "description": "Use GRA registration guidance; individuals use their Ghana Card PIN as their TIN, while companies and organizations use GRA-issued TINs."
       },
       {
@@ -3264,7 +3264,7 @@
         "definition": "The regular payment you make to keep your insurance policy active. Usually paid annually for business insurance.",
         "source": {
           "label": "NIC Ghana",
-          "url": "https://www.nicgh.org"
+          "url": "https://nic.gov.gh"
         }
       },
       {
@@ -3437,7 +3437,7 @@
       {
         "type": "cta_link",
         "label": "Check your SSNIT statement",
-        "destination": "https://ssnit.org.gh/self-service",
+        "destination": "https://portal.ssnit.org.gh",
         "description": "Log in to the SSNIT self-service portal to verify your contributions and projected benefits."
       },
       {
@@ -3745,7 +3745,7 @@
         "definition": "The legal process for distributing a deceased person's assets when no valid will exists. In Ghana, governed by PNDCL 111.",
         "source": {
           "label": "Laws of Ghana",
-          "url": "https://laws.ghanalegal.com"
+          "url": "https://repository.parliament.gh/handle/123456789/2457"
         }
       },
       {
@@ -3849,7 +3849,7 @@
         "content": "The Data Protection Act, 2012 (Act 843) requires all organisations holding personal data to protect it and report breaches. You have the right to know if your data has been compromised.",
         "source": {
           "label": "Data Protection Commission Ghana",
-          "url": "https://www.dpca.gov.gh"
+          "url": "https://dpc.gov.gh"
         }
       },
       {
@@ -3858,7 +3858,7 @@
         "definition": "A fraudulent attempt to obtain sensitive information by pretending to be a trustworthy entity via email, SMS, or phone.",
         "source": {
           "label": "Data Protection Commission Ghana",
-          "url": "https://www.dpca.gov.gh"
+          "url": "https://dpc.gov.gh"
         }
       },
       {
@@ -4829,7 +4829,7 @@
         "content": "Under the Rent Act, 1963 (Act 220), a landlord may not demand more than six months' rent in advance for a tenancy longer than six months. Changes have been discussed, so confirm the current rule with the Rent Control Department.",
         "source": {
           "label": "Rent Act, 1963 (Act 220), section 25",
-          "url": "https://rcd.gov.gh"
+          "url": "https://rentcontrol.gov.gh"
         }
       },
       {

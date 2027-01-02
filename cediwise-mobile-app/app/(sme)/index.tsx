@@ -1,4 +1,5 @@
 import { RefreshStatus } from "@/components/common/RefreshStatus";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 import { SmeTaskSuggestion } from "@/components/features/sme/SmeTaskSuggestion";
 import { FeatureIntroButton } from "@/components/features/guides/FeatureIntroButton";
 import { FeatureIntroSheet } from "@/components/features/guides/FeatureIntroSheet";
@@ -504,9 +505,12 @@ export default function SMEDashboardScreen({ nativeTabTitle = false }: { nativeT
           <Pressable
             onPress={() => router.push("/(sme)/ai-chat")}
             accessibilityRole="button"
-            accessibilityLabel="Ask AI about your business"
+            accessibilityLabel="Ask Kwadwo, CediWise AI, about your business"
             className="flex-row items-center justify-between rounded-2xl border border-emerald-500/20 bg-emerald-500/10 px-4 py-3.5 mt-2">
-            <Text className="text-emerald-300 font-semibold">Ask AI about your business</Text>
+            <View className="flex-row items-center gap-2 flex-1">
+              <Kwadwo size={36} />
+              <Text className="text-emerald-300 font-semibold flex-1">Ask Kwadwo about your business</Text>
+            </View>
             <Text className="text-emerald-400 text-base">›</Text>
           </Pressable>
           <View className="flex-row gap-3 mt-2">

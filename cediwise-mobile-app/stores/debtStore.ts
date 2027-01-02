@@ -24,6 +24,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
 
 export type AddDebtParams = {
+  /** Stable ID, so a retry cannot create a second debt. */
+  id?: string;
   name: string;
   totalAmount: number;
   remainingAmount: number;
@@ -203,7 +205,8 @@ export type DebtStoreActions = {
   addDebt: (params: AddDebtParams) => Promise<void>;
   updateDebt: (id: string, params: UpdateDebtParams) => Promise<void>;
   deleteDebt: (id: string) => Promise<void>;
-  recordPayment: (id: string, amount: number, details: DebtPaymentDetails) => Promise<DebtPayment>;
+  /** With a `paymentId`, recording the same payment again returns the one already saved. */
+  recordPayment: (id: string, amount: number, details: DebtPaymentDetails, paymentId?: string) => Promise<DebtPayment>;
   voidPayment: (paymentId: string) => Promise<DebtPayment>;
   settleTerminalPaymentMutation: (userId: string, mutation: BudgetMutation, error: string) => Promise<void>;
 };
@@ -573,7 +576,8 @@ export const useDebtStore = create<DebtStore>((set, get) => ({
     if (!userId) throw new Error("User not authenticated");
     debtMutationGeneration += 1;
 
-    const id = uuidv4();
+    const id = params.id ?? uuidv4();
+    if (get().debts.some((debt) => debt.id === id)) return;
     const now = new Date().toISOString();
     const startDate = params.startDate || new Date().toISOString().split("T")[0];
     const repaymentFrequency = params.repaymentFrequency ?? "monthly";
@@ -922,7 +926,7 @@ export const useDebtStore = create<DebtStore>((set, get) => ({
     }
   },
 
-  recordPayment: async (id, amount, details) => {
+  recordPayment: async (id, amount, details, paymentId) => {
     const { userId } = get();
     if (!userId) throw new Error("User not authenticated");
     return withDebtMutationLock(userId, id, async () => {
@@ -930,6 +934,8 @@ export const useDebtStore = create<DebtStore>((set, get) => ({
     const { userId: currentUserId, debts } = get();
     if (currentUserId !== userId) throw new Error("Your account changed. Sign in again before recording this payment.");
     const ownerGeneration = debtOwnerGeneration;
+    const saved = paymentId ? get().payments.find((payment) => payment.id === paymentId) : undefined;
+    if (saved) return saved;
 
     const debt = debts.find((d) => d.id === id);
     if (!debt) throw new Error("Debt not found");
@@ -951,7 +957,7 @@ export const useDebtStore = create<DebtStore>((set, get) => ({
     const normalizedAmount = fromPesewas(amountPesewas);
     const isActive = newRemaining > 0;
     const now = new Date().toISOString();
-    const clientId = uuidv4();
+    const clientId = paymentId ?? uuidv4();
     const budgetTransactionId = uuidv4();
     const payment: DebtPayment = {
       id: clientId,

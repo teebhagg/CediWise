@@ -41,6 +41,10 @@ export type SmsCampaignRow = {
 
 const PHONE_REGEX = /^\+?[0-9]{9,15}$/;
 const SEND_DELAY_MS = 1200;
+// Return before the server action's time limit; the caller continues the rest.
+const SEND_BUDGET_MS = 40_000;
+const MAX_SMS_RECIPIENTS = 1_000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -109,6 +113,9 @@ function validateInput(input: QueueSmsCampaignInput) {
 
   if (deduped.size === 0) {
     throw new Error("At least one valid recipient phone is required");
+  }
+  if (deduped.size > MAX_SMS_RECIPIENTS) {
+    throw new Error("Send to at most 1,000 people at a time");
   }
 
   return {
@@ -196,9 +203,79 @@ async function sendSmsViaAgoo(
   return { success: true, messageId: data.data?.messageId };
 }
 
+function requireSmsProvider() {
+  if (!process.env.AGOO_SMS_API_KEY) {
+    throw new Error("SMS service not configured (AGOO_SMS_API_KEY missing)");
+  }
+}
+
+/**
+ * Send queued recipients until the time budget runs out. Each recipient is
+ * claimed first: AgooSMS has no duplicate protection, so a message whose result
+ * was never recorded is reported as failed and is not sent again.
+ */
+async function sendQueuedSms(
+  admin: ReturnType<typeof createAdminClient>,
+  campaignId: string,
+  message: string,
+) {
+  const { data, error } = await admin
+    .from("sms_recipients")
+    .select("id,phone,recipient_name")
+    .eq("campaign_id", campaignId)
+    .eq("delivery_status", "queued")
+    .order("id")
+    .limit(MAX_SMS_RECIPIENTS);
+  if (error) throw new Error(error.message);
+  const rows = (data ?? []) as Array<{ id: string; phone: string; recipient_name: string | null }>;
+
+  const startedAt = Date.now();
+  for (const [index, recipient] of rows.entries()) {
+    if (Date.now() - startedAt > SEND_BUDGET_MS) break;
+    const { data: claimed, error: claimError } = await admin
+      .from("sms_recipients")
+      .update({ delivery_status: "failed", error_message: "Sending started but no result was recorded." })
+      .eq("id", recipient.id)
+      .eq("delivery_status", "queued")
+      .select("id")
+      .maybeSingle();
+    if (claimError) throw new Error(claimError.message);
+    if (!claimed) continue;
+
+    try {
+      const result = await sendSmsViaAgoo(
+        recipient.phone,
+        personalizeMessage(message, recipient.recipient_name ?? undefined),
+      );
+      const { error: resultError } = await admin
+        .from("sms_recipients")
+        .update({
+          delivery_status: result.success ? "sent" : "failed",
+          provider_message_id: result.messageId ?? null,
+          error_message: result.error ?? null,
+        })
+        .eq("id", recipient.id);
+      if (resultError) console.error("Could not record an SMS result", resultError);
+    } catch (cause) {
+      console.error("SMS request failed", cause);
+    }
+
+    if (index < rows.length - 1) await sleep(SEND_DELAY_MS);
+  }
+
+  const { data: totals, error: totalsError } = await admin.rpc("refresh_sms_campaign_totals", { p_campaign_id: campaignId });
+  if (totalsError) throw new Error(totalsError.message);
+
+  revalidatePath("/sms");
+  revalidatePath("/users");
+  const { sent, failed, remaining } = totals as { sent: number; failed: number; remaining: number };
+  return { successCount: sent, failureCount: failed, remaining };
+}
+
 export async function queueSmsCampaign(input: QueueSmsCampaignInput) {
   const user = await requireAdminUser();
   const validated = validateInput(input);
+  requireSmsProvider();
   const admin = createAdminClient();
 
   const { data: campaign, error: campaignError } = await admin
@@ -221,60 +298,43 @@ export async function queueSmsCampaign(input: QueueSmsCampaignInput) {
     throw new Error(campaignError?.message ?? "Failed to create SMS campaign");
   }
 
-  let successCount = 0;
-  let failureCount = 0;
-
-  for (const [index, recipient] of validated.recipients.entries()) {
-    const personalizedText = personalizeMessage(validated.message, recipient.name);
-    const result = await sendSmsViaAgoo(recipient.phone, personalizedText);
-
-    if (result.success) {
-      successCount++;
-    } else {
-      failureCount++;
-    }
-
-    await admin.from("sms_recipients").insert({
+  const { error: recipientsError } = await admin.from("sms_recipients").insert(
+    validated.recipients.map((recipient) => ({
       campaign_id: campaign.id,
       user_id: recipient.userId ?? null,
       phone: recipient.phone,
       recipient_name: recipient.name ?? null,
-      delivery_status: result.success ? "sent" : "failed",
-      provider_message_id: result.messageId ?? null,
-      error_message: result.error ?? null,
-    });
+      delivery_status: "queued",
+    })),
+  );
+  if (recipientsError) throw new Error(recipientsError.message);
 
-    if (index < validated.recipients.length - 1) {
-      await sleep(SEND_DELAY_MS);
-    }
+  const queued = validated.recipients.length;
+  try {
+    return { campaignId: campaign.id, queued, ...(await sendQueuedSms(admin, campaign.id, validated.message)) };
+  } catch (cause) {
+    // Some people may have been texted already. The caller needs the campaign, so that
+    // it is continued rather than sent again as a new one.
+    console.error("SMS sending stopped", cause);
+    revalidatePath("/sms");
+    return { campaignId: campaign.id, queued, successCount: 0, failureCount: 0, remaining: 0, stopped: true as const };
   }
+}
 
-  const finalStatus =
-    failureCount === 0
-      ? "sent"
-      : successCount === 0
-        ? "failed"
-        : "partial_failed";
-
-  await admin
+/** Send the people still queued. Anyone already sent to, or failed, is left alone. */
+export async function resumeSmsCampaign(campaignId: string) {
+  await requireAdminUser();
+  if (!UUID_PATTERN.test(campaignId)) throw new Error("Campaign not found");
+  requireSmsProvider();
+  const admin = createAdminClient();
+  const { data, error } = await admin
     .from("sms_campaigns")
-    .update({
-      success_count: successCount,
-      failure_count: failureCount,
-      status: finalStatus,
-      sent_at: new Date().toISOString(),
-    })
-    .eq("id", campaign.id);
-
-  revalidatePath("/sms");
-  revalidatePath("/users");
-
-  return {
-    campaignId: campaign.id,
-    queued: validated.recipients.length,
-    successCount,
-    failureCount,
-  };
+    .select("message")
+    .eq("id", campaignId)
+    .maybeSingle<{ message: string }>();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Campaign not found");
+  return sendQueuedSms(admin, campaignId, data.message);
 }
 
 export async function listSmsCampaigns(page = 1, perPage = 20) {

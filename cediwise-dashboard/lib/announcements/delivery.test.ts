@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  classifyExpoReceipts,
   classifyExpoResponse,
   isSafeToResumeAnnouncementDelivery,
   isCanonicalAnnouncementCampaignId,
+  isVersionAtLeast,
   claimAnnouncementRowsSequentially,
   prepareAnnouncementDeliveryUpdate,
   selectClaimedAnnouncementRows,
@@ -50,6 +52,38 @@ describe("Expo ticket outcomes", () => {
         errorMessage: "Push provider rejected this device.",
       },
     ]);
+  });
+});
+
+describe("Expo receipts", () => {
+  it("reads each receipt, leaves out the ones that are not ready, and hides provider text", () => {
+    const receipts = classifyExpoReceipts({ data: {
+      a: { status: "ok" },
+      b: { status: "error", message: "raw sensitive text", details: { error: "DeviceNotRegistered" } },
+      c: { status: "error", message: "raw" },
+    } });
+    expect(receipts.get("a")).toEqual({ status: "ok", errorCode: null });
+    expect(receipts.get("b")).toEqual({ status: "error", errorCode: "DeviceNotRegistered" });
+    expect(receipts.get("c")).toEqual({ status: "error", errorCode: "provider_rejected" });
+    expect(receipts.has("d")).toBe(false);
+  });
+
+  it("rejects an unreadable response instead of treating every receipt as missing", () => {
+    expect(() => classifyExpoReceipts({ errors: [{ code: "UNAUTHORIZED" }] })).toThrow();
+  });
+});
+
+describe("app version comparison", () => {
+  it.each([
+    ["1.0", "1", true],
+    ["1", "1.0.0", true],
+    ["0.10.0", "0.9.9", true],
+    ["0.4.0", "0.4.1", false],
+    ["0.9", "1", false],
+    ["beta", "1", false],
+    [null, "1", false],
+  ])("%s is at least %s: %s", (version, minimum, expected) => {
+    expect(isVersionAtLeast(version, minimum)).toBe(expected);
   });
 });
 

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { useUserSelection } from "../users/selection-store";
 import { AnnouncementComposer } from "./send-form";
 
 const { confirmAnnouncementCampaign, getAnnouncementPreviewAudience, previewAnnouncementCampaign, searchAnnouncementUsers, refresh } = vi.hoisted(() => ({
@@ -65,6 +66,57 @@ describe("AnnouncementComposer", () => {
     await waitFor(() => expect(confirmAnnouncementCampaign).toHaveBeenCalledWith("33333333-3333-4333-8333-333333333333"));
     expect(await screen.findByRole("status")).toHaveTextContent("Provider accepted 1 device");
     expect(screen.queryByText(/delivered/i)).not.toBeInTheDocument();
+  });
+
+  it("starts with the people selected on the Users page, and still needs a preview", async () => {
+    useUserSelection.getState().add(["user-b", "user-a"].map((id) => ({ id, email: null, phone: null, name: null })));
+    render(<AnnouncementComposer targetedAudienceEnabled minimumAppVersion="0.4.0" startWithSelectedUsers />);
+    useUserSelection.getState().clear();
+    expect(screen.getByRole("radio", { name: /Selected users/ })).toBeChecked();
+    expect(screen.getByText(/2 selected of 1,000/)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText("Title"), { target: { value: "Hello" } });
+    fireEvent.change(screen.getByLabelText("Body"), { target: { value: "A message" } });
+    fireEvent.click(screen.getByRole("button", { name: "Preview campaign" }));
+    await waitFor(() => expect(previewAnnouncementCampaign).toHaveBeenCalledWith(expect.objectContaining({
+      audience: { type: "selected", userIds: ["user-a", "user-b"] },
+    })));
+    expect(confirmAnnouncementCampaign).not.toHaveBeenCalled();
+  });
+
+  it("prepares an update reminder without the group-send setting, and says when devices are left to send", async () => {
+    previewAnnouncementCampaign.mockResolvedValue({
+      campaignId: "33333333-3333-4333-8333-333333333333", audienceType: "outdated_devices",
+      candidateUserCount: 330, recipientUserCount: 330, eligibleDeviceCount: 368, excludedUserCount: 0,
+      excludedDeviceCount: 0, minimumAppVersion: null, expiresAt: "2099-10-29T12:00:00.000Z", canConfirm: true,
+    });
+    confirmAnnouncementCampaign.mockResolvedValue({ campaignId: "x", queued: 100, accepted: 97, rejected: 3, status: "partial" });
+    render(<AnnouncementComposer targetedAudienceEnabled={false} minimumAppVersion={null} startWithOutdatedDevices />);
+    expect(screen.getByRole("radio", { name: /older app version/ })).toBeChecked();
+
+    fireEvent.click(screen.getByRole("button", { name: "Preview campaign" }));
+    await waitFor(() => expect(previewAnnouncementCampaign).toHaveBeenCalledWith(expect.objectContaining({
+      title: "A new CediWise update is ready", audience: { type: "outdated" },
+    })));
+    expect(confirmAnnouncementCampaign).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByRole("button", { name: "Confirm and send to 368 devices" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("268 still to send");
+    // The rest is resumed from the campaign. A second confirmation would have no counts to report.
+    expect(screen.getByRole("button", { name: "Confirm and send to 368 devices" })).toBeDisabled();
+  });
+
+  it("warns when a reminder went out recently, without blocking the send", async () => {
+    previewAnnouncementCampaign.mockResolvedValue({
+      campaignId: "33333333-3333-4333-8333-333333333333", audienceType: "outdated_devices",
+      candidateUserCount: 2, recipientUserCount: 2, eligibleDeviceCount: 2, excludedUserCount: 0,
+      excludedDeviceCount: 0, minimumAppVersion: null, expiresAt: "2099-10-29T12:00:00.000Z", canConfirm: true,
+      recentReminder: { campaignId: "old", sentAt: "2026-12-30T10:00:00.000Z", attemptedCount: 100, unfinished: true },
+    });
+    render(<AnnouncementComposer targetedAudienceEnabled={false} minimumAppVersion={null} startWithOutdatedDevices />);
+    fireEvent.click(screen.getByRole("button", { name: "Preview campaign" }));
+    expect(await screen.findByText(/already went to 100 devices/)).toHaveTextContent("Resume it instead");
+    expect(screen.getByRole("link", { name: "Open that reminder" })).toHaveAttribute("href", "/announcements/old");
+    expect(screen.getByRole("button", { name: "Confirm and send to 2 devices" })).toBeEnabled();
   });
 
   it("keeps selected-user modes disabled until the compatible mobile release gate is enabled", () => {

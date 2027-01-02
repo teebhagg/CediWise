@@ -37,6 +37,23 @@ Deno.test("Expo mixed explicit and malformed tickets remain unresolved", async (
   }
 });
 
+Deno.test("phones without the app are named, and only those", async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    data: [
+      { status: "ok", id: "ticket-synthetic-1" },
+      { status: "error", details: { error: "DeviceNotRegistered" } },
+      { status: "error", details: { error: "MessageRateExceeded" } },
+    ],
+  }), { status: 200, headers: { "Content-Type": "application/json" } });
+  try {
+    const result = await sendExpoPushNotifications("synthetic", [{ to: "here" }, { to: "gone" }, { to: "busy" }]);
+    if (result.outcome !== "sent" || result.goneTokens.join() !== "gone") throw new Error(`Unexpected ${JSON.stringify(result)}`);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 Deno.test("Expo fully accepted ticket batches are recorded as sent", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response(JSON.stringify({

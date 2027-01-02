@@ -11,11 +11,13 @@ import {
 } from "@/components/ui/card";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdminActionUser } from "@/lib/admin-action-auth";
-import { getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
+import { listCustomerTimeline } from "@/lib/data/customer-timeline";
+import { getEmailContact, getPrimaryContact, isCediwisePhoneUser } from "@/lib/utils/users";
 import { ArrowLeft01Icon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CustomerTimeline } from "./customer-timeline";
 import { UserProfileForm } from "./user-profile-form";
 import { UserPushComposer } from "./user-push-composer";
 
@@ -106,6 +108,15 @@ export default async function UserDetailPage({
   const { primary, secondary } = getPrimaryContact(user.email ?? null, user.phone ?? null);
   const isPhoneAuth = isCediwisePhoneUser(user.email ?? null);
 
+  const timeline = await listCustomerTimeline(admin, {
+    userId: user.id,
+    email: getEmailContact({ email: user.email ?? null }),
+  }).catch((error) => {
+    // The rest of the profile must stay usable.
+    console.error("Could not load the customer history", error);
+    return null;
+  });
+
   const p = profile as Record<string, unknown> | null;
   const profileDetails: { label: string; value: string | number | null }[] = [
     { label: "Life stage", value: (p?.life_stage as string) ?? null },
@@ -172,6 +183,8 @@ export default async function UserDetailPage({
           )}
         </div>
       </div>
+
+      <CustomerTimeline timeline={timeline} />
 
       {announcementsEnabled && (
         <Card>

@@ -133,6 +133,7 @@ const PLANS: PlanOption[] = [
     description: "Budgeting, debt & insights",
     features: [
       "Everything in Free",
+      "Autopilot that logs your regular bills",
       "Smart budgeting & progress bars",
       "Debt dashboard & payoff plans",
       "Recurring expenses & insights",

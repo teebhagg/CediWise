@@ -1,6 +1,6 @@
 # CW-MOB-11 — Financial literacy
 
-**Last reviewed:** 2026-12-01
+**Last reviewed:** 2026-12-31
 **Evidence status:** A1 loading/retry and Android network-outage recovery were previously verified; screen-reader and large-text behavior remain open. A2 focused tests include a store-level save/restart/reconnect/sync journey and the local 7-case ownership/version pgTAP test; device-level offline completion remains unverified. The lesson validator passes 41 lessons, bodies and quizzes and confirms calculator IDs/routes, but it does not assess factual accuracy. A full source review of all 41 bodies and 205 quiz questions on 2026-12-01 found material factual errors and quiz banks that test other lesson topics. Targeted corrections were made to pension, tax-relief, MoMo onboarding, deposit-insurance and intestacy content; editorial review remains open and no reviewer/date metadata was added. Zero of 41 lessons have both reviewer and last-verified metadata. C1 paths are implemented but changed-screen device QA is open. C2 source UI states and the anonymous aggregate contract were reviewed; the local 13-case pgTAP suite passed on 2026-12-01. On a fresh Android API 36 emulator, the actual scoreboard route rendered its unavailable state and anonymity copy with Supabase unset and network disabled; this verified that state only, not a live percentile, cohort-threshold result or RPC. Screen-reader and large-text behavior and hosted RPC remain unverified. Migration history lists C2 migration `20261128160000` in Local and Remote, but this review did not apply or deploy it.
 
 ## 1. Purpose and problem solved
@@ -10,6 +10,24 @@ Provides Ghana-focused financial education, calculators and progress tracking to
 ## 2. Target user and expected outcome
 
 General users who need accessible, locally relevant financial education. Expected outcome: complete a module/lesson, understand a concept, try a calculator and track learning progress. It is education, not personalized regulated advice.
+
+**Lesson presentation (2026-12-30, local source):** Lesson blocks use the shared `Card` tones and app colours. Only warnings and laws get a coloured card. `utils/lessonTable.ts` gives each table column one width for its header and rows; two- and three-column tables fit a 375-point phone, and wider ones scroll sideways. The top bar names the module because the lesson title opens the page. Checked signed in on an iPhone 18 Pro simulator (five lessons and one full quiz to the score card). Unverified: Android, large text, screen readers.
+
+**Learn tab shortcuts (2026-12-30, local source):** `LearnShortcuts.tsx` replaces the three stacked cards with a grid: a tall Money projects tile beside Real or Scam and the glossary. Checked on an iPhone 18 Pro simulator at normal and large text.
+
+**Money projects (2026-12-31, local source, not committed or deployed):** "Save for my rent advance" is the first project, at `/literacy/project/rent-advance`. The three learning paths stay below it on the Money projects page.
+
+- Setup asks for rent, months, due date and money already saved, shows the rent rule, works out a monthly amount and can add a "Rent advance" category to the savings bucket. When savings are fully planned it offers to take the shortfall from the largest savings category.
+- The sums are in `utils/moneyProjects/rentAdvance.ts`. The plan is saved in `money_projects` (migration `20261231090000_money_projects.sql`, applied to the local database only) through the offline outbox in `stores/moneyProjectsStore.ts`. Money put aside is an ordinary budget transaction, matched by category name and note because category IDs change each budget month.
+- Release order: the migration goes first. Without the table, plans stay queued on the phone.
+- Needs external verification: the six-month advance rule quoted from the Rent Act, 1963 (Act 220) has no recorded qualified reviewer.
+- Not checked: Android, a physical phone, a screen reader, and a real change of budget month on a device.
+
+**Lesson sub-screens and links (2026-12-31, local source):** The module, module-complete, glossary, quiz comparison and all eight calculator screens now share the path and lesson design (`StepRoute.tsx`, `CheckList.tsx`, `calculators/CalculatorParts.tsx`). Calculators reject unreadable amounts and periods above 600 months instead of treating them as zero. `utils/literacyWebLinks.ts` corrects moved or closed official addresses whenever a source or button is opened, because hosted lessons still store the old ones; `SourceLink.tsx` shows a source without a safe page as plain text. The Ghana Enterprises Agency site is not linked because Safari reports a faulty certificate. `literacyCtaRoutes.ts` hides eight lesson buttons whose tools do not exist: risk-profiler, security-checklist, bank-comparison, retirement-planner (two), security-tips, credit-builder and remittance-compare. Checked on an iPhone 18 Pro simulator; Android, a physical phone and VoiceOver were not checked.
+
+**Learning paths as real tasks (2026-12-31, local source, replaces the entry below):** Seven paths, each with facts, a check on the person's own figures, steps on official channels and a recorded result with a follow-up reminder. Content and links: `constants/learningPaths.ts`; sums: `utils/learningPathChecks.ts`; progress stays on the phone (`stores/learningPathsStore.ts`). Research: [Learning paths: research and sources](../../research/LEARNING_PATHS_RESEARCH.md). Checked on an iPhone 18 Pro simulator; no expert has reviewed the content.
+
+**Learning paths (2026-12-30, local source):** The paths list shows each path's reading time, then its next lesson once started. A path page is a numbered route of two lessons and a calculator, with one button that opens the next step. `getPathProgress` in `constants/learningPaths.ts` counts lessons only, because opening a calculator is not recorded. Routes and path contents are unchanged. Checked on an iPhone 18 Pro simulator with none, one and both lessons finished.
 
 **Local remote-content update (2026-11-28):** Versioned quiz and glossary tables now have existing-admin publishing actions. Mobile validates remote content, keeps last-known-good content, merges overrides/additions with bundled content, and retains local fallback. Focused content contract tests and local published-only RLS checks pass; authenticated dashboard publishing and old-build behavior remain unverified.
 
@@ -76,5 +94,16 @@ See section 4 and docs/features/salary-and-tax/CURRENT_STATE.md; admin authoriza
 Observed in source; the migration and dashboard page are not deployed.
 
 - Route: `cediwise-mobile-app/app/(tabs)/(home,budget,learn,business)/literacy/real-or-scam.tsx`; scenarios in `constants/scamGame.ts` (five levels of ten, pass mark 7).
+- Scenes (source reviewed 2026-12-25): every scenario and every sign in The Call has a looping Skia illustration. `components/features/literacy/scam/messageStories.ts` holds the content by id; `MessageStory.tsx` draws it. If the server rewords a message, its scene is dropped until the entry and the bundled text are updated. The score screen has its own scene (`ScoreStory.tsx`) for a flawless, passed or missed level. All 50 questions, the ten signs and the 4, 7, 8, 9 and 10 out of 10 score screens were viewed on an iPhone 17 Pro simulator (iOS 26.3); Android, small phones and reduced motion are unverified.
 - Results: queued on the phone (`utils/scamGameRuns.ts`), stored in `scam_game_runs` (`supabase/migrations/20261219090000_scam_game_runs.sql`), private to the owner under RLS.
 - Analytics: dashboard `/learning-data/scam-game`, through the service-role-only `get_scam_game_analytics`.
+
+## Kwadwo, the mascot (2026-12-25)
+
+Observed in source, not released.
+
+- `cediwise-mobile-app/components/mascot/Kwadwo.tsx` draws the app icon's rounded square with eyes, in Skia. Pass `mood`: idle, happy, thinking, encourage, alert or resting. Poses are in `kwadwoPoses.ts`. He is also the face of CediWise AI; see `docs/features/ai-assistance/CURRENT_STATE.md`.
+- Quiz results (`QuizResults.tsx`): he thinks while the score bar fills, then is happy at 60% or more and gives an encouraging wink below that.
+- Module complete (`literacy/module-complete.tsx`): he replaces the award badge, then smiles and hops once every lesson is finished. The page no longer has confetti, and opened early it shows how many lessons are left.
+- `useKwadwoReaction.ts` times both reactions. He is hidden from screen readers because the text beside him already gives the result.
+- Checked on an iPhone 17 Pro simulator through a temporary preview screen: quiz scores of 20% and 100%, module MOD-01 without a quiz average, and reduced motion on the quiz results only. Unverified: a full signed-in lesson, quiz and module run, Android, small phones and large text.

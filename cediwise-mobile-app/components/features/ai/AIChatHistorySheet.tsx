@@ -6,6 +6,7 @@ import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { Pressable } from "@/components/PlatformPressable";
 import { fetchChatSessions, type AIChatSession } from "@/hooks/aiChatTransport";
 import { reportError } from "@/utils/telemetry";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 export interface AIChatHistorySheetProps {
   userId: string | null | undefined;
@@ -76,8 +77,9 @@ export function AIChatHistorySheet({
           <ActivityIndicator color="#10b981" />
         </View>
       ) : sessions.length === 0 ? (
-        <View className="py-14 items-center">
-          <Text className="text-slate-500 text-sm">No saved chats yet</Text>
+        <View className="py-14 items-center gap-2">
+          <Kwadwo mood="resting" size={112} />
+          <Text className="text-slate-400 text-sm">No saved chats yet</Text>
         </View>
       ) : (
         <View className="gap-2.5 pb-6">

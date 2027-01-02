@@ -4,6 +4,14 @@ import { isAdmin } from "@/lib/auth";
 import { listAllAuthUsersWithAdmin } from "@/lib/data/auth-users";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import {
+  blockedAddressReason,
+  findSupportCaseForWebsiteReport,
+  latestInboundMessageId,
+  markSupportCaseWaiting,
+  resolveSupportCaseContact,
+} from "@/lib/support-cases/contact";
+import { isCediwisePhoneUser } from "@/lib/utils/users";
 import { htmlToText } from "html-to-text";
 import { revalidatePath } from "next/cache";
 import sanitizeHtml from "sanitize-html";
@@ -22,7 +30,9 @@ export type EmailSource =
   | "users_tab"
   | "user_profile"
   | "app_feedback"
-  | "emails_section";
+  | "emails_section"
+  | "support_case"
+  | "website_report";
 
 export type EmailRecipientInput = {
   userId?: string;
@@ -43,6 +53,10 @@ export type QueueEmailCampaignInput = {
   recipients: Array<EmailRecipientInput>;
   source: EmailSource;
   sourceFeedbackId?: string | null;
+  /** Set for source "support_case". The recipient is resolved on the server. */
+  supportCaseId?: string | null;
+  /** Set for source "website_report". The recipient is resolved on the server. */
+  websiteReportId?: string | null;
 };
 
 export type EmailCampaignRow = {
@@ -79,6 +93,20 @@ export type EmailRecipientRow = {
   sent_at: string | null;
   created_at: string;
 };
+
+export type EmailDeliveryCounts = {
+  sent: number;
+  queued: number;
+  failed: number;
+  bounced: number;
+  suppressed: number;
+};
+
+const MAX_EMAIL_RECIPIENTS = 1_000;
+// Resend remembers idempotency keys for 24 hours. Past that, resending an email
+// whose first outcome is unknown could deliver it twice.
+const UNKNOWN_OUTCOME_RETRY_MS = 23 * 60 * 60 * 1000;
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -166,10 +194,12 @@ function validateInput(input: QueueEmailCampaignInput) {
   const deduped = new Map<string, EmailRecipientInput>();
   for (const recipient of input.recipients) {
     const email = normalizeEmail(recipient.email);
-    if (!email || !isValidEmail(email)) continue;
+    if (!email || !isValidEmail(email) || isCediwisePhoneUser(email)) continue;
     if (!deduped.has(email)) {
       deduped.set(email, {
         userId: recipient.userId,
+        // Needed for the unsubscribe link and the last-minute unsubscribe check.
+        newsletterSubscriberId: recipient.newsletterSubscriberId,
         email,
         name: recipient.name?.trim() || undefined,
       });
@@ -178,6 +208,9 @@ function validateInput(input: QueueEmailCampaignInput) {
 
   if (deduped.size === 0) {
     throw new Error("At least one valid recipient email is required");
+  }
+  if (input.audienceType !== "newsletter" && deduped.size > MAX_EMAIL_RECIPIENTS) {
+    throw new Error("Send to at most 1,000 people at a time");
   }
 
   return {
@@ -303,6 +336,72 @@ export async function buildNewsletterRecipients() {
   })) satisfies Array<EmailRecipientInput>;
 }
 
+async function resolveWebsiteReportContact(
+  admin: ReturnType<typeof createAdminClient>,
+  reportId: string,
+) {
+  const { data, error } = await admin
+    .from("website_reports")
+    .select("id,reporter_name,reporter_email")
+    .eq("id", reportId)
+    .maybeSingle<{ id: string; reporter_name: string | null; reporter_email: string }>();
+  if (error) throw new Error(error.message);
+  if (!data) throw new Error("Website report not found");
+  return { email: normalizeEmail(data.reporter_email), name: data.reporter_name ?? undefined };
+}
+
+/**
+ * Ask the Edge Function to send queued recipients. It works in time-limited
+ * batches and reports how many people are still waiting.
+ */
+async function dispatchEmailCampaign(
+  admin: ReturnType<typeof createAdminClient>,
+  campaignId: string,
+) {
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseUrl || !serviceRoleKey) {
+    throw new Error("Missing Supabase service credentials");
+  }
+
+  const response = await fetch(
+    `${supabaseUrl}/functions/v1/send-email-campaign`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${serviceRoleKey}`,
+        apikey: serviceRoleKey,
+      },
+      body: JSON.stringify({ campaign_id: campaignId }),
+      cache: "no-store",
+    },
+  );
+
+  if (!response.ok) {
+    const message = await response.text();
+    // It can fail after the last email went out. Then the recount is the true result.
+    const { data: totals } = await admin.rpc("refresh_email_campaign_totals", { p_campaign_id: campaignId });
+    if (!totals || totals.remaining > 0) {
+      await admin
+        .from("email_campaigns")
+        .update({ status: "failed", error_message: message.slice(0, 300) })
+        .eq("id", campaignId);
+    }
+    throw new Error("Email campaign queued but sending failed to start.");
+  }
+
+  const result = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+  const count = (key: string) => (typeof result[key] === "number" ? (result[key] as number) : 0);
+  return {
+    failed: count("failed"),
+    remaining: count("remaining"),
+    skipped: count("suppressed"),
+    // Everyone this campaign has not reached, including failures a retry leaves out.
+    undelivered: count("total_failed"),
+  };
+}
+
 export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
   const user = await requireAdminUser();
   const isFeedbackReply =
@@ -313,13 +412,37 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
 
   // Resolve the feedback recipient on the server. This ensures the name and
   // user ID come from the matching Auth user, not from client-provided input.
-  const recipients = isFeedbackReply
+  const admin = createAdminClient();
+  let supportCaseId: string | null = null;
+  let resolvedRecipient: EmailRecipientInput | null = null;
+  if (input.source === "support_case") {
+    if (!input.supportCaseId || !UUID_PATTERN.test(input.supportCaseId)) {
+      throw new Error("Support case replies require a support case ID");
+    }
+    const contact = await resolveSupportCaseContact(admin, input.supportCaseId);
+    if (!contact) throw new Error("This customer has no email address on file");
+    supportCaseId = input.supportCaseId;
+    resolvedRecipient = contact;
+  } else if (input.source === "website_report") {
+    if (!input.websiteReportId || !UUID_PATTERN.test(input.websiteReportId)) {
+      throw new Error("Report replies require a website report ID");
+    }
+    resolvedRecipient = await resolveWebsiteReportContact(admin, input.websiteReportId);
+    supportCaseId = await findSupportCaseForWebsiteReport(admin, input.websiteReportId);
+  }
+  if (resolvedRecipient) {
+    const blocked = await blockedAddressReason(admin, resolvedRecipient.email);
+    if (blocked) throw new Error(blocked);
+  }
+  const inReplyTo = supportCaseId ? await latestInboundMessageId(admin, supportCaseId) : null;
+  const recipients = resolvedRecipient
+    ? [resolvedRecipient]
+    : isFeedbackReply
     ? [await buildRecipientFromFeedback(input.sourceFeedbackId!)]
     : input.audienceType === "newsletter"
       ? await buildNewsletterRecipients()
       : input.recipients;
   const validated = validateInput({ ...input, recipients });
-  const admin = createAdminClient();
 
   const { data: campaign, error: campaignError } = await admin
     .from("email_campaigns")
@@ -339,6 +462,8 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
       created_by: user.id,
       source: input.source,
       source_feedback_id: input.sourceFeedbackId ?? null,
+      ...(supportCaseId ? { source_support_case_id: supportCaseId } : {}),
+      ...(inReplyTo ? { in_reply_to_message_id: inReplyTo } : {}),
     })
     .select("id")
     .single<{ id: string }>();
@@ -365,33 +490,25 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
     throw new Error(recipientsError.message);
   }
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-  if (!supabaseUrl || !serviceRoleKey) {
-    throw new Error("Missing Supabase service credentials");
+  let result: Awaited<ReturnType<typeof dispatchEmailCampaign>>;
+  try {
+    result = await dispatchEmailCampaign(admin, campaign.id);
+  } catch (cause) {
+    // Some people may have been emailed already. The caller needs the campaign, so that
+    // it is continued rather than sent again as a new one.
+    console.error("Email sending stopped", cause);
+    revalidatePath("/emails");
+    return { campaignId: campaign.id, queued: validated.recipients.length, failed: 0, remaining: 0, skipped: 0, stopped: true as const };
   }
+  const { failed, remaining, skipped } = result;
 
-  const response = await fetch(
-    `${supabaseUrl}/functions/v1/send-email-campaign`,
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${serviceRoleKey}`,
-        apikey: serviceRoleKey,
-      },
-      body: JSON.stringify({ campaign_id: campaign.id }),
-      cache: "no-store",
-    },
-  );
-
-  if (!response.ok) {
-    const message = await response.text();
-    await admin
-      .from("email_campaigns")
-      .update({ status: "failed", error_message: message.slice(0, 300) })
-      .eq("id", campaign.id);
-    throw new Error("Email campaign queued but sending failed to start.");
+  // The email has gone out by now, so a status problem must not look like a
+  // failed send. The campaign ID doubles as the update's retry key.
+  let caseMovedToWaiting = false;
+  if (supportCaseId && failed === 0 && skipped === 0) {
+    caseMovedToWaiting = await markSupportCaseWaiting(admin, supportCaseId, user.id, campaign.id);
+    revalidatePath("/support-cases");
+    revalidatePath(`/support-cases/${supportCaseId}`);
   }
 
   revalidatePath("/emails");
@@ -401,7 +518,166 @@ export async function queueEmailCampaign(input: QueueEmailCampaignInput) {
   return {
     campaignId: campaign.id,
     queued: validated.recipients.length,
+    failed,
+    remaining,
+    skipped,
+    ...(supportCaseId ? { caseMovedToWaiting } : {}),
   };
+}
+
+/**
+ * Continue a campaign that still has people waiting. With `retryFailed`, failed
+ * recipients go back in the queue first; people already emailed never do.
+ */
+export async function resumeEmailCampaign(campaignId: string, retryFailed = false) {
+  const user = await requireAdminUser();
+  if (!UUID_PATTERN.test(campaignId)) throw new Error("Campaign not found");
+  const admin = createAdminClient();
+  const { data: campaign, error } = await admin
+    .from("email_campaigns")
+    .select("id,status,source_support_case_id")
+    .eq("id", campaignId)
+    .maybeSingle<{
+      id: string;
+      status: EmailCampaignRow["status"];
+      source_support_case_id: string | null;
+    }>();
+  if (error) throw new Error(error.message);
+  if (!campaign) throw new Error("Campaign not found");
+
+  if (retryFailed) {
+    if (campaign.status !== "failed" && campaign.status !== "partial_failed") {
+      throw new Error("Only a finished campaign with failures can be retried");
+    }
+    const unknownCutoff = new Date(Date.now() - UNKNOWN_OUTCOME_RETRY_MS).toISOString();
+    const { error: retryError } = await admin
+      .from("email_recipients")
+      // error_code stays: the sender uses it to refuse an unknown result that has become too old.
+      .update({ delivery_status: "queued" })
+      .eq("campaign_id", campaignId)
+      .eq("delivery_status", "failed")
+      // Resend accepted "provider_failed" emails, so repeating the same request
+      // would only return the first answer without sending anything.
+      .or(`error_code.is.null,error_code.not.in.(outcome_unknown,provider_failed),and(error_code.eq.outcome_unknown,created_at.gt.${unknownCutoff})`);
+    if (retryError) throw new Error(retryError.message);
+  }
+
+  const { count, error: countError } = await admin
+    .from("email_recipients")
+    .select("id", { count: "exact", head: true })
+    .eq("campaign_id", campaignId)
+    .eq("delivery_status", "queued");
+  if (countError) throw new Error(countError.message);
+  if (!count && campaign.status !== "queued" && campaign.status !== "sending") {
+    const { count: undelivered, error: undeliveredError } = await admin
+      .from("email_recipients")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .in("delivery_status", ["failed", "bounced", "complained"]);
+    if (undeliveredError) throw new Error(undeliveredError.message);
+    return { failed: 0, remaining: 0, skipped: 0, attempted: 0, undelivered: undelivered ?? 0 };
+  }
+
+  const { error: statusError } = await admin
+    .from("email_campaigns")
+    .update({ status: "queued", error_message: null })
+    .eq("id", campaignId);
+  if (statusError) throw new Error(statusError.message);
+
+  const result = await dispatchEmailCampaign(admin, campaignId);
+
+  // As after a first send: once the reply has gone out, the case waits on the customer.
+  const supportCaseId = campaign.source_support_case_id;
+  if (supportCaseId && count && result.failed + result.skipped + result.remaining === 0) {
+    await markSupportCaseWaiting(admin, supportCaseId, user.id, campaignId);
+    revalidatePath("/support-cases");
+    revalidatePath(`/support-cases/${supportCaseId}`);
+  }
+
+  revalidatePath("/emails");
+  revalidatePath(`/emails/${campaignId}`);
+  return { ...result, attempted: count ?? 0 };
+}
+
+export async function getEmailCampaignDetail(campaignId: string, page = 1, perPage = 50) {
+  await requireAdminUser();
+  if (!UUID_PATTERN.test(campaignId)) return null;
+  const admin = createAdminClient();
+  const { data, error } = await admin
+    .from("email_campaigns")
+    .select("*")
+    .eq("id", campaignId)
+    .maybeSingle<EmailCampaignRow>();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+
+  const countByStatus = async (...statuses: Array<EmailRecipientRow["delivery_status"]>) => {
+    const { count, error: countError } = await admin
+      .from("email_recipients")
+      .select("id", { count: "exact", head: true })
+      .eq("campaign_id", campaignId)
+      .in("delivery_status", statuses);
+    if (countError) throw new Error(countError.message);
+    return count ?? 0;
+  };
+  const from = (Math.max(1, page) - 1) * perPage;
+  const [recipients, sent, queued, failed, bounced, suppressed] = await Promise.all([
+    admin
+      .from("email_recipients")
+      .select("*", { count: "exact" })
+      .eq("campaign_id", campaignId)
+      // Alphabetical status order happens to list bounced and failed people first.
+      .order("delivery_status")
+      .order("id")
+      .range(from, from + perPage - 1),
+    countByStatus("sent"),
+    countByStatus("queued"),
+    countByStatus("failed"),
+    countByStatus("bounced", "complained"),
+    countByStatus("suppressed"),
+  ]);
+  if (recipients.error) throw new Error(recipients.error.message);
+
+  return {
+    campaign: {
+      ...data,
+      message_body_html: sanitizeHtml(data.message_body_html, SANITIZE_CONFIG),
+    },
+    recipients: (recipients.data ?? []) as Array<EmailRecipientRow>,
+    total: recipients.count ?? 0,
+    counts: { sent, queued, failed, bounced, suppressed } satisfies EmailDeliveryCounts,
+  };
+}
+
+/** People from an earlier campaign who can be emailed again. */
+export async function listCampaignContacts(campaignId: string): Promise<Array<EmailRecipientInput>> {
+  await requireAdminUser();
+  if (!UUID_PATTERN.test(campaignId)) throw new Error("Campaign not found");
+  const admin = createAdminClient();
+  const { data: campaign, error: campaignError } = await admin
+    .from("email_campaigns")
+    .select("audience_type")
+    .eq("id", campaignId)
+    .maybeSingle<{ audience_type: EmailAudienceType }>();
+  if (campaignError) throw new Error(campaignError.message);
+  if (!campaign) throw new Error("Campaign not found");
+  // An old newsletter list can include people who have since unsubscribed.
+  if (campaign.audience_type === "newsletter") {
+    throw new Error("Send a new newsletter issue to reach newsletter subscribers");
+  }
+
+  const { data, error } = await admin
+    .from("email_recipients")
+    .select("user_id,email,recipient_name")
+    .eq("campaign_id", campaignId)
+    .in("delivery_status", ["sent", "failed", "queued"])
+    .limit(MAX_EMAIL_RECIPIENTS);
+  if (error) throw new Error(error.message);
+  return (data ?? []).map((row) => ({
+    userId: row.user_id ?? undefined,
+    email: row.email,
+    name: row.recipient_name ?? undefined,
+  }));
 }
 
 export async function listEmailCampaigns(page = 1, perPage = 20) {

@@ -98,6 +98,7 @@ interface BudgetModalsProps {
   showEditCycleModal: boolean;
   setShowEditCycleModal: (v: boolean) => void;
   activeCyclePaydayDay: number;
+  incomeVaries?: boolean;
   onUpdateCycleDay: (nextDay: number) => Promise<void>;
 }
 
@@ -151,6 +152,7 @@ export function BudgetModals({
   showEditCycleModal,
   setShowEditCycleModal,
   activeCyclePaydayDay,
+  incomeVaries,
   onUpdateCycleDay,
 }: BudgetModalsProps) {
   return (
@@ -323,6 +325,7 @@ export function BudgetModals({
       <EditCycleDayModal
         visible={showEditCycleModal}
         currentDay={activeCyclePaydayDay}
+        incomeVaries={incomeVaries}
         onClose={() => setShowEditCycleModal(false)}
         onSave={async (nextDay) => {
           await onUpdateCycleDay(nextDay);

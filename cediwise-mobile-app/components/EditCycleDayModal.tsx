@@ -10,11 +10,15 @@ type Props = {
   currentDay: number;
   onClose: () => void;
   onSave: (nextDay: number) => void;
+  /** Pay varies, so this is the day the budget month starts, not a payday. */
+  incomeVaries?: boolean;
 };
 
-export function EditCycleDayModal({ visible, currentDay, onClose, onSave }: Props) {
+export function EditCycleDayModal({ visible, currentDay, onClose, onSave, incomeVaries = false }: Props) {
   const [value, setValue] = useState('');
   const [error, setError] = useState<string | undefined>();
+  // The latest day that every month has.
+  const lastDay = incomeVaries ? 28 : 31;
 
   useEffect(() => {
     if (visible) {
@@ -25,8 +29,8 @@ export function EditCycleDayModal({ visible, currentDay, onClose, onSave }: Prop
 
   const handleSave = () => {
     const parsed = parseInt(value, 10);
-    if (!Number.isFinite(parsed) || parsed < 1 || parsed > 31) {
-      setError('Enter a day between 1 and 31');
+    if (!Number.isFinite(parsed) || parsed < 1 || parsed > lastDay) {
+      setError(`Enter a day between 1 and ${lastDay}`);
       return;
     }
     onSave(parsed);
@@ -44,8 +48,8 @@ export function EditCycleDayModal({ visible, currentDay, onClose, onSave }: Prop
           <Calendar size={22} color="#10b981" />
         </View>
       }
-      title="Edit cycle day"
-      description="Choose a payday day between 1 and 31."
+      title={incomeVaries ? "Budget month starts" : "Edit cycle day"}
+      description={incomeVaries ? "Choose a day between 1 and 28." : "Choose a payday day between 1 and 31."}
       primaryLabel="Save"
       onPrimary={handleSave}
       secondaryLabel="Cancel"
@@ -53,7 +57,7 @@ export function EditCycleDayModal({ visible, currentDay, onClose, onSave }: Prop
     >
       <View style={{ gap: 6 }}>
         <AppTextField
-          label="Payday day (1–31)"
+          label={incomeVaries ? "Day of the month (1–28)" : "Payday day (1–31)"}
           value={value}
           onChangeText={(v) => {
             setValue(v);

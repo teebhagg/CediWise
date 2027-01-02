@@ -10,6 +10,7 @@ import {
 import { Pressable } from "@/components/PlatformPressable";
 import type { CardProps } from "react-native-lumen";
 import { Card } from "@/components/Card";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 const MAX_FONT_SCALE = 1.4;
 
@@ -39,11 +40,14 @@ export function CediTourCard({
       accessibilityLabel={step.name ?? "Tour step"}>
       {/* Long text scrolls so the buttons never leave the screen. */}
       <ScrollView style={{ maxHeight: windowHeight * 0.35 }} bounces={false}>
-        {step.name ? (
-          <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE}>
-            {step.name}
-          </Text>
-        ) : null}
+        <View style={styles.header}>
+          <Kwadwo mood={isLast ? "happy" : "idle"} size={52} />
+          {step.name ? (
+            <Text style={styles.title} maxFontSizeMultiplier={MAX_FONT_SCALE}>
+              {step.name}
+            </Text>
+          ) : null}
+        </View>
         <Text style={styles.body} maxFontSizeMultiplier={MAX_FONT_SCALE}>
           {step.description}
         </Text>
@@ -105,11 +109,19 @@ const styles = StyleSheet.create({
     borderRadius: tourTokens.card.borderRadius,
     padding: tourTokens.card.padding,
   },
+  header: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    marginBottom: 8,
+    // Lines his body up with the text; his drawing has a clear margin around it.
+    marginLeft: -6,
+  },
   title: {
+    flex: 1,
     color: tourTokens.title.color,
     fontFamily: "Figtree-Medium",
     fontSize: 18,
-    marginBottom: 8,
   },
   body: {
     color: tourTokens.body.color,

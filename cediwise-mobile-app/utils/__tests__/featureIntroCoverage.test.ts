@@ -4,6 +4,7 @@ import { join } from "path";
 import { FEATURE_INTROS, type FeatureIntroKey } from "@/constants/featureIntros";
 
 const SCREENS: Record<FeatureIntroKey, string> = {
+  "ai-assistant": "components/features/ai/AIUnifiedChatPanel.tsx",
   "real-or-scam": "app/(tabs)/(home,budget,learn,business)/literacy/real-or-scam.tsx",
   debt: "app/(tabs)/(home,budget,learn,business)/debt-dashboard.tsx",
   "savings-vault": "app/(tabs)/(home,budget,learn,business)/vault.tsx",

@@ -47,6 +47,7 @@ import {
   type RecurringExpenseConflict,
 } from "@/utils/recurringExpenseConflicts";
 import { retryRecurringExpenseConflictMutation } from "@/utils/budgetSync";
+import { Kwadwo } from "@/components/mascot/Kwadwo";
 
 
 // Frequency display mapping
@@ -595,6 +596,7 @@ export default function RecurringExpensesScreen() {
         {recurringExpenses.length === 0 && !isLoading && loadError ? (
           <Animated.View entering={FadeInDown.duration(300).delay(100)}>
             <Card style={styles.emptyCard}>
+              <Kwadwo mood="scared" size={112} />
               <Text style={styles.emptyTitle}>Could not load recurring expenses</Text>
               <Text style={styles.emptyText}>{loadError}</Text>
               <Pressable accessibilityRole="button" onPress={() => void refresh()}>
@@ -607,6 +609,7 @@ export default function RecurringExpensesScreen() {
         {recurringExpenses.length === 0 && !isLoading && !loadError && (
           <Animated.View entering={FadeInDown.duration(300).delay(100)}>
             <Card style={styles.emptyCard}>
+              <Kwadwo mood="resting" size={112} />
               <Text style={styles.emptyTitle}>No Recurring Expenses</Text>
               <Text style={styles.emptyText}>
                 Add subscriptions, memberships, or regular payments to track

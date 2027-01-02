@@ -10,7 +10,9 @@ export type FeatureFlagName =
   | "value_first_onboarding_v1"
   | "momo_sms_live_import"
   | "sme_mts_estimate_v1"
-  | "survive_the_month_cash_flow_v1";
+  | "survive_the_month_cash_flow_v1"
+  /** Who can choose contract or varying pay. Anyone already using it keeps it. */
+  | "variable_income_v1";
 
 const FLAG_KEY_PREFIX = "@cediwise_feature_flag:";
 const REMOTE_CACHE_KEY = "@cediwise_remote_feature_flags_v1";

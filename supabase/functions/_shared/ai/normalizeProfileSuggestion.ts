@@ -167,6 +167,19 @@ export function normalizeProfileSuggestion(
   const categories = (deduped.categories ?? []).map((c) => ({ ...c }));
   const recurringExpenses = (deduped.recurringExpenses ?? []).map((r) => ({ ...r }));
 
+  // The model sometimes only writes a savings goal, which would leave that share of income unassigned.
+  const hasSavings = [...categories, ...recurringExpenses].some((line) => line.bucket === "savings");
+  if (!hasSavings && budgetSplit.savingsPct > 0) {
+    categories.push({
+      id: "savings",
+      name: "Savings",
+      bucket: "savings",
+      suggestedLimit: roundMoney(income * budgetSplit.savingsPct),
+      reason: "Your savings share for the month",
+      confidence: 0.9,
+    });
+  }
+
   const lines: MutableLine[] = [];
 
   categories.forEach((cat, i) => {

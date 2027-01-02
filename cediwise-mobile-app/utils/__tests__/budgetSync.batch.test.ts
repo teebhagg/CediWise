@@ -240,7 +240,7 @@ describe("budget mutation receipts", () => {
 
   it.each([
     ["insert_transaction", "transaction", "create", { amount: 30 }, { amount: 30 }],
-    ["update_transaction", "transaction", "update", { amount: 30 }, { amount: 30 }],
+    ["update_transaction", "transaction", "update", { amount: 30, previous_amount: 25 }, { amount: 30 }],
     ["update_recurring_expense", "recurring_expense", "update", { amount: 30, expected_version: 4 }, { amount: 30, expected_version: 4 }],
     ["delete_transaction", "transaction", "delete", {}, {}],
     ["upsert_category", "category", "create", { name: "Food" }, { name: "Food" }],

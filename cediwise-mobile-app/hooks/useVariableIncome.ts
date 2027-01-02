@@ -1,5 +1,6 @@
 import { useConnectivity } from "@/hooks/useConnectivity";
 import { useIncomePaymentsStore, type IncomePayment } from "@/stores/incomePaymentsStore";
+import { useBudgetStore } from "@/stores/budgetStore";
 import type { BudgetState } from "@/types/budget";
 import { variableMonthInputs } from "@/utils/variableMonthInputs";
 import { computeVariableMonths } from "@/utils/cycleIncome";
@@ -9,7 +10,8 @@ import { useCallback, useEffect, useMemo } from "react";
 export function useVariableMonths(budget: BudgetState | null) {
   const payments = useIncomePaymentsStore((s) => s.payments);
   const serverMonths = useIncomePaymentsStore((s) => s.months);
-  const inputs = useMemo(() => variableMonthInputs(budget, serverMonths), [budget, serverMonths]);
+  const queued = useBudgetStore((s) => s.queue?.items);
+  const inputs = useMemo(() => variableMonthInputs(budget, serverMonths, queued), [budget, serverMonths, queued]);
   const sumsFor = useCallback((rows: IncomePayment[]) => computeVariableMonths(inputs, rows), [inputs]);
   const months = useMemo(() => {
     const sums = sumsFor(payments);

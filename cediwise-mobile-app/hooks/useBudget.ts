@@ -1647,6 +1647,8 @@ export function useBudget(userId?: string | null): UseBudgetReturn {
           bucket: updated.bucket,
           category_id: updated.categoryId,
           amount: updated.amount,
+          // Only for totals on this phone while the edit waits. budgetSync never sends it.
+          previous_amount: existing.amount,
           note: updated.note ?? null,
           occurred_at: updated.occurredAt,
           source: updated.source,

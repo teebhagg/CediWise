@@ -114,6 +114,22 @@ describe("email campaigns", () => {
     expect(admin.tables.email_recipients.map((row) => row.delivery_status)).toEqual(["sent", "queued"]);
   });
 
+  it("schedules an automatic retry when the sender cannot be reached", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const admin = createFakeAdmin();
+    createAdminClient.mockReturnValue(admin);
+    fetchMock.mockRejectedValue(new TypeError("fetch failed"));
+    const before = Date.now();
+    const result = await queueEmailCampaign({
+      ...message, audienceType: "selected_users", source: "users_tab", recipients: [{ email: "a@example.test" }],
+    });
+    expect(result).toMatchObject({ stopped: true });
+    const [campaign] = admin.tables.email_campaigns;
+    expect(campaign.status).toBe("queued");
+    expect(Date.parse(String(campaign.resume_at))).toBeGreaterThanOrEqual(before + 10 * 60_000);
+    expect(admin.tables.email_recipients).toMatchObject([{ delivery_status: "queued" }]);
+  });
+
   it("refuses a case reply to a customer who only has a phone account", async () => {
     const { admin } = caseAdmin("open", "233200000000@cediwise.phone");
     await expect(queueEmailCampaign({ ...message, source: "support_case", supportCaseId: CASE })).rejects.toThrow("no email address");

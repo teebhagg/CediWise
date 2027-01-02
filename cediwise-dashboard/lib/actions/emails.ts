@@ -375,6 +375,14 @@ async function dispatchEmailCampaign(
     throw new Error("Missing Supabase service credentials");
   }
 
+  // Set first, so the scheduled job takes over even if the sender cannot be reached.
+  // A problem here must not stop the email itself.
+  const { error: scheduleError } = await admin
+    .from("email_campaigns")
+    .update({ resume_at: new Date(Date.now() + 10 * 60_000).toISOString(), paused_for_limit: false })
+    .eq("id", campaignId);
+  if (scheduleError) console.error("Could not schedule the automatic retry", scheduleError);
+
   const response = await fetch(
     `${supabaseUrl}/functions/v1/send-email-campaign`,
     {
@@ -397,11 +405,7 @@ async function dispatchEmailCampaign(
       await admin
         .from("email_campaigns")
         // Still unfinished, so the scheduled job tries again if nobody continues it first.
-        .update({
-          status: "queued",
-          error_message: message.slice(0, 300),
-          resume_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-        })
+        .update({ status: "queued", error_message: message.slice(0, 300) })
         .eq("id", campaignId);
     }
     throw new Error("Email campaign queued but sending failed to start.");

@@ -6,7 +6,7 @@ import { CaseQuickActions } from "@/components/support/case-quick-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getSupportCaseDetail, listSupportCaseAssignees } from "@/lib/actions/support-cases";
-import { campaignStatusLabel, formatAccraTime } from "@/lib/emails/labels";
+import { emailStatusLabel, formatAccraTime } from "@/lib/emails/labels";
 import { SUPPORT_CASE_REASON_LABELS } from "@/lib/support-cases/constants";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -115,7 +115,7 @@ export default async function SupportCasePage({ params, searchParams }: {
                     <li key={sent.id} className="ml-4 rounded-lg bg-primary/10 p-3.5 sm:ml-12">
                       <p className="text-sm font-medium">CediWise</p>
                       <p className="text-xs text-muted-foreground">
-                        <Link href={`/emails/${sent.id}`} className="underline underline-offset-4">{sent.subject}</Link> · {campaignStatusLabel(sent.status)} · {formatAccraTime(at)}
+                        <Link href={`/emails/${sent.id}`} className="underline underline-offset-4">{sent.subject}</Link> · {emailStatusLabel(sent.status)} · {formatAccraTime(at)}
                       </p>
                       <p className="mt-2 whitespace-pre-wrap break-words text-sm">{sent.message_body_text}</p>
                     </li>

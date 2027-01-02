@@ -3,7 +3,7 @@ import { EmailPreview } from "@/components/emails/email-preview";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { getEmailCampaignDetail, listCampaignContacts } from "@/lib/actions/emails";
-import { campaignStatusLabel, deliveryStatusLabel, formatAccraTime } from "@/lib/emails/labels";
+import { deliveryProblem, deliveryStatusLabel, emailStatusLabel, formatAccraTime, formatResumeTime } from "@/lib/emails/labels";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CampaignActions } from "./campaign-actions";
@@ -25,11 +25,9 @@ export default async function EmailDetailPage({
   const contacts = campaign.audience_type === "newsletter" ? [] : await listCampaignContacts(campaignId);
   const pageCount = Math.max(1, Math.ceil(total / PER_PAGE));
   const metrics: Array<[string, number]> = [
+    ["Pending", counts.pending],
     ["Sent", counts.sent],
-    ["Waiting", counts.queued],
     ["Failed", counts.failed],
-    ["Bounced or marked as spam", counts.bounced],
-    ["Skipped (unsubscribed or blocked)", counts.suppressed],
   ];
 
   return (
@@ -38,11 +36,11 @@ export default async function EmailDetailPage({
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">{campaign.subject}</h1>
           <p className="text-muted-foreground">
-            {campaignStatusLabel(campaign.status)} · created {formatAccraTime(campaign.created_at)}
+            {emailStatusLabel(campaign.status)} · created {formatAccraTime(campaign.created_at)}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <CampaignActions campaignId={campaign.id} status={campaign.status} queued={counts.queued} failed={counts.failed} />
+          <CampaignActions campaignId={campaign.id} status={campaign.status} pending={counts.pending} retryable={counts.retryable} paused={campaign.paused_for_limit} />
           {contacts.length > 0 ? (
             <EmailComposerDialog
               triggerLabel={contacts.length === 1 ? "Email this person again" : "Email these people again"}
@@ -61,17 +59,22 @@ export default async function EmailDetailPage({
       <Card>
         <CardHeader>
           <CardTitle>Delivery</CardTitle>
-          <CardDescription>“Sent” means the email provider accepted it. It does not confirm the person received or opened it.</CardDescription>
+          <CardDescription>“Sent” means the email provider accepted it. It does not confirm the person received or opened it. “Failed” includes bounces and people who can’t be emailed; the reason is in the list below.</CardDescription>
         </CardHeader>
-        <CardContent className="grid gap-4 sm:grid-cols-3 lg:grid-cols-5">
+        <CardContent className="grid gap-4 sm:grid-cols-3">
           {metrics.map(([label, value]) => (
             <div key={label}>
               <div className="text-sm text-muted-foreground">{label}</div>
               <div className="text-xl font-semibold tabular-nums">{value}</div>
             </div>
           ))}
+          {campaign.paused_for_limit && campaign.resume_at ? (
+            <p className="text-sm sm:col-span-3">
+              The daily email limit was reached. The other {counts.pending.toLocaleString("en-GB")} continue by themselves on {formatResumeTime(campaign.resume_at)}.
+            </p>
+          ) : null}
           {campaign.error_message ? (
-            <p className="break-words text-sm text-destructive sm:col-span-3 lg:col-span-5">{campaign.error_message}</p>
+            <p className="break-words text-sm text-destructive sm:col-span-3">{campaign.error_message}</p>
           ) : null}
         </CardContent>
       </Card>
@@ -128,14 +131,14 @@ export default async function EmailDetailPage({
                     </td>
                     <td className="px-4 py-3">{recipient.email}</td>
                     <td className="px-4 py-3">
-                      <Badge variant={["failed", "bounced", "complained"].includes(recipient.delivery_status) ? "destructive" : "secondary"}>
+                      <Badge variant={recipient.delivery_status === "sent" ? "success" : recipient.delivery_status === "queued" ? "warning" : "destructive"}>
                         {deliveryStatusLabel(recipient.delivery_status)}
                       </Badge>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-muted-foreground">
                       {recipient.sent_at ? formatAccraTime(recipient.sent_at) : "—"}
                     </td>
-                    <td className="max-w-sm break-words px-4 py-3 text-xs text-muted-foreground">{recipient.error_message ?? "—"}</td>
+                    <td className="max-w-sm break-words px-4 py-3 text-xs text-muted-foreground">{deliveryProblem(recipient) ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

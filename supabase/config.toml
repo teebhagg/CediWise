@@ -413,6 +413,10 @@ verify_jwt = true
 [functions.check-push-receipts]
 verify_jwt = false
 
+# Cron-only: the function checks x-internal-service-token itself.
+[functions.resume-email-campaigns]
+verify_jwt = false
+
 # Cron-only: reject user/anon JWT at the gateway; caller must send x-internal-service-token.
 [functions.generate-reminders]
 verify_jwt = false

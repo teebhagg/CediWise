@@ -9,7 +9,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 
-import { listCampaignContacts, queueEmailCampaign, resumeEmailCampaign } from "./emails";
+import { listCampaignContacts, queueEmailCampaign, resumeEmailCampaign, stopEmailCampaign } from "./emails";
 import { queueSmsCampaign, resumeSmsCampaign } from "./sms";
 
 const CAMPAIGN = "00000000-0000-4000-8000-0000000000c1";
@@ -207,6 +207,36 @@ describe("email campaigns", () => {
     }));
     fetchMock.mockResolvedValue(reply({ failed: 0, remaining: 0, total_failed: 1 }));
     await expect(resumeEmailCampaign(CAMPAIGN, true)).resolves.toMatchObject({ failed: 0, attempted: 1, undelivered: 1 });
+  });
+
+  it("can retry failures while the rest wait for tomorrow, but not while sending", async () => {
+    const admin = createFakeAdmin({
+      email_campaigns: [{ id: CAMPAIGN, status: "sending", paused_for_limit: false }],
+      email_recipients: [{ id: "r1", campaign_id: CAMPAIGN, delivery_status: "failed", error_code: "http_500" }],
+    });
+    createAdminClient.mockReturnValue(admin);
+    await expect(resumeEmailCampaign(CAMPAIGN, true)).rejects.toThrow("stops sending");
+    admin.tables.email_campaigns[0].paused_for_limit = true;
+    fetchMock.mockResolvedValue(reply({ failed: 0, remaining: 1, paused_until: "2027-01-03T00:00:00.000Z" }));
+    await expect(resumeEmailCampaign(CAMPAIGN, true)).resolves.toMatchObject({ attempted: 1, pausedUntil: "2027-01-03T00:00:00.000Z" });
+    expect(admin.tables.email_recipients).toMatchObject([{ delivery_status: "queued" }]);
+  });
+
+  it("does not move a case to waiting while its reply is still pending", async () => {
+    const { rpc } = caseAdmin("open");
+    fetchMock.mockResolvedValue(reply({ failed: 0, remaining: 1, paused_until: "2027-01-03T00:00:00.000Z" }));
+    await queueEmailCampaign({ ...message, source: "support_case", supportCaseId: CASE });
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it("stops only the people still pending", async () => {
+    const admin = createFakeAdmin({
+      email_campaigns: [{ id: CAMPAIGN, status: "sending" }],
+      email_recipients: ["sent", "queued", "failed"].map((status) => ({ id: status, campaign_id: CAMPAIGN, delivery_status: status })),
+    });
+    createAdminClient.mockReturnValue(admin);
+    await expect(stopEmailCampaign(CAMPAIGN)).resolves.toEqual({ stopped: 1 });
+    expect(admin.tables.email_recipients.map((row) => row.delivery_status)).toEqual(["sent", "suppressed", "failed"]);
   });
 
   it("does not turn an old newsletter into a mailing list", async () => {

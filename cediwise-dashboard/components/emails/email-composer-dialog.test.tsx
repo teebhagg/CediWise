@@ -60,4 +60,14 @@ describe("EmailComposerDialog", () => {
     await waitFor(() => expect(queueEmailCampaign).toHaveBeenCalledWith(expect.objectContaining({ supportCaseId: "case-1", recipients: [] })));
     expect(await screen.findByText(/now waiting on the customer/)).toBeInTheDocument();
   });
+
+  it("says when the rest will go once the daily limit is reached, and stops asking for more", async () => {
+    resumeEmailCampaign.mockClear();
+    queueEmailCampaign.mockResolvedValue({ campaignId: "c1", queued: 300, failed: 0, remaining: 200, skipped: 0, pausedUntil: "2027-01-03T00:00:00.000Z" });
+    open();
+    fireEvent.click(await screen.findByRole("button", { name: "Send" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm and send" }));
+    expect(await screen.findByText(/100 sent, 200 pending.*3 Jan 2027 at 12:00 am/)).toBeInTheDocument();
+    expect(resumeEmailCampaign).not.toHaveBeenCalled();
+  });
 });

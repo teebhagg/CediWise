@@ -1199,6 +1199,15 @@ const budgetOutboxPolicy: OutboxPolicy<BudgetOutboxMutation> = {
     if (queuedBehindReset.has(mutation.id)) return { ok: false, error: RESET_PENDING_ERROR };
     const prerequisiteError = await pendingDebtPrerequisiteError(userId, mutation);
     if (prerequisiteError) return { ok: false, error: prerequisiteError };
+    // The server copies the account's pay type onto a month when the month is created, and never again.
+    // Sent before new pay settings, the month would keep the old type for good.
+    if (mutation.kind === "upsert_cycle") {
+      const { items } = await loadBudgetQueue(userId);
+      const index = items.findIndex((item) => item.id === mutation.id);
+      if (items.some((item, itemIndex) => itemIndex > index && item.kind === "upsert_profile" && "income_pattern" in item.payload)) {
+        return { ok: false, error: "Your pay settings are waiting to sync." };
+      }
+    }
     const receiptMutation = RECEIPT_MUTATIONS[mutation.kind];
     if (mutation.kind === "upsert_profile" && Object.keys(mutation.payload).some((key) => key !== "id")) {
       const { items } = await loadBudgetQueue(userId);

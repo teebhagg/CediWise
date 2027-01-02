@@ -92,6 +92,54 @@ describe("flushBudgetQueueUntilMutationIdsCleared", () => {
     expect(result).toEqual({ ok: true });
   });
 
+  describe("a new month saved after new pay settings", () => {
+    const cycleId = "22222222-2222-4222-8222-222222222222";
+    const cycle = makeMutation("cycle", { kind: "upsert_cycle", payload: { id: cycleId, user_id: userId, income_target: 2000 } });
+    const pay = makeMutation("pay", { payload: { id: userId, income_pattern: "variable", monthly_budget_target: 2000 } });
+    /** Newest first, as the app stores it. Writes to `failing` tables fail. */
+    const serve = (newestFirst: ReturnType<typeof makeMutation>[], failing: string[] = []) => {
+      let items = newestFirst;
+      const sent: string[] = [];
+      (loadBudgetQueue as jest.Mock).mockImplementation(async () => ({ items: [...items] }));
+      (removeQueuedMutation as jest.Mock).mockImplementation(async (_user, id) => { items = items.filter((item) => item.id !== id); });
+      (supabase!.from as jest.Mock).mockImplementation((table: string) => {
+        const done = { error: null, eq: () => done };
+        return {
+          upsert: async () => { sent.push(table); return { error: failing.includes(table) ? { message: "offline" } : null }; },
+          update: () => done,
+        };
+      });
+      return { sent, left: () => items.map(({ id }) => id) };
+    };
+    afterEach(() => {
+      (loadBudgetQueue as jest.Mock).mockReset();
+      (removeQueuedMutation as jest.Mock).mockReset().mockResolvedValue(undefined);
+    });
+
+    it("waits when the settings fail to sync, sent one by one or together", async () => {
+      const { sent, left } = serve([cycle, pay], ["profiles"]);
+      await trySyncMutation(userId, pay as BudgetMutation);
+      await expect(trySyncMutation(userId, cycle as BudgetMutation)).resolves.toMatchObject({ ok: false });
+      await flushBudgetQueue(userId);
+      expect(sent).toEqual(["profiles", "profiles"]);
+      expect(left()).toEqual(["cycle", "pay"]);
+    });
+
+    it("is sent once the settings have synced", async () => {
+      const { sent, left } = serve([cycle, pay]);
+      await flushBudgetQueue(userId);
+      expect(sent).toEqual(["profiles", "budget_cycles"]);
+      expect(left()).toEqual([]);
+    });
+
+    it("does not wait for other preferences or for later pay changes", async () => {
+      const interests = makeMutation("interests", { payload: { id: userId, interests: [] } });
+      const { sent } = serve([pay, cycle, interests], ["profiles"]);
+      await trySyncMutation(userId, cycle as BudgetMutation);
+      expect(sent).toEqual(["budget_cycles"]);
+    });
+  });
+
   it("should return ok if all mutations are cleared in first round", async () => {
     const mutationIds = ["m1", "m2"];
     

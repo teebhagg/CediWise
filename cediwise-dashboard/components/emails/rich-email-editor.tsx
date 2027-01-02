@@ -37,7 +37,7 @@ export function RichEmailEditor({ value, onChange, className }: RichEmailEditorP
     editorProps: {
       attributes: {
         class:
-          "prose prose-sm max-w-none dark:prose-invert min-h-[220px] rounded-xl border border-input bg-card px-3 py-3 text-sm leading-6 focus-visible:outline-none [&_ul]:list-disc [&_ul]:ml-4 [&_ol]:list-decimal [&_ol]:ml-4 [&_blockquote]:border-l [&_blockquote]:border-muted-foreground/40 [&_blockquote]:pl-3 [&_blockquote]:italic [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mt-3 [&_h3]:text-sm [&_h3]:font-semibold",
+          "prose prose-sm max-w-none dark:prose-invert min-h-[220px] rounded-xl border border-input bg-card px-3 py-3 text-sm leading-6 focus-visible:outline-none [&_p]:mb-3 [&_li_p]:mb-1 [&_ul]:mb-3 [&_ol]:mb-3 [&_ul]:list-disc [&_ul]:ml-4 [&_ol]:list-decimal [&_ol]:ml-4 [&_blockquote]:border-l [&_blockquote]:border-muted-foreground/40 [&_blockquote]:pl-3 [&_blockquote]:italic [&_h2]:text-base [&_h2]:font-semibold [&_h2]:mt-3 [&_h3]:text-sm [&_h3]:font-semibold",
       },
     },
     onUpdate: ({ editor: next }) => {

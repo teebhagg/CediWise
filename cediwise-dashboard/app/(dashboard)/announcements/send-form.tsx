@@ -14,6 +14,7 @@ import {
   type AnnouncementPreview,
 } from "@/lib/actions/announcements";
 import type { AnnouncementUserFilters } from "@/lib/announcements/audience";
+import { OUTREACH, type OutreachKey } from "@/lib/outreach/messages";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -21,10 +22,6 @@ import { useUserSelection } from "../users/selection-store";
 
 type AudienceMode = "all" | "outdated" | "selected" | "filters";
 
-const UPDATE_REMINDER = {
-  title: "A new CediWise update is ready",
-  body: "Update CediWise from your app store to get the latest features and fixes.",
-};
 type SearchUser = AnnouncementAudienceSearchResult["users"][number];
 
 export function AnnouncementComposer({
@@ -32,6 +29,7 @@ export function AnnouncementComposer({
   minimumAppVersion,
   startWithSelectedUsers = false,
   startWithOutdatedDevices = false,
+  startWithMessage = startWithOutdatedDevices ? "old_version" : undefined,
 }: {
   targetedAudienceEnabled: boolean;
   minimumAppVersion: string | null;
@@ -39,14 +37,17 @@ export function AnnouncementComposer({
   startWithSelectedUsers?: boolean;
   /** Start with a reminder to everyone on an older app version. */
   startWithOutdatedDevices?: boolean;
+  /** Start from the message written for a customer group. */
+  startWithMessage?: OutreachKey;
 }) {
   const seeded = startWithSelectedUsers && targetedAudienceEnabled;
+  const ready = startWithMessage ? OUTREACH[startWithMessage].push : { title: "", body: "", deepLink: "" };
   const router = useRouter();
   const previewKey = useRef<string | null>(null);
   const previewRequestRevision = useRef(0);
-  const [title, setTitle] = useState(startWithOutdatedDevices ? UPDATE_REMINDER.title : "");
-  const [body, setBody] = useState(startWithOutdatedDevices ? UPDATE_REMINDER.body : "");
-  const [deepLink, setDeepLink] = useState("");
+  const [title, setTitle] = useState(ready.title);
+  const [body, setBody] = useState(ready.body);
+  const [deepLink, setDeepLink] = useState(ready.deepLink);
   const [audienceMode, setAudienceMode] = useState<AudienceMode>(seeded ? "selected" : startWithOutdatedDevices ? "outdated" : "all");
   const [filters, setFilters] = useState<AnnouncementUserFilters>({});
   const [query, setQuery] = useState("");

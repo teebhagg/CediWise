@@ -17,6 +17,7 @@ import {
   SelectContent,
   SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -30,9 +31,9 @@ import {
   getRemainingChars,
   getSegmentCount,
   SINGLE_SMS_LIMIT,
-  SMS_TEMPLATES,
-  templateOptions,
-  type SmsTemplateKey,
+  SMS_TEMPLATE_GROUPS,
+  smsTemplate,
+  type SmsTemplateId,
 } from "@/components/sms/sms-template-data";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
@@ -45,6 +46,7 @@ interface SmsComposerDialogProps {
   recipients?: Array<SmsRecipientInput>;
   audienceType: SmsAudienceType;
   source: SmsSource;
+  initialTemplate?: SmsTemplateId;
   title?: string;
   description?: string;
   triggerVariant?: "default" | "outline" | "ghost";
@@ -59,6 +61,7 @@ export function SmsComposerDialog({
   recipients = [],
   audienceType,
   source,
+  initialTemplate = "general_update",
   title = "Send SMS",
   description = "Send an SMS message to phone-auth users.",
   triggerVariant = "outline",
@@ -72,17 +75,17 @@ export function SmsComposerDialog({
     setOwnOpen(next);
     onOpenChange?.(next);
   };
-  const [templateKey, setTemplateKey] = useState<SmsTemplateKey>("general_update");
-  const [message, setMessage] = useState(SMS_TEMPLATES.general_update.message);
+  const [templateId, setTemplateId] = useState<SmsTemplateId>(initialTemplate);
+  const [message, setMessage] = useState(smsTemplate(initialTemplate).message);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [progress, setProgress] = useState<string | null>(null);
 
-  function applyTemplate(key: SmsTemplateKey) {
-    setTemplateKey(key);
-    setMessage(SMS_TEMPLATES[key].message);
+  function applyTemplate(id: SmsTemplateId) {
+    setTemplateId(id);
+    setMessage(smsTemplate(id).message);
   }
 
   const segmentCount = getSegmentCount(message);
@@ -113,7 +116,7 @@ export function SmsComposerDialog({
     let created = false;
     try {
       const result = await queueSmsCampaign({
-        templateKey,
+        templateKey: smsTemplate(templateId).templateKey,
         message: message.trim(),
         audienceType,
         recipients: recipients.filter((r) => r.phone),
@@ -184,24 +187,27 @@ export function SmsComposerDialog({
             <Field>
               <FieldLabel htmlFor="sms-template">Template</FieldLabel>
               <Select
-                items={templateOptions}
-                value={templateKey}
+                items={SMS_TEMPLATE_GROUPS.flatMap((group) => group.items)}
+                value={templateId}
                 onValueChange={(value) => {
                   if (!value) return;
-                  applyTemplate(value as SmsTemplateKey);
+                  applyTemplate(value as SmsTemplateId);
                 }}
               >
                 <SelectTrigger id="sms-template">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectGroup>
-                    {templateOptions.map((item) => (
-                      <SelectItem key={item.value} value={item.value}>
-                        {item.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
+                  {SMS_TEMPLATE_GROUPS.map((group) => (
+                    <SelectGroup key={group.label}>
+                      <SelectLabel>{group.label}</SelectLabel>
+                      {group.items.map((item) => (
+                        <SelectItem key={item.value} value={item.value}>
+                          {item.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  ))}
                 </SelectContent>
               </Select>
             </Field>
@@ -223,6 +229,7 @@ export function SmsComposerDialog({
                 className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"
                 placeholder="Type your message here..."
               />
+              <p className="text-xs text-muted-foreground">{"{{name}}"} becomes each customer&apos;s name.</p>
               <div className="mt-1 flex items-center justify-between text-xs">
                 <span
                   className={

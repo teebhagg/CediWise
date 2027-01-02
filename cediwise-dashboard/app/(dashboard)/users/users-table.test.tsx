@@ -201,4 +201,20 @@ describe("UsersTable selection", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send Push" }));
     expect(pushMock).toHaveBeenLastCalledWith("/announcements?audience=selected");
   });
+
+  it("never starts a hand-picked selection from the message for the group being viewed", async () => {
+    const first = render(<UsersTable {...props} users={users} filters={{}} />);
+    fireEvent.click(screen.getByRole("checkbox", { name: "Select Test User" }));
+    first.unmount();
+
+    render(<UsersTable {...props} users={[phoneOnly]} filters={{ subscriptionStatus: "trial_ended" }} pushEnabled />);
+    fireEvent.click(screen.getByRole("button", { name: "Send Push" }));
+    expect(pushMock).toHaveBeenLastCalledWith("/announcements?audience=selected");
+    fireEvent.click(screen.getByRole("button", { name: "Send SMS" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue(/trial has ended/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(screen.getByRole("button", { name: "Send Email", hidden: true }));
+    expect(await screen.findByDisplayValue("A quick update from CediWise")).toBeInTheDocument();
+  });
 });

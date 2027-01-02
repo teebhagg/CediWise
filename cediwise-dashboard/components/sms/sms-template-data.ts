@@ -1,3 +1,5 @@
+import { isOutreachKey, OUTREACH, OUTREACH_KEYS, type OutreachKey } from "@/lib/outreach/messages";
+
 export type SmsTemplateKey = 
   | "general_update"
   | "app_update"
@@ -48,15 +50,20 @@ export const SMS_TEMPLATES: Record<SmsTemplateKey, SmsTemplate> = {
   },
 };
 
-export const templateOptions: Array<{ label: string; value: SmsTemplateKey }> = [
-  { label: "General update", value: "general_update" },
-  { label: "New update (App)", value: "app_update" },
-  { label: "Checking in (Satisfaction)", value: "customer_checkin" },
-  { label: "Support response", value: "support_response" },
-  { label: "Feedback follow-up", value: "feedback_followup" },
-  { label: "Educational tip", value: "educational_tip" },
-  { label: "Maintenance notice", value: "maintenance_notice" },
-  { label: "Join Beta", value: "join_beta" },
+export type SmsTemplateId = SmsTemplateKey | OutreachKey;
+
+/** `templateKey` is what is stored with the campaign. */
+export function smsTemplate(id: SmsTemplateId): SmsTemplate & { templateKey: SmsTemplateKey } {
+  if (!isOutreachKey(id)) return { ...SMS_TEMPLATES[id], templateKey: id };
+  const { label, sms, templateKey } = OUTREACH[id];
+  return { label, message: sms, templateKey };
+}
+
+const options = (ids: string[]) => ids.map((id) => ({ value: id, label: smsTemplate(id as SmsTemplateId).label }));
+
+export const SMS_TEMPLATE_GROUPS = [
+  { label: "For a customer group", items: options(OUTREACH_KEYS) },
+  { label: "General", items: options(Object.keys(SMS_TEMPLATES)) },
 ];
 
 export const SINGLE_SMS_LIMIT = 160;

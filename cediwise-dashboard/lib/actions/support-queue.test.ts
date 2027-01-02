@@ -12,7 +12,6 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 import { listSupportQueue, takeSupportCase } from "./support-cases";
 
 const ME = "00000000-0000-4000-8000-000000000001";
-const COLLEAGUE = "00000000-0000-4000-8000-000000000002";
 const CASE_ID = "00000000-0000-4000-8000-000000000003";
 const KEY = "00000000-0000-4000-8000-000000000004";
 const rpc = vi.fn();
@@ -30,47 +29,42 @@ describe("support queue", () => {
     requireAdminActionUser.mockResolvedValue({ id: ME });
   });
 
-  it("puts urgent cases first, keeps the longest waiting first within a priority, and leaves out waiting cases", async () => {
-    // The database returns these oldest first.
-    use([
-      { id: "old-normal", status: "open", priority: "normal" },
-      { id: "waiting", status: "waiting", priority: "urgent" },
-      { id: "new-normal", status: "in_progress", priority: "normal" },
-      { id: "high", status: "open", priority: "high" },
-      { id: "urgent", status: "open", priority: "urgent" },
-      { id: "low", status: "open", priority: "low" },
-    ]);
+  it("asks the database for the most urgent cases first, then the longest waiting, before the limit", async () => {
+    const calls: unknown[][] = [];
+    const builder: Record<string, unknown> = {
+      then: (resolve: (value: unknown) => unknown) => Promise.resolve({ data: [{ id: "urgent" }], error: null }).then(resolve),
+    };
+    for (const method of ["select", "in", "order", "limit"]) {
+      builder[method] = (...args: unknown[]) => { if (method !== "select") calls.push([method, ...args]); return builder; };
+    }
+    createAdminClient.mockReturnValue({ from: () => builder });
     const { data, viewerId } = await listSupportQueue(4);
-    expect(data.map((item) => item.id)).toEqual(["urgent", "high", "old-normal", "new-normal"]);
+    expect(calls).toEqual([
+      ["in", "status", ["open", "in_progress"]],
+      ["order", "priority_rank", { ascending: false }],
+      ["order", "created_at", { ascending: true }],
+      ["order", "id", { ascending: true }],
+      ["limit", 4],
+    ]);
+    expect(data.map((item) => item.id)).toEqual(["urgent"]);
     expect(viewerId).toBe(ME);
   });
 
-  it("assigns an open case to the signed-in admin and starts it", async () => {
-    use([{ id: CASE_ID, status: "open", assignee_user_id: null, reason_code: "billing_question" }]);
-    await takeSupportCase({ caseId: CASE_ID, requestKey: KEY });
-    expect(rpc).toHaveBeenCalledWith("admin_update_support_case", {
-      p_case_id: CASE_ID,
-      p_changes: { assigneeUserId: ME, status: "in_progress", requestKey: KEY },
-      p_reason_code: "billing_question",
-      p_actor_user_id: ME,
-    });
-  });
-
-  it("does not restart a case that is waiting on the customer", async () => {
-    use([{ id: CASE_ID, status: "waiting", assignee_user_id: null, reason_code: "other" }]);
-    await takeSupportCase({ caseId: CASE_ID, requestKey: KEY });
-    expect(rpc.mock.calls[0][1].p_changes).toEqual({ assigneeUserId: ME, requestKey: KEY });
-  });
-
-  it("does not take a case from a colleague", async () => {
-    use([{ id: CASE_ID, status: "in_progress", assignee_user_id: COLLEAGUE, reason_code: "other" }]);
-    await expect(takeSupportCase({ caseId: CASE_ID, requestKey: KEY })).rejects.toThrow("already taken");
-    expect(rpc).not.toHaveBeenCalled();
-  });
-
-  it("succeeds without a second change when the case is already mine", async () => {
-    use([{ id: CASE_ID, status: "in_progress", assignee_user_id: ME, reason_code: "other" }]);
+  it("takes a case for the signed-in admin in one database call", async () => {
+    use([]);
     await expect(takeSupportCase({ caseId: CASE_ID, requestKey: KEY })).resolves.toEqual({ success: true });
+    expect(rpc.mock.calls).toEqual([["admin_take_support_case", { p_case_id: CASE_ID, p_request_key: KEY, p_actor_user_id: ME }]]);
+  });
+
+  it("passes on the refusal when a colleague already has the case", async () => {
+    use([]);
+    rpc.mockResolvedValue({ data: null, error: { message: "Someone else has already taken this case. Refresh to see who." } });
+    await expect(takeSupportCase({ caseId: CASE_ID, requestKey: KEY })).rejects.toThrow("already taken");
+  });
+
+  it("needs a request key", async () => {
+    use([]);
+    await expect(takeSupportCase({ caseId: CASE_ID, requestKey: "" })).rejects.toThrow("request key");
     expect(rpc).not.toHaveBeenCalled();
   });
 });

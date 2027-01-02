@@ -28,6 +28,7 @@ import {
 } from "../_shared/ai/aiTierLimits.ts";
 import { estimateGroqCostUsd, estimateGroqCostWithFallbackAllowance, estimateMaximumGroqCostUsd, estimateTokens, reserveAICost, releaseAICost, settleAICost, wasNotBilled } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
+import { readAIMemoryGeneration } from "../_shared/ai/aiMemoryGeneration.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { AI_CONSENT_POLICY_VERSION, monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { capSessionSummaries, lastingAIMemoryEntries, mergeAIMemoryEntries, mergeLastingAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
@@ -656,6 +657,8 @@ Deno.serve(async (req) => {
               if (error) throw error;
               return data;
             };
+            // First, so anything the person forgets from here on stops this save.
+            const memoryGeneration = await readAIMemoryGeneration(admin, userId);
             const known = await readMemory();
             const remembered = [
               ...lastingAIMemoryEntries(known?.key_facts),
@@ -797,12 +800,13 @@ Deno.serve(async (req) => {
             const previousSummary = typeof memoryRow?.summary === "string" ? memoryRow.summary : "";
             const summary = extractedSummary || previousSummary || "User is managing their finances with CediWise AI.";
 
-            const { error: memorySaveError } = await admin.rpc("persist_ai_content", {
+            const { data: memorySaved, error: memorySaveError } = await admin.rpc("persist_ai_content", {
               p_user_id: userId,
               p_policy_version: AI_CONSENT_POLICY_VERSION,
               p_content_kind: "user_context",
               p_payload: {
                 expected_consent_event_id: aiConsent.eventId,
+                expected_memory_generation: memoryGeneration,
                 context_type: "general",
                 preferences: newPrefs,
                 key_facts: newFacts,
@@ -812,6 +816,7 @@ Deno.serve(async (req) => {
               },
             });
             if (memorySaveError) throw memorySaveError;
+            if (memorySaved !== true) console.log("AI memory not saved: memory or consent changed meanwhile");
           } else {
               await settleAICost(admin, {
                 requestId: extractionRequestId,

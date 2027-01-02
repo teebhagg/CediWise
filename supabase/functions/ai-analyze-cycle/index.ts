@@ -8,6 +8,7 @@ import { getAITier } from "../_shared/ai/aiEntitlement.ts";
 import { monthlyCostCapUsd } from "../_shared/ai/aiPolicy.ts";
 import { estimateGroqCostUsd, estimateMaximumGroqCostUsd, reserveAICost, releaseAICost, settleAICost, estimateTokens, wasNotBilled } from "../_shared/ai/aiCostTracker.ts";
 import { safeAIErrorName } from "../_shared/ai/aiSafeDiagnostics.ts";
+import { readAIMemoryGeneration } from "../_shared/ai/aiMemoryGeneration.ts";
 import { checkAIConsent, isSameAIConsentEvent } from "../_shared/ai/aiConsent.ts";
 import { AI_CONSENT_POLICY_VERSION } from "../_shared/ai/aiPolicy.ts";
 import { capSessionSummaries, freshAIMemoryEntries, lastingAIMemoryEntries, freshAIMemorySummary, memoryEntryText, mergeAIMemoryEntries } from "../_shared/ai/aiMemoryRetention.ts";
@@ -389,28 +390,35 @@ ${dataString}`;
     const insightStr = `[CYCLE INSIGHT - ${monthLabel}]: ${rawInsight}`;
 
     // Read again: the person may have edited or cleared their memory meanwhile.
-    const ctx = await readMemory();
-    const merged = capSessionSummaries(mergeAIMemoryEntries(
-      freshAIMemoryEntries(ctx?.session_summaries, now),
-      [insightStr],
-      now,
-    ));
-    const summary = freshAIMemorySummary(ctx?.summary, ctx?.summary_updated_at, ctx?.updated_at, now);
+    const saveInsight = async () => {
+      const memoryGeneration = await readAIMemoryGeneration(admin, user_id);
+      const ctx = await readMemory();
+      const merged = capSessionSummaries(mergeAIMemoryEntries(
+        freshAIMemoryEntries(ctx?.session_summaries, now),
+        [insightStr],
+        now,
+      ));
+      const summary = freshAIMemorySummary(ctx?.summary, ctx?.summary_updated_at, ctx?.updated_at, now);
 
-    const { data: upserted, error: upsertErr } = await admin.rpc("persist_ai_content", {
-      p_user_id: user_id,
-      p_policy_version: AI_CONSENT_POLICY_VERSION,
-      p_content_kind: "user_context",
-      p_payload: {
-        expected_consent_event_id: aiConsent.eventId,
-        context_type: "general",
-        summary: summary ?? "User is managing their finances with CediWise AI.",
-        summary_updated_at: summary ? ctx?.summary_updated_at ?? ctx?.updated_at : now.toISOString(),
-        preferences: lastingAIMemoryEntries(ctx?.preferences),
-        key_facts: lastingAIMemoryEntries(ctx?.key_facts),
-        session_summaries: merged,
-      },
-    });
+      return await admin.rpc("persist_ai_content", {
+        p_user_id: user_id,
+        p_policy_version: AI_CONSENT_POLICY_VERSION,
+        p_content_kind: "user_context",
+        p_payload: {
+          expected_consent_event_id: aiConsent.eventId,
+          expected_memory_generation: memoryGeneration,
+          context_type: "general",
+          summary: summary ?? "User is managing their finances with CediWise AI.",
+          summary_updated_at: summary ? ctx?.summary_updated_at ?? ctx?.updated_at : now.toISOString(),
+          preferences: lastingAIMemoryEntries(ctx?.preferences),
+          key_facts: lastingAIMemoryEntries(ctx?.key_facts),
+          session_summaries: merged,
+        },
+      });
+    };
+    // Refused if they changed it between the read and the save, so try once more with what is left.
+    let { data: upserted, error: upsertErr } = await saveInsight();
+    if (!upsertErr && upserted !== true) ({ data: upserted, error: upsertErr } = await saveInsight());
 
     if (upsertErr || upserted !== true) {
       console.error("[ai-analyze-cycle] ai_user_context upsert failed", safeAIErrorName(upsertErr));

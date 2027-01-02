@@ -23,7 +23,10 @@ export function KeptMoneyCard({ cycles, activeCycle, months }: {
   const kept = keptMoney(cycles, activeCycle, months);
   const cycleId = kept?.cycleId ?? null;
   const [openFor, setOpenFor] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
   const vaultLoading = useVaultStore((s) => s.isLoading);
+  // Savings has one entry for each month, so this also knows about a move made on another phone.
+  const moved = useVaultStore((s) => s.deposits.some((d) => d.source === "cycle_rollover" && d.sourceCycleId === cycleId));
   const { showSuccess, showError } = useAppToast();
 
   useEffect(() => {
@@ -35,20 +38,22 @@ export function KeptMoneyCard({ cycles, activeCycle, months }: {
     return () => { active = false; };
   }, [cycleId]);
 
-  if (!kept || openFor !== kept.cycleId) return null;
+  if (!kept || moved || openFor !== kept.cycleId) return null;
 
-  const answer = async (addToSavings: boolean) => {
+  const notNow = () => {
     setOpenFor(null);
+    void AsyncStorage.setItem(answeredKey(kept.cycleId), "1").catch(() => undefined);
+  };
+  const addToSavings = async () => {
+    if (saving) return;
+    setSaving(true);
     try {
-      // Saved first, so a second tap or a restart cannot add the money twice.
-      await AsyncStorage.setItem(answeredKey(kept.cycleId), "1");
-      if (!addToSavings) return;
-      const vault = useVaultStore.getState();
-      const starting = vault.deposits.find((deposit) => deposit.source === "initial")?.amount ?? 0;
-      await vault.setInitialBalance(starting + kept.amount);
-      showSuccess(`${cedis(kept.amount)} added to Savings`);
+      const deposit = await useVaultStore.getState().moveKeptMoney(kept.cycleId, kept.amount);
+      showSuccess(`${cedis(deposit.amount)} is now in Savings`);
     } catch {
-      showError("Could not add it to Savings", "You can change your starting balance in Savings.");
+      showError("Not added to Savings", "Check your connection, refresh your budget and try again.");
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -56,8 +61,8 @@ export function KeptMoneyCard({ cycles, activeCycle, months }: {
     <Card tone="accent" className="gap-3">
       <Text className="text-white text-lg font-semibold">You have {cedis(kept.amount)} left over</Text>
       <Text className="text-slate-300 text-sm">You kept this for slow months. Your pay is now the same each month, so you can move it to Savings.</Text>
-      <PrimaryButton disabled={vaultLoading} onPress={() => void answer(true)}>Add to Savings</PrimaryButton>
-      <SecondaryButton onPress={() => void answer(false)}>Not now</SecondaryButton>
+      <PrimaryButton disabled={vaultLoading || saving} onPress={() => void addToSavings()}>Add to Savings</PrimaryButton>
+      <SecondaryButton disabled={saving} onPress={notNow}>Not now</SecondaryButton>
     </Card>
   );
 }

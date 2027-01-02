@@ -144,6 +144,8 @@ export type VaultStoreActions = {
     disposableIncome: number;
   }) => Promise<void>;
   setInitialBalance: (amount: number) => Promise<void>;
+  /** Moves the money kept for slow months to Savings. Safe to repeat, on this phone or another one. */
+  moveKeptMoney: (sourceCycleId: string, amount: number) => Promise<VaultDeposit>;
   recompute: () => void;
   resetForLogout: () => void;
 };
@@ -571,6 +573,23 @@ export const useVaultStore = create<VaultStore>((set, get) => ({
       await removeQueuedMutationsByIds(userId, mutationIds);
       throw new Error(flushRes.error);
     }
+  },
+
+  moveKeptMoney: async (sourceCycleId, amount) => {
+    const { userId, logoutEpoch } = get();
+    if (!userId || !supabase) throw new Error("Sign in to add money to Savings.");
+    const { data, error } = await supabase.rpc("move_kept_money", { p_source_cycle_id: sourceCycleId, p_amount: amount });
+    if (error) throw error;
+    const deposit = rowToDeposit((data ?? {}) as Record<string, unknown>);
+    if (deposit.userId !== userId || deposit.sourceCycleId !== sourceCycleId || !Number.isFinite(deposit.amount)) {
+      throw new Error("Unexpected Savings response");
+    }
+    if (get().logoutEpoch === logoutEpoch && get().userId === userId) {
+      const deposits = sortDepositsMerge(get().deposits.filter((d) => d.id !== deposit.id), [deposit]);
+      set({ deposits, summary: computeVaultTotal(deposits) });
+      await saveCache(userId, deposits);
+    }
+    return deposit;
   },
 }));
 

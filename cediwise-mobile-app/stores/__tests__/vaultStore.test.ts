@@ -59,7 +59,7 @@ jest.mock("@/utils/incomeCalculations", () => ({
   })),
 }));
 
-let mockSupabase: { from: jest.Mock } | null = null;
+let mockSupabase: { from: jest.Mock; rpc?: jest.Mock } | null = null;
 
 jest.mock("@/utils/supabase", () => ({
   get supabase() {
@@ -517,6 +517,36 @@ describe("vaultStore.setInitialBalance", () => {
       "user-1",
       expect.objectContaining({ kind: "update_vault_deposit" }),
     );
+  });
+});
+
+describe("vaultStore.moveKeptMoney", () => {
+  const initial = { id: "init", userId: "user-1", source: "initial" as const, amount: 1000, depositedAt: "2026-10-01T00:00:00Z", createdAt: "2026-10-01T00:00:00Z" };
+  const row = { id: "kept", user_id: "user-1", source: "cycle_rollover", amount: 400, source_cycle_id: "dec", note: "Kept for slow months", deposited_at: "2026-12-31T00:00:00Z", created_at: "2026-12-31T00:00:00Z" };
+  const withReply = (data: unknown, error: unknown = null) => {
+    const rpc = jest.fn().mockResolvedValue({ data, error });
+    mockSupabase = { from: jest.fn(), rpc };
+    useVaultStore.setState({ userId: "user-1", deposits: [initial], summary: computeVaultTotal([initial]), isLoading: false });
+    return rpc;
+  };
+
+  it("counts the money once, however often it is moved, and leaves the starting balance alone", async () => {
+    const rpc = withReply(row);
+    await useVaultStore.getState().moveKeptMoney("dec", 400);
+    await useVaultStore.getState().moveKeptMoney("dec", 400);
+    expect(rpc).toHaveBeenCalledWith("move_kept_money", { p_source_cycle_id: "dec", p_amount: 400 });
+    expect(useVaultStore.getState().summary).toMatchObject({ totalBalance: 1400, initialBalance: 1000 });
+    expect(mockEnqueueMutation).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["the server refuses", null, { message: "the kept amount has changed" }],
+    ["the reply is for another account", { ...row, user_id: "user-2" }, null],
+    ["the reply is empty", null, null],
+  ])("changes nothing when %s", async (_label, data, error) => {
+    withReply(data, error);
+    await expect(useVaultStore.getState().moveKeptMoney("dec", 400)).rejects.toBeTruthy();
+    expect(useVaultStore.getState().deposits).toEqual([initial]);
   });
 });
 

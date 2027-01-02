@@ -7,6 +7,7 @@ import { useBudgetStore } from "@/stores/budgetStore";
 import { useDebtStore } from "@/stores/debtStore";
 import type { AIActionHandlers } from "@/utils/aiActions";
 import { retryOnStateRevisionChange } from "@/utils/budgetMutationBase";
+import { ensureTransactionDeleted } from "@/utils/budgetMutationRecovery";
 import { useAIChatFabTransitionStore } from "@/stores/aiChatFabTransitionStore";
 import { useFocusEffect, useRouter, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef } from "react";
@@ -68,7 +69,10 @@ export default function BudgetAIChatScreen() {
   const actions: AIActionHandlers = {
     addExpenses: (rows) => saveBudget((current) => current.addTransactions(rows)),
     deleteExpense: async (id) => {
-      await saveBudget((current) => current.deleteTransaction(id));
+      // Undo may be tried again after some expenses were already deleted, so those count as done.
+      await useBudgetStore.getState().refreshQueue();
+      await ensureTransactionDeleted(id, useBudgetStore.getState().queue?.items ?? [], (expenseId) =>
+        saveBudget((current) => current.deleteTransaction(expenseId)));
     },
     setCategoryLimit: (id, limit) => saveBudget((current) => current.updateCategoryLimit(id, limit)),
     createCategory: (category) => saveBudget((current) => current.addCategory(category)),

@@ -13,6 +13,7 @@ type Split = { needsPct: number; wantsPct: number; savingsPct: number };
 /** The real saves behind each proposal. A chat that cannot change anything passes none. */
 export type AIActionHandlers = {
   addExpenses: (rows: { id: string; categoryId: string; bucket: BudgetBucket; amount: number; note: string; occurredAt: Date }[]) => Promise<void>;
+  /** Must accept an expense that is already deleted, so Undo can be tried again after it stops partway. */
   deleteExpense: (id: string) => Promise<void>;
   setCategoryLimit: (id: string, limit: number) => Promise<void>;
   createCategory: (category: { id: string; name: string; bucket: BudgetBucket; limitAmount: number }) => Promise<void>;

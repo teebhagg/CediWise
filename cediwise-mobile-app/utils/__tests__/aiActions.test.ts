@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AIChatStructuredMessageParser, storedActionId } from "@/hooks/aiChatStream";
 import type { BudgetCategory, Debt } from "@/types/budget";
+import { ensureTransactionDeleted, ExpenseGoneError } from "@/utils/budgetMutationRecovery";
 import { type AIActionHandlers, type AIActionMessage, type SavedRecord, confirmAIAction, expenseIdFor, planAIAction, setAIActionStatus } from "@/utils/aiActions";
 import { supabase } from "@/utils/supabase";
 
@@ -67,6 +68,25 @@ describe("planAIAction", () => {
     expect(rows.map((row) => row.id)).toEqual([expenseIdFor(ACTION_ID, 0), expenseIdFor(ACTION_ID, 1)]);
     expect(rows[0].id).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
     expect(h.deleteExpense).toHaveBeenCalledTimes(2);
+  });
+
+  it("finishes undoing several expenses when the first try stopped partway", async () => {
+    const h = handlers();
+    let account: string[] = [];
+    let failOnce = expenseIdFor(ACTION_ID, 1);
+    h.addExpenses.mockImplementation((async (rows: { id: string }[]) => { account = rows.map(({ id }) => id); }) as never);
+    h.deleteExpense.mockImplementation(((id: string) => ensureTransactionDeleted(id, [], async () => {
+      if (id === failOnce) { failOnce = ""; throw new Error("offline"); }
+      if (!account.includes(id)) throw new ExpenseGoneError();
+      account = account.filter((other) => other !== id);
+    })) as never);
+    const result = plan("bulk_create_transactions", { transactions: [{ cat: "Food", amt: 25, qty: 3, date: "2026-12-29" }] });
+    if ("error" in result) throw new Error(result.error);
+    const undo = await result.run(h, ACTION_ID);
+    await expect(undo()).rejects.toThrow("offline");
+    expect(account).toHaveLength(2);
+    await undo();
+    expect(account).toEqual([]);
   });
 
   it.each([

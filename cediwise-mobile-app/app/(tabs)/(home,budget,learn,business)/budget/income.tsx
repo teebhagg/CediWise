@@ -29,7 +29,7 @@ export default function BudgetIncomeScreen() {
   const { showSuccess, showError } = useAppToast();
   const income = useVariableIncome(user?.id ?? null, budget.state, derived.activeCycle?.id ?? null);
   const payments = usePaymentEditor(income);
-  const month = useMonthMoneyEditor(income.current, budget.updateVariableMonth);
+  const month = useMonthMoneyEditor(income.current, income.balanceKnown, budget.updateVariableMonth);
 
   const headerPadding = DEFAULT_STANDARD_HEIGHT + insets.top;
 

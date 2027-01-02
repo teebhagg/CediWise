@@ -5,6 +5,7 @@ import { AppTextField } from "@/components/AppTextField";
 import { CustomBottomSheet } from "@/components/common/CustomBottomSheet";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { useAppToast } from "@/hooks/useAppToast";
+import { useIncomePaymentsStore } from "@/stores/incomePaymentsStore";
 import type { VariableMonth } from "@/utils/cycleIncome";
 import { carriedInForLeftNow } from "@/utils/incomePayments";
 import { parseAmount } from "@/utils/moneyProjects/rentAdvance";
@@ -25,8 +26,15 @@ const COPY: Record<Question, { title: string; label: string; help: string }> = {
   },
 };
 
-/** Two corrections to a varying-pay month: what is left, and this month's budget. Render `sheets` outside the scroll view. */
-export function useMonthMoneyEditor(current: VariableMonth | null, save: (cycleId: string, change: Change) => Promise<void>) {
+const NOT_LOADED = "We haven’t loaded all your payments and expenses yet. Check your connection and try again.";
+
+/**
+ * Two corrections to a varying-pay month: what is left, and this month's budget. Render `sheets` outside the scroll view.
+ * What is left can only be corrected once `balanceKnown`: anything still missing would be added again when it loads.
+ */
+export function useMonthMoneyEditor(
+  current: VariableMonth | null, balanceKnown: boolean, save: (cycleId: string, change: Change) => Promise<void>,
+) {
   const [question, setQuestion] = useState<Question | null>(null);
   const { showSuccess, showError } = useAppToast();
   const copy = question ? COPY[question] : null;
@@ -35,6 +43,7 @@ export function useMonthMoneyEditor(current: VariableMonth | null, save: (cycleI
     if (!current || !question) return null;
     let change: Change = { incomeTarget: amount };
     if (question === "left") {
+      if (!balanceKnown) return NOT_LOADED;
       const carriedInConfirmed = carriedInForLeftNow(amount, current);
       if (carriedInConfirmed === null) return "Your records show more than this. Add the expenses you haven’t logged yet.";
       change = { carriedInConfirmed };
@@ -52,7 +61,11 @@ export function useMonthMoneyEditor(current: VariableMonth | null, save: (cycleI
   };
 
   return {
-    askLeft: () => setQuestion("left"),
+    askLeft: () => {
+      if (balanceKnown) return setQuestion("left");
+      void useIncomePaymentsStore.getState().refresh();
+      showError("Can’t correct this yet", NOT_LOADED);
+    },
     askBudget: () => setQuestion("budget"),
     sheets: (
       <CustomBottomSheet title={copy?.title ?? ""} isOpen={question !== null} onOpenChange={(open) => { if (!open) setQuestion(null); }}>

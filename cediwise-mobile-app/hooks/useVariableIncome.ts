@@ -23,7 +23,7 @@ export function useVariableMonths(budget: BudgetState | null) {
 /** Loads, syncs and changes payments for a screen that shows them. */
 export function useVariableIncome(userId: string | null, budget: BudgetState | null, activeCycleId: string | null) {
   const { isConnected } = useConnectivity();
-  const { payments, ready, loadFailed, changeRefused, save, remove } = useIncomePaymentsStore();
+  const { payments, ready, complete, loadFailed, changeRefused, save, remove } = useIncomePaymentsStore();
   const { months, sumsFor } = useVariableMonths(budget);
   const varies = months.length > 0;
   const revision = budget?.historyCoverage?.revision;
@@ -33,11 +33,15 @@ export function useVariableIncome(userId: string | null, budget: BudgetState | n
     if (varies) void useIncomePaymentsStore.getState().init(userId);
   }, [varies, userId, isConnected, revision]);
 
+  const current = months.find((month) => month.id === activeCycleId) ?? null;
+
   return {
     /** Payments are known: from this phone, the server, or an answer that none could be loaded. */
     hasPayments: ready || loadFailed || payments.length > 0,
     loadFailed, changeRefused, payments, months, remove,
-    current: months.find((month) => month.id === activeCycleId) ?? null,
+    current,
+    /** Every payment and expense behind this month's balance is known, so a correction cannot count one twice later. */
+    balanceKnown: complete && current?.usedKnown === true,
     /** Saves a payment and returns this month's sums with it included. */
     save: async (payment: IncomePayment) => {
       await save(payment);

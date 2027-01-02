@@ -70,6 +70,28 @@ it("keeps a payment made offline, across a restart, and sends only its latest ve
   expect(store().loadFailed).toBe(false);
 });
 
+it("knows its list may be missing payments until the server has sent them all", async () => {
+  offline();
+  await store().init("user-a");
+  expect(store()).toMatchObject({ complete: false, loadFailed: true });
+  // A payment saved on this phone does not make the list complete, even after a restart.
+  await store().save(payment());
+  await settle();
+  await store().init(null);
+  await store().init("user-a");
+  expect(store()).toMatchObject({ ready: true, complete: false });
+
+  online([row(ID, "800"), row("20000000-0000-4000-8000-000000000002", "300")]);
+  await store().refresh();
+  expect(store()).toMatchObject({ complete: true, payments: [{}, {}] });
+  // Known from then on, so the balance can still be corrected offline.
+  offline();
+  await store().init(null);
+  expect(store().complete).toBe(false);
+  await store().init("user-a");
+  expect(store()).toMatchObject({ complete: true, loadFailed: true });
+});
+
 it("shows unsent changes over what the server has", async () => {
   online([row(ID, "800"), row("20000000-0000-4000-8000-000000000002", "300")]);
   await store().init("user-a");

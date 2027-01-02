@@ -41,6 +41,14 @@ describe("varying-pay months on the phone", () => {
     expect(variableMonthInputs(state, [server])).toEqual([expect.objectContaining({ carriedInConfirmed: 0, used: 250, entryCount: 3 })]);
   });
 
+  it("says when a month's spending is not known, instead of passing it off as zero", () => {
+    const known = (state: BudgetState, server: CycleIncomeInput[]) => variableMonthInputs(state, server).map((m) => m.usedKnown);
+    const notOnPhone = { ...budget([dec]), historyCoverage: undefined };
+    expect(known(notOnPhone, [])).toEqual([false]);
+    expect(known(notOnPhone, [{ id: dec.id, used: 0, entryCount: 0 } as CycleIncomeInput])).toEqual([true]);
+    expect(known(budget([dec]), [])).toEqual([true]);
+  });
+
   it("plans around the monthly budget and ignores a salary kept from before", () => {
     expect(planningIncomeSources(salary, null)).toBe(salary);
     expect(planningIncomeSources(salary, cycle(1, "2026-11-12", "2026-12-11"))).toBe(salary);

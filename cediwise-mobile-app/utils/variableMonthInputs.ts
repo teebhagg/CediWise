@@ -3,7 +3,10 @@ import { computeLocalCycleTotals } from "@/utils/budgetLocalTotals";
 import type { CycleIncomeInput } from "@/utils/cycleIncome";
 import { pendingSpendByCycle } from "@/utils/pendingCycleSpend";
 
-const NONE: CycleIncomeInput[] = [];
+/** `usedKnown` is false while neither this phone nor the server has given the month's full spending. */
+export type VariableMonthInput = CycleIncomeInput & { usedKnown: boolean };
+
+const NONE: VariableMonthInput[] = [];
 
 /**
  * Varying-pay months as this phone knows them, ready for computeVariableMonths.
@@ -12,7 +15,7 @@ const NONE: CycleIncomeInput[] = [];
  */
 export function variableMonthInputs(
   budget: BudgetState | null, serverMonths: CycleIncomeInput[], queued: readonly BudgetMutation[] = [],
-): CycleIncomeInput[] {
+): VariableMonthInput[] {
   if (!budget?.cycles.some((cycle) => cycle.incomeMode === "variable")) return NONE;
   const pending = pendingSpendByCycle(queued, budget.userId);
   const ordered = [...budget.cycles].sort((a, b) => a.startDate.localeCompare(b.startDate));
@@ -27,6 +30,7 @@ export function variableMonthInputs(
       id: cycle.id, startDate: cycle.startDate, endDate: cycle.endDate, incomeMode: "variable" as const,
       incomeTarget: cycle.incomeTarget ?? 0,
       carriedInConfirmed: cycle.carriedInConfirmed ?? (startsFresh ? 0 : null),
+      usedKnown: local !== null || server !== undefined,
       used: local?.total ?? Math.max(0, (server?.used ?? 0) + (waiting?.used ?? 0)),
       entryCount: local ? budget.transactions.filter((row) => row.cycleId === cycle.id).length 
         : Math.max(0, (server?.entryCount ?? 0) + (waiting?.entryCount ?? 0)),

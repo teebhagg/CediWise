@@ -135,7 +135,7 @@ async function fetchPayments(userId: string): Promise<IncomePayment[]> {
   return [...byId.values()].sort(newestFirst);
 }
 
-type Cached = { payments: IncomePayment[]; months: CycleIncomeInput[] };
+type Cached = { payments: IncomePayment[]; months: CycleIncomeInput[]; complete?: boolean };
 
 async function readCache(userId: string): Promise<Cached | null> {
   try {
@@ -153,6 +153,8 @@ type IncomePaymentsStore = {
   months: CycleIncomeInput[];
   /** False until this phone's copy or the server has answered. */
   ready: boolean;
+  /** The whole list has been read from the server, now or earlier. Until then, payments may be missing. */
+  complete: boolean;
   loadFailed: boolean;
   /** The server will never accept a change made here, so it was dropped. */
   changeRefused: boolean;
@@ -169,7 +171,7 @@ export const useIncomePaymentsStore = create<IncomePaymentsStore>((set, get) => 
     if (get().userId !== userId) return;
     const payments = apply(get().payments).sort(newestFirst);
     set({ payments, changeRefused: false });
-    await AsyncStorage.setItem(cacheKey(userId), JSON.stringify({ payments, months: get().months })).catch(() => undefined);
+    await AsyncStorage.setItem(cacheKey(userId), JSON.stringify({ payments, months: get().months, complete: get().complete })).catch(() => undefined);
     void get().refresh();
   };
   const signedInUser = () => {
@@ -179,13 +181,13 @@ export const useIncomePaymentsStore = create<IncomePaymentsStore>((set, get) => 
   };
 
   return {
-    userId: null, payments: [], months: [], ready: false, loadFailed: false, changeRefused: false,
+    userId: null, payments: [], months: [], ready: false, complete: false, loadFailed: false, changeRefused: false,
     init: async (userId) => {
       if (get().userId !== userId) {
-        set({ userId, payments: [], months: [], ready: false, loadFailed: false, changeRefused: false });
+        set({ userId, payments: [], months: [], ready: false, complete: false, loadFailed: false, changeRefused: false });
         const cached = userId ? await readCache(userId) : null;
         if (get().userId !== userId) return;
-        if (cached) set({ ...cached, ready: true });
+        if (cached) set({ ...cached, ready: true, complete: cached.complete === true });
       }
       await get().refresh();
     },
@@ -201,8 +203,8 @@ export const useIncomePaymentsStore = create<IncomePaymentsStore>((set, get) => 
         const payments = months.length > 0 || before.length > 0 ? await fetchPayments(userId) : [];
         // Something was saved on this phone while the read was running: keep that, not the older read.
         if (get().userId !== userId || get().payments !== before) return;
-        set({ payments, months, ready: true, loadFailed: false });
-        await AsyncStorage.setItem(cacheKey(userId), JSON.stringify({ payments, months })).catch(() => undefined);
+        set({ payments, months, ready: true, complete: true, loadFailed: false });
+        await AsyncStorage.setItem(cacheKey(userId), JSON.stringify({ payments, months, complete: true })).catch(() => undefined);
       } catch {
         if (get().userId === userId) set({ loadFailed: true });
       }
@@ -226,6 +228,6 @@ export const useIncomePaymentsStore = create<IncomePaymentsStore>((set, get) => 
 export async function clearIncomePaymentsLocal(userId: string): Promise<void> {
   await Promise.all([removeOutboxDomain(userId, DOMAIN), AsyncStorage.removeItem(cacheKey(userId))]);
   if (useIncomePaymentsStore.getState().userId === userId) {
-    useIncomePaymentsStore.setState({ payments: [], months: [], ready: false, loadFailed: false, changeRefused: false });
+    useIncomePaymentsStore.setState({ payments: [], months: [], ready: false, complete: false, loadFailed: false, changeRefused: false });
   }
 }

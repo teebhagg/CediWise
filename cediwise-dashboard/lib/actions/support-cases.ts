@@ -163,41 +163,46 @@ async function withPeople(rows: CaseRow[]): Promise<SupportCaseRecord[]> {
   }));
 }
 
-const QUEUE_SCAN_LIMIT = 500;
-
 /** Cases that need an administrator now: most urgent first, then the longest waiting. */
 export async function listSupportQueue(limit = 6): Promise<{ data: SupportCaseRecord[]; viewerId: string }> {
   const actor = await requireAdminActionUser();
-  const { data, error } = await createAdminClient()
+  const admin = createAdminClient();
+  // Priority is stored as text, so the database can't sort by urgency. One short query
+  // for each priority means a long queue can't hide a newer urgent case.
+  const pages = await Promise.all([...SUPPORT_CASE_PRIORITIES].reverse().map((priority) => admin
     .from("support_cases").select(CASE_COLUMNS)
-    .in("status", ["open", "in_progress"])
+    .in("status", ["open", "in_progress"]).eq("priority", priority)
     .order("created_at", { ascending: true }).order("id", { ascending: true })
-    .limit(QUEUE_SCAN_LIMIT);
-  if (error) throw new Error(error.message);
-  const rank = (row: CaseRow) => SUPPORT_CASE_PRIORITIES.indexOf(row.priority);
-  // Sorting is stable, so cases with the same priority stay oldest first.
-  const rows = ((data ?? []) as CaseRow[]).sort((a, b) => rank(b) - rank(a)).slice(0, limit);
-  return { data: await withPeople(rows), viewerId: actor.id };
+    .limit(limit)));
+  const rows = pages.flatMap(({ data, error }) => {
+    if (error) throw new Error(error.message);
+    return (data ?? []) as CaseRow[];
+  });
+  return { data: await withPeople(rows.slice(0, limit)), viewerId: actor.id };
 }
 
-/** Assigns a case to the signed-in administrator. Safe to repeat after a lost response. */
+/** Assigns an unassigned case to the signed-in administrator. Safe to repeat after a lost response. */
 export async function takeSupportCase(input: { caseId: string; requestKey: string }): Promise<{ success: true }> {
   const actor = await requireAdminActionUser();
   const caseId = validateOptionalId(input.caseId, "Support case ID");
   if (!caseId) throw new Error("Support case ID is required.");
-  const { data: row, error } = await createAdminClient()
-    .from("support_cases").select("status,assignee_user_id,reason_code").eq("id", caseId)
-    .maybeSingle<Pick<SupportCaseRecord, "status" | "assignee_user_id" | "reason_code">>();
-  if (error) throw new Error(error.message);
-  if (!row) throw new Error("Support case not found.");
-  if (row.assignee_user_id === actor.id) return { success: true };
-  if (row.assignee_user_id) throw new Error("Someone else has already taken this case. Refresh to see who.");
-  return updateSupportCase({
-    caseId,
-    requestKey: input.requestKey,
-    changes: { assigneeUserId: actor.id, ...(row.status === "open" ? { status: "in_progress" } : {}) },
-    reasonCode: row.reason_code,
+  const requestKey = validateOptionalId(input.requestKey, "Update request key");
+  if (!requestKey) throw new Error("An update request key is required.");
+  // The database refuses a case someone else already has.
+  const { error } = await createAdminClient().rpc("admin_take_support_case", {
+    p_case_id: caseId,
+    p_request_key: requestKey,
+    p_actor_user_id: actor.id,
   });
+  if (error) throw new Error(error.message);
+  revalidateCase(caseId);
+  return { success: true };
+}
+
+function revalidateCase(caseId: string) {
+  revalidatePath("/support-cases");
+  revalidatePath(`/support-cases/${caseId}`);
+  revalidatePath("/");
 }
 
 export async function listSupportCaseAssignees(): Promise<SupportCaseAssignee[]> {
@@ -319,9 +324,7 @@ export async function updateSupportCase(input: {
     p_actor_user_id: actor.id,
   });
   if (error) throw new Error(error.message);
-  revalidatePath("/support-cases");
-  revalidatePath(`/support-cases/${caseId}`);
-  revalidatePath("/");
+  revalidateCase(caseId);
   return { success: true };
 }
 

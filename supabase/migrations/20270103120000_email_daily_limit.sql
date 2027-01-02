@@ -51,29 +51,32 @@ BEGIN
 END;
 $$;
 
--- An email can now wait overnight. Someone who deletes their account meanwhile must not get it,
--- nor a later retry. A send in progress (outcome_unknown) is settled by requeue_refused_email.
+-- An email can now wait overnight. Someone who deletes their account meanwhile must not get it.
+-- The mark outlives a send in progress, whose result is not known yet, so no later retry can
+-- put that person back in the queue.
+ALTER TABLE public.email_recipients ADD COLUMN account_deleted boolean NOT NULL DEFAULT false;
 CREATE FUNCTION private.skip_email_for_deleted_account()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = ''
 AS $$
 BEGIN
-  NEW.delivery_status := 'suppressed';
-  NEW.error_code := 'account_deleted';
-  NEW.error_message := 'Not sent: this account was deleted before the email went out.';
+  IF OLD.user_id IS NOT NULL AND NEW.user_id IS NULL THEN NEW.account_deleted := true; END IF;
+  IF NEW.account_deleted AND (
+    NEW.delivery_status = 'queued'
+    OR (NEW.delivery_status = 'failed' AND NEW.error_code IS DISTINCT FROM 'outcome_unknown')
+  ) THEN
+    NEW.delivery_status := 'suppressed';
+    NEW.error_code := 'account_deleted';
+    NEW.error_message := 'Not sent: this account was deleted before the email went out.';
+  END IF;
   RETURN NEW;
 END;
 $$;
 REVOKE ALL ON FUNCTION private.skip_email_for_deleted_account() FROM PUBLIC, anon, authenticated;
 CREATE TRIGGER email_recipients_account_deleted
-  BEFORE UPDATE OF user_id ON public.email_recipients
-  FOR EACH ROW
-  WHEN (OLD.user_id IS NOT NULL AND NEW.user_id IS NULL AND (
-    OLD.delivery_status = 'queued'
-    OR (OLD.delivery_status = 'failed' AND OLD.error_code IS DISTINCT FROM 'outcome_unknown')
-  ))
-  EXECUTE FUNCTION private.skip_email_for_deleted_account();
+  BEFORE UPDATE OF user_id, delivery_status ON public.email_recipients
+  FOR EACH ROW EXECUTE FUNCTION private.skip_email_for_deleted_account();
 
 -- Takes one person off the queue, just before their email is sent. Counting and claiming happen
 -- under one lock, so two emails sent at the same time share a single daily limit.
@@ -123,8 +126,8 @@ END;
 $$;
 
 -- Resend refused the email because of a limit, so nothing was sent. The person waits for another
--- try, unless the email was stopped or their account was deleted during the request.
-CREATE FUNCTION public.requeue_refused_email(p_recipient_id uuid, p_user_id uuid, p_error_code text)
+-- try, unless the email was stopped or (see the trigger above) their account was deleted.
+CREATE FUNCTION public.requeue_refused_email(p_recipient_id uuid, p_error_code text)
 RETURNS text
 LANGUAGE plpgsql
 SECURITY INVOKER
@@ -133,36 +136,24 @@ AS $$
 DECLARE
   v_campaign_id uuid;
   v_stopped boolean;
-  v_user_id uuid;
+  v_result text;
 BEGIN
   SELECT campaign_id INTO v_campaign_id FROM public.email_recipients WHERE id = p_recipient_id;
   SELECT stopped_at IS NOT NULL INTO v_stopped FROM public.email_campaigns WHERE id = v_campaign_id FOR UPDATE;
-  SELECT user_id INTO v_user_id FROM public.email_recipients
-  WHERE id = p_recipient_id AND delivery_status = 'failed' AND error_code = 'outcome_unknown' FOR UPDATE;
-  IF NOT FOUND THEN RETURN NULL; END IF;
-  -- Nothing was sent, so its place in today's limit is free again.
-  UPDATE public.email_recipients SET claimed_at = NULL WHERE id = p_recipient_id;
-  IF p_user_id IS NOT NULL AND v_user_id IS NULL THEN
-    UPDATE public.email_recipients
-    SET delivery_status = 'suppressed', error_code = 'account_deleted',
-        error_message = 'Not sent: this account was deleted before the email went out.'
-    WHERE id = p_recipient_id;
-    RETURN 'suppressed';
-  ELSIF v_stopped THEN
-    UPDATE public.email_recipients
-    SET delivery_status = 'suppressed', error_code = 'stopped', error_message = 'Not sent: an admin stopped this email.'
-    WHERE id = p_recipient_id;
-    RETURN 'suppressed';
-  END IF;
   UPDATE public.email_recipients
-  SET delivery_status = 'queued', error_code = p_error_code, error_message = NULL
-  WHERE id = p_recipient_id;
-  RETURN 'queued';
+  SET delivery_status = CASE WHEN v_stopped THEN 'suppressed' ELSE 'queued' END,
+      error_code = CASE WHEN v_stopped THEN 'stopped' ELSE p_error_code END,
+      error_message = CASE WHEN v_stopped THEN 'Not sent: an admin stopped this email.' END,
+      -- Its place in today's limit is free again.
+      claimed_at = NULL
+  WHERE id = p_recipient_id AND delivery_status = 'failed' AND error_code = 'outcome_unknown'
+  RETURNING delivery_status INTO v_result;
+  RETURN v_result;
 END;
 $$;
-REVOKE ALL ON FUNCTION public.claim_email_recipient(uuid, integer, timestamptz, timestamptz), public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, uuid, text)
+REVOKE ALL ON FUNCTION public.claim_email_recipient(uuid, integer, timestamptz, timestamptz), public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, text)
   FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.claim_email_recipient(uuid, integer, timestamptz, timestamptz), public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, uuid, text)
+GRANT EXECUTE ON FUNCTION public.claim_email_recipient(uuid, integer, timestamptz, timestamptz), public.stop_email_campaign(uuid), public.requeue_refused_email(uuid, text)
   TO service_role;
 
 -- Uses the Vault secrets described in 20261231170000_push_receipts.sql, and does nothing until

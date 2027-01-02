@@ -341,7 +341,6 @@ Deno.serve(async (req) => {
         if (refusal) {
           const { data: outcome, error: requeueError } = await admin.rpc("requeue_refused_email", {
             p_recipient_id: recipient.id,
-            p_user_id: recipient.user_id,
             p_error_code: recipient.error_code,
           });
           if (requeueError) throw requeueError;

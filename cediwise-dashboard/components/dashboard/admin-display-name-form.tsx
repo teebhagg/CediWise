@@ -59,7 +59,7 @@ export function AdminDisplayNameForm({
         </p>
       )}
       {success && (
-        <p className="text-sm text-green-600 dark:text-green-500">
+        <p className="text-sm text-success">
           Display name saved.
         </p>
       )}

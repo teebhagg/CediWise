@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Pagination } from "@/components/ui/pagination";
 import type { TbillRateRow } from "@/lib/actions/tbill-rates";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -63,7 +64,7 @@ export function TbillRatesTable({ rates, total, page, perPage }: TbillRatesTable
                     ) : "Missing provenance"}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(r.fetched_at).toLocaleString()}
+                    {formatAccraTime(r.fetched_at)}
                   </td>
                 </tr>
               ))

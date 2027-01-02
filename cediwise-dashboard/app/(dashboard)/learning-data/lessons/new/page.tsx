@@ -18,7 +18,7 @@ export default function NewLessonPage() {
           </Button>
         </Link>
         <div>
-          <h1 className="text-2xl font-semibold tracking-tight">New Lesson</h1>
+          <h1 className="text-2xl font-semibold tracking-tight">New lesson</h1>
           <p className="text-muted-foreground text-sm">Add a lesson to the catalog</p>
         </div>
       </div>

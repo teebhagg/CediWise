@@ -18,7 +18,7 @@ export default async function TbillRatesPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">T-Bill Rates</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">T-bill rates</h1>
         <p className="text-muted-foreground">
           Manage Bank of Ghana rates used for educational T-Bill estimates.
         </p>

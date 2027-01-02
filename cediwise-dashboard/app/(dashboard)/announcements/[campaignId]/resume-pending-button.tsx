@@ -33,7 +33,7 @@ export function ResumePendingButton({ campaignId }: { campaignId: string }) {
         {loading ? "Resuming…" : "Resume unsent devices"}
       </Button>
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
-      {message && <p className="text-sm text-emerald-700" role="status" aria-live="polite">{message}</p>}
+      {message && <p className="text-sm text-success" role="status" aria-live="polite">{message}</p>}
     </div>
   );
 }

@@ -11,8 +11,9 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { createClient } from "@/lib/supabase/client";
+import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -22,13 +23,10 @@ export default function LoginPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  useEffect(() => {
-    if (searchParams.get("error") === "unauthorized") {
-      setError("You do not have admin access.");
-    } else if (searchParams.get("error") === "unavailable") {
-      setError("Admin access check is temporarily unavailable. Please try again.");
-    }
-  }, [searchParams]);
+  const reason = searchParams.get("error");
+  const shownError = error ?? (reason === "unauthorized"
+    ? "You do not have admin access."
+    : reason === "unavailable" ? "Admin access check is temporarily unavailable. Please try again." : null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -49,16 +47,17 @@ export default function LoginPage() {
   }
 
   return (
-    <Card className="w-full max-w-sm">
+    <Card className="w-full max-w-sm py-7">
       <CardHeader>
-        <CardTitle>CediWise Admin</CardTitle>
-        <CardDescription>Sign in with your admin credentials</CardDescription>
+        <Image src="/cediwise-logo.png" alt="" width={44} height={44} className="mb-3 size-11" priority />
+        <CardTitle className="text-xl"><h1>CediWise Admin</h1></CardTitle>
+        <CardDescription>Sign in with your admin email and password.</CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
+          {shownError && (
             <p className="text-sm text-destructive" role="alert">
-              {error}
+              {shownError}
             </p>
           )}
           <div className="space-y-2">

@@ -1,13 +1,16 @@
 import { EmailComposerDialog } from "@/components/emails/email-composer-dialog";
 import { InboundAttachments, InboundWarnings } from "@/components/support/inbound-message";
 import { MarkRead } from "@/components/support/mark-read";
+import { CasePriorityBadge, CaseStatusBadge } from "@/components/support/case-badges";
+import { CaseQuickActions } from "@/components/support/case-quick-actions";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { getSupportCaseDetail } from "@/lib/actions/support-cases";
+import { getSupportCaseDetail, listSupportCaseAssignees } from "@/lib/actions/support-cases";
 import { campaignStatusLabel, formatAccraTime } from "@/lib/emails/labels";
 import { SUPPORT_CASE_REASON_LABELS } from "@/lib/support-cases/constants";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { CaseControls } from "./case-controls";
 import { NoteForm } from "./note-form";
 
 export default async function SupportCasePage({ params, searchParams }: {
@@ -16,7 +19,7 @@ export default async function SupportCasePage({ params, searchParams }: {
 }) {
   const { caseId } = await params;
   const { before } = await searchParams;
-  const detail = await getSupportCaseDetail(caseId, before);
+  const [detail, assignees] = await Promise.all([getSupportCaseDetail(caseId, before), listSupportCaseAssignees()]);
   if (!detail) notFound();
   const { supportCase, replyTo, blockedReason, original, notes, emails, received, olderBefore } = detail;
   const conversation = [
@@ -39,12 +42,12 @@ export default async function SupportCasePage({ params, searchParams }: {
             {SUPPORT_CASE_REASON_LABELS[supportCase.reason_code]} · opened {formatAccraTime(supportCase.created_at)}
           </p>
           <div className="mt-2 flex flex-wrap gap-2">
-            <Badge>{supportCase.status.replaceAll("_", " ")}</Badge>
-            <Badge variant="outline">{supportCase.priority} priority</Badge>
-            <Badge variant="outline">{supportCase.assignee?.name || supportCase.assignee?.email || "Unassigned"}</Badge>
+            <CaseStatusBadge status={supportCase.status} />
+            <CasePriorityBadge priority={supportCase.priority} />
+            <Badge variant="outline">{supportCase.assignee?.name || supportCase.assignee?.email || (supportCase.assignee_user_id ? "Former admin" : "Nobody has taken it")}</Badge>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-3">
           {supportCase.user_id ? (
             <Link className="text-sm underline underline-offset-4" href={`/users/${supportCase.user_id}`}>View customer</Link>
           ) : null}
@@ -72,79 +75,90 @@ export default async function SupportCasePage({ params, searchParams }: {
               {supportCase.user_id ? "No email address. Contact them from their profile." : "No contact address left on this case."}
             </p>
           )}
+          <CaseQuickActions supportCase={supportCase} label={customer} size="default" />
         </div>
       </div>
 
-      {original ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>{original.kind === "feedback" ? "App feedback" : "Website report"}</CardTitle>
-            <CardDescription>{formatAccraTime(original.created_at)}</CardDescription>
-          </CardHeader>
-          <CardContent><p className="whitespace-pre-wrap break-words text-sm">{original.message}</p></CardContent>
-        </Card>
-      ) : null}
+      <div className="grid items-start gap-6 xl:grid-cols-3">
+        <div className="min-w-0 space-y-6 xl:col-span-2">
+          {original ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{original.kind === "feedback" ? "App feedback" : "Website report"}</CardTitle>
+                <CardDescription>{formatAccraTime(original.created_at)}</CardDescription>
+              </CardHeader>
+              <CardContent><p className="whitespace-pre-wrap break-words text-sm">{original.message}</p></CardContent>
+            </Card>
+          ) : null}
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Conversation</CardTitle>
-            <CardDescription>Emails to and from the customer, newest first.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {conversation.length === 0 ? <p className="text-sm text-muted-foreground">{before || olderBefore ? "No emails on this page." : "No emails on this case yet."}</p> : (
-              <ul className="space-y-4">
-                {conversation.map(({ at, received: inbound, sent }) => inbound ? (
-                  <li key={inbound.id} className="rounded-lg border bg-muted/40 p-3">
-                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
-                      From {inbound.from_name || customer}
-                      <InboundWarnings email={inbound} />
-                    </div>
-                    <p className="break-words text-xs text-muted-foreground">
-                      {inbound.from_other_address || !inbound.sender_verified ? `${inbound.from_email} · ` : ""}{inbound.subject} · {formatAccraTime(at)}
-                    </p>
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">{inbound.body_text || "(No text)"}</p>
-                    <InboundAttachments email={inbound} />
-                  </li>
-                ) : sent ? (
-                  <li key={sent.id} className="rounded-lg border p-3">
-                    <p className="text-sm font-medium">CediWise</p>
-                    <p className="text-xs text-muted-foreground">
-                      <Link href={`/emails/${sent.id}`} className="underline underline-offset-4">{sent.subject}</Link> · {campaignStatusLabel(sent.status)} · {formatAccraTime(at)}
-                    </p>
-                    <p className="mt-2 whitespace-pre-wrap break-words text-sm">{sent.message_body_text}</p>
-                  </li>
-                ) : null)}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Conversation</CardTitle>
+              <CardDescription>Emails to and from the customer, newest first.</CardDescription>
+            </CardHeader>
+            <CardContent>
+              {conversation.length === 0 ? <p className="text-sm text-muted-foreground">{before || olderBefore ? "No emails on this page." : "No emails on this case yet."}</p> : (
+                <ul className="space-y-4">
+                  {conversation.map(({ at, received: inbound, sent }) => inbound ? (
+                    <li key={inbound.id} className="mr-4 rounded-lg bg-muted p-3.5 sm:mr-12">
+                      <div className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                        From {inbound.from_name || customer}
+                        <InboundWarnings email={inbound} />
+                      </div>
+                      <p className="break-words text-xs text-muted-foreground">
+                        {inbound.from_other_address || !inbound.sender_verified ? `${inbound.from_email} · ` : ""}{inbound.subject} · {formatAccraTime(at)}
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-sm">{inbound.body_text || "(No text)"}</p>
+                      <InboundAttachments email={inbound} />
+                    </li>
+                  ) : sent ? (
+                    <li key={sent.id} className="ml-4 rounded-lg bg-primary/10 p-3.5 sm:ml-12">
+                      <p className="text-sm font-medium">CediWise</p>
+                      <p className="text-xs text-muted-foreground">
+                        <Link href={`/emails/${sent.id}`} className="underline underline-offset-4">{sent.subject}</Link> · {campaignStatusLabel(sent.status)} · {formatAccraTime(at)}
+                      </p>
+                      <p className="mt-2 whitespace-pre-wrap break-words text-sm">{sent.message_body_text}</p>
+                    </li>
+                  ) : null)}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Internal notes</CardTitle>
-            <CardDescription>Only admins see these. Notes can&apos;t be edited, and are deleted with the customer&apos;s account or 12 months after the case closes.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            {before ? null : <NoteForm caseId={supportCase.id} />}
-            {notes.length === 0 ? <p className="text-sm text-muted-foreground">{before || olderBefore ? "No notes on this page." : "No notes yet."}</p> : (
-              <ul className="space-y-4">
-                {notes.map((note) => (
-                  <li key={note.id} className="border-b pb-4 last:border-0 last:pb-0">
-                    <p className="whitespace-pre-wrap break-words text-sm">{note.body}</p>
-                    <p className="mt-1 text-xs text-muted-foreground">{note.author?.name || note.author?.email || "Former admin"} · {formatAccraTime(note.created_at)}</p>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </CardContent>
-        </Card>
+          {olderBefore ? (
+            <p className="text-center text-sm">
+              <Link href={`/support-cases/${supportCase.id}?before=${encodeURIComponent(olderBefore)}`} className="underline underline-offset-4">Older emails and notes</Link>
+            </p>
+          ) : null}
+        </div>
+        <div className="space-y-6">
+          <Card>
+            <CardHeader><CardTitle>Case details</CardTitle></CardHeader>
+            <CardContent>
+              <CaseControls key={supportCase.updated_at} supportCase={supportCase} assignees={assignees} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Internal notes</CardTitle>
+              <CardDescription>Only admins see these. Notes can&apos;t be edited, and are deleted with the customer&apos;s account or 12 months after the case closes.</CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {before ? null : <NoteForm caseId={supportCase.id} />}
+              {notes.length === 0 ? <p className="text-sm text-muted-foreground">{before || olderBefore ? "No notes on this page." : "No notes yet."}</p> : (
+                <ul className="space-y-4">
+                  {notes.map((note) => (
+                    <li key={note.id} className="border-b pb-4 last:border-0 last:pb-0">
+                      <p className="whitespace-pre-wrap break-words text-sm">{note.body}</p>
+                      <p className="mt-1 text-xs text-muted-foreground">{note.author?.name || note.author?.email || "Former admin"} · {formatAccraTime(note.created_at)}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
       </div>
-      {olderBefore ? (
-        <p className="text-center text-sm">
-          <Link href={`/support-cases/${supportCase.id}?before=${encodeURIComponent(olderBefore)}`} className="underline underline-offset-4">Older emails and notes</Link>
-        </p>
-      ) : null}
     </div>
   );
 }

@@ -38,7 +38,10 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 
 interface SmsComposerDialogProps {
-  triggerLabel: string;
+  /** Leave out when `open` is set by the parent. */
+  triggerLabel?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   recipients?: Array<SmsRecipientInput>;
   audienceType: SmsAudienceType;
   source: SmsSource;
@@ -51,6 +54,8 @@ interface SmsComposerDialogProps {
 
 export function SmsComposerDialog({
   triggerLabel,
+  open: controlledOpen,
+  onOpenChange,
   recipients = [],
   audienceType,
   source,
@@ -61,7 +66,12 @@ export function SmsComposerDialog({
   onSent,
 }: SmsComposerDialogProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [templateKey, setTemplateKey] = useState<SmsTemplateKey>("general_update");
   const [message, setMessage] = useState(SMS_TEMPLATES.general_update.message);
   const [error, setError] = useState<string | null>(null);
@@ -157,9 +167,11 @@ export function SmsComposerDialog({
         setSuccess(null);
       }}
     >
-      <DialogTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
-        {triggerLabel}
-      </DialogTrigger>
+      {triggerLabel ? (
+        <DialogTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
+          {triggerLabel}
+        </DialogTrigger>
+      ) : null}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -208,7 +220,7 @@ export function SmsComposerDialog({
                 required
                 maxLength={459}
                 rows={4}
-                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"
                 placeholder="Type your message here..."
               />
               <div className="mt-1 flex items-center justify-between text-xs">
@@ -217,7 +229,7 @@ export function SmsComposerDialog({
                     remainingChars < 0
                       ? "text-destructive"
                       : remainingChars < 30
-                        ? "text-yellow-600"
+                        ? "text-warning"
                         : "text-muted-foreground"
                   }
                 >

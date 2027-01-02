@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraDate } from "@/lib/emails/labels";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/pagination";
@@ -85,7 +86,7 @@ export function FeedbackTable({ feedback, total, page, perPage }: FeedbackTableP
                       )}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {new Date(f.created_at).toLocaleDateString()}
+                      {formatAccraDate(f.created_at)}
                     </td>
                     <td className="px-4 py-3">
                       {!f.is_resolved && (

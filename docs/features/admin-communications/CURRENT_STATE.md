@@ -1,6 +1,6 @@
 # CW-ADM-03 — Admin communications and campaigns
 
-**Last reviewed:** 2027-01-01
+**Last reviewed:** 2027-01-02
 **Evidence status:** Local source includes the approved push campaign workflow described below, and scoped auth tests reject non-admin email/SMS and push actions before privileged access. The recipient-membership migration is in the local migration ledger; runtime RLS remains unverified. The local admin UI was checked for email preview/validation, empty notifications and announcement reports; a PostgreSQL UUID validation defect in announcement reports was fixed and tested. This work is not deployed. Provider credentials, actual provider acceptance, device display and deployed reachability were not validated.
 
 ## Email, SMS and customer support (2026-12-31)
@@ -8,6 +8,8 @@
 **Verified locally** against a separate throwaway Supabase stack with a fake email provider. Not deployed, not applied to any existing database, and no real email or SMS was sent. The SMS changes are covered by unit tests only.
 
 - **Audiences:** Selections on the Users page persist across pages and filters (`users/selection-store.ts`). "Select all matching" loads up to 1,000 contacts for the active filters (`listMatchingUserContacts`). Bulk sends ask for confirmation with the recipient count; SMS also shows an approximate billed-message count.
+- **Saved replies:** the support template offers ready-made replies (`components/emails/saved-replies.ts`). Choosing one fills the message, which can be edited before sending.
+- **Quick send:** email and SMS to one customer can be started from any page; see admin-operations.
 - **Batches:** `send-email-campaign` and `lib/actions/sms.ts` stop after about 40 seconds and report who is still waiting. The composer continues automatically; an interrupted send is continued from `/emails/[campaignId]` or `/sms`.
 - **Stopped sends:** If sending stops after the campaign exists, the composer hides Send and points to the campaign, so nobody is sent a second copy. Totals are recounted under a lock (`refresh_email_campaign_totals`, `refresh_sms_campaign_totals`), so overlapping sends cannot save older counts.
 - **Duplicate protection:** Each recipient is claimed before sending. Email also uses a Resend idempotency key, which Resend keeps for 24 hours, so failures with an unknown outcome are retried only within 23 hours. AgooSMS has no such protection, so unknown SMS outcomes are never resent.

@@ -36,11 +36,11 @@ export default function MonitoringPage({
   return (
     <div className="space-y-8">
       <header>
-        <h1 className="text-2xl font-semibold tracking-tight md:text-3xl">
+        <h1 className="text-2xl font-semibold tracking-tight">
           Monitoring
         </h1>
         <p className="mt-1 text-muted-foreground">
-          Sentry-powered error tracking and performance monitoring.
+          Errors and slow screens in the app, from Sentry.
         </p>
       </header>
 
@@ -63,10 +63,10 @@ export default function MonitoringPage({
       </section>
 
       <section>
-        <Card className="overflow-hidden transition-shadow hover:shadow-md">
+        <Card className="overflow-hidden">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Errors Over Time</CardTitle>
-            <CardDescription>Fatal, error, and warning volume</CardDescription>
+            <CardTitle className="text-base">Errors each day</CardTitle>
+            <CardDescription>All severities together</CardDescription>
           </CardHeader>
           <CardContent>
             <Suspense fallback={<ChartSkeleton />}>
@@ -78,10 +78,10 @@ export default function MonitoringPage({
 
       <section>
         <div className="grid gap-6 sm:grid-cols-1 lg:grid-cols-2">
-          <Card className="overflow-hidden transition-shadow hover:shadow-md">
+          <Card className="overflow-hidden">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Top Errors</CardTitle>
-              <CardDescription>Most frequent issues (click to open in Sentry)</CardDescription>
+              <CardTitle className="text-base">Most common errors</CardTitle>
+              <CardDescription>Times each one happened</CardDescription>
             </CardHeader>
             <CardContent>
               <Suspense fallback={<ChartSkeleton />}>
@@ -89,10 +89,10 @@ export default function MonitoringPage({
               </Suspense>
             </CardContent>
           </Card>
-          <Card className="overflow-hidden transition-shadow hover:shadow-md">
+          <Card className="overflow-hidden">
             <CardHeader className="pb-2">
-              <CardTitle className="text-base">Performance by Transaction</CardTitle>
-              <CardDescription>p95 load times</CardDescription>
+              <CardTitle className="text-base">Slowest screens</CardTitle>
+              <CardDescription>95% of loads are faster than this</CardDescription>
             </CardHeader>
             <CardContent>
               <Suspense fallback={<ChartSkeleton />}>
@@ -104,10 +104,10 @@ export default function MonitoringPage({
       </section>
 
       <section>
-        <Card className="overflow-hidden transition-shadow hover:shadow-md">
+        <Card className="overflow-hidden">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">All Issues</CardTitle>
-            <CardDescription>Unresolved errors this period</CardDescription>
+            <CardTitle className="text-base">Open issues</CardTitle>
+            <CardDescription>Select one to open it in Sentry</CardDescription>
           </CardHeader>
           <CardContent>
             <Suspense fallback={<TableSkeleton />}>
@@ -149,7 +149,7 @@ async function MonitoringSummaryWrapper({
   let summary = `${parts.join(" ")} ${periodLabel}.`;
   if (topIssue && topIssue.count > 0) {
     const topLabel = topIssue.title.length > 70 ? topIssue.title.slice(0, 70) + "…" : topIssue.title;
-    summary += ` Most frequent: "${topLabel}" — ${topIssue.count} event${topIssue.count !== 1 ? "s" : ""}.`;
+    summary += ` Most frequent: "${topLabel}", ${topIssue.count} time${topIssue.count !== 1 ? "s" : ""}.`;
   }
 
   return <SectionSummary text={summary} />;

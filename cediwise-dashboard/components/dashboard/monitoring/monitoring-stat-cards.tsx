@@ -18,23 +18,23 @@ export function MonitoringStatCards({ unresolvedIssues, affectedUsers, overallP9
   return (
     <div className="grid gap-4 md:grid-cols-3">
       <StatCard
-        title="Unresolved Issues"
+        title="Open issues"
         value={unresolvedIssues.value}
-        description="Issues created this period"
+        description="First seen in this period"
         variant="primary"
         trend={toTrend(unresolvedIssues, "lower_is_better")}
       />
       <StatCard
-        title="Affected Users"
+        title="Customers affected"
         value={affectedUsers.value}
-        description="Users impacted"
+        description="Had at least one of these errors"
         variant="primary"
         trend={toTrend(affectedUsers, "lower_is_better")}
       />
       <StatCard
-        title="P95 Load Time"
+        title="Slowest load time"
         value={overallP95.value}
-        description="Slowest transaction p95"
+        description="95% of loads are faster than this"
         variant="primary"
         trend={toTrend(overallP95, "lower_is_better")}
       />

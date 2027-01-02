@@ -7,12 +7,7 @@ interface ErrorsTableProps {
   data: SentryIssue[];
 }
 
-const levelColors: Record<string, string> = {
-  fatal: "bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-400",
-  error: "bg-orange-100 text-orange-800 dark:bg-orange-900/30 dark:text-orange-400",
-  warning: "bg-purple-100 text-purple-800 dark:bg-purple-900/30 dark:text-purple-400",
-  info: "bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-400",
-};
+const LEVEL_VARIANTS = { fatal: "destructive", error: "warning", warning: "secondary", info: "info" } as const;
 
 function readableLabel(issue: SentryIssue): string {
   const meta = issue.metadata;
@@ -51,23 +46,29 @@ export function ErrorsTable({ data }: ErrorsTableProps) {
               <th className="h-10 px-4 text-left font-medium">Location</th>
               <th className="h-10 px-4 text-right font-medium">Events</th>
               <th className="h-10 px-4 text-right font-medium">Users</th>
-              <th className="h-10 px-4 text-left font-medium">Last Seen</th>
+              <th className="h-10 px-4 text-left font-medium">Last seen</th>
             </tr>
           </thead>
           <tbody>
             {data.slice(0, 20).map((issue) => (
               <tr
                 key={issue.id}
-                className="cursor-pointer border-b last:border-0 transition-colors hover:bg-muted/30"
-                onClick={() => window.open(issue.permalink, "_blank")}
+                className="border-b last:border-0 transition-colors hover:bg-muted/30"
               >
                 <td className="px-4 py-3">
-                  <Badge variant="outline" className={levelColors[issue.level] || ""}>
+                  <Badge variant={LEVEL_VARIANTS[issue.level]} className="capitalize">
                     {issue.level}
                   </Badge>
                 </td>
                 <td className="max-w-[280px] px-4 py-3">
-                  <p className="truncate font-medium">{readableLabel(issue)}</p>
+                  <a
+                    href={issue.permalink}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="block truncate font-medium underline-offset-4 hover:underline"
+                  >
+                    {readableLabel(issue)}
+                  </a>
                   <p className="truncate text-muted-foreground text-xs">
                     {issue.title.includes("[object Object]") ? "" : issue.metadata.type}
                   </p>
@@ -83,6 +84,7 @@ export function ErrorsTable({ data }: ErrorsTableProps) {
                     month: "short",
                     hour: "2-digit",
                     minute: "2-digit",
+                    timeZone: "Africa/Accra",
                   })}
                 </td>
               </tr>

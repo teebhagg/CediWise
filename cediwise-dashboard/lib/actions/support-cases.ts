@@ -6,6 +6,7 @@ import { pageBoundary } from "@/lib/support-cases/activity";
 import type { InboundEmail } from "@/lib/support-cases/inbox";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
+  SUPPORT_CASE_ACTIVE_STATUSES,
   SUPPORT_CASE_NOTE_MAX_LENGTH,
   SUPPORT_CASE_PRIORITIES,
   SUPPORT_CASE_REASON_CODES,
@@ -13,6 +14,7 @@ import {
 } from "@/lib/support-cases/constants";
 import { revalidatePath } from "next/cache";
 
+const CASE_COLUMNS = "id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at,contact_email,contact_name";
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export type SupportCaseRecord = {
@@ -81,6 +83,8 @@ export type SupportCaseStatus = (typeof SUPPORT_CASE_STATUSES)[number];
 export type SupportCasePriority = (typeof SUPPORT_CASE_PRIORITIES)[number];
 export type SupportCaseReasonCode = (typeof SUPPORT_CASE_REASON_CODES)[number];
 
+type CaseRow = Omit<SupportCaseRecord, "linkedUser" | "assignee">;
+
 function isOneOf<T extends readonly string[]>(values: T, value: unknown): value is T[number] {
   return typeof value === "string" && values.includes(value);
 }
@@ -122,34 +126,78 @@ async function resolveAuthUsers(userIds: Array<string | null | undefined>) {
 export async function listSupportCases(
   page = 1,
   perPage = 20,
-  status?: SupportCaseStatus,
+  status?: SupportCaseStatus | "active",
+  filters: { assignee?: "me" | "none"; priority?: SupportCasePriority } = {},
 ): Promise<{ data: SupportCaseRecord[]; total: number }> {
-  await requireAdminActionUser();
+  const actor = await requireAdminActionUser();
   if (!Number.isInteger(page) || page < 1) throw new Error("Invalid support case page.");
   if (![10, 20, 50, 100].includes(perPage)) throw new Error("Invalid support case page size.");
-  if (status && !isOneOf(SUPPORT_CASE_STATUSES, status)) throw new Error("Invalid support case status.");
+  if (status && status !== "active" && !isOneOf(SUPPORT_CASE_STATUSES, status)) throw new Error("Invalid support case status.");
+  if (filters.priority && !isOneOf(SUPPORT_CASE_PRIORITIES, filters.priority)) throw new Error("Invalid support case priority.");
 
   const admin = createAdminClient();
   let query = admin
     .from("support_cases")
-    .select("id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at,contact_email,contact_name", { count: "exact" });
-  if (status) query = query.eq("status", status);
+    .select(CASE_COLUMNS, { count: "exact" });
+  if (status === "active") query = query.in("status", SUPPORT_CASE_ACTIVE_STATUSES);
+  else if (status) query = query.eq("status", status);
+  if (filters.priority) query = query.eq("priority", filters.priority);
+  if (filters.assignee === "me") query = query.eq("assignee_user_id", actor.id);
+  else if (filters.assignee === "none") query = query.is("assignee_user_id", null);
   const { data, error, count } = await query
     .order("created_at", { ascending: false })
     .order("id", { ascending: false })
     .range((page - 1) * perPage, page * perPage - 1);
   if (error) throw new Error(error.message);
 
-  const userMap = await resolveAuthUsers((data ?? []).flatMap((item) => [item.user_id, item.assignee_user_id]));
-  return {
-    data: (data ?? []).map((item) => ({
-      ...(item as Omit<SupportCaseRecord, "linkedUser" | "assignee">),
-      contact_email: displayEmail(item.contact_email),
-      linkedUser: item.user_id ? userMap.get(item.user_id) ?? null : null,
-      assignee: item.assignee_user_id ? userMap.get(item.assignee_user_id) ?? null : null,
-    })),
-    total: count ?? 0,
-  };
+  return { data: await withPeople((data ?? []) as CaseRow[]), total: count ?? 0 };
+}
+
+async function withPeople(rows: CaseRow[]): Promise<SupportCaseRecord[]> {
+  const userMap = await resolveAuthUsers(rows.flatMap((item) => [item.user_id, item.assignee_user_id]));
+  return rows.map((item) => ({
+    ...item,
+    contact_email: displayEmail(item.contact_email),
+    linkedUser: item.user_id ? userMap.get(item.user_id) ?? null : null,
+    assignee: item.assignee_user_id ? userMap.get(item.assignee_user_id) ?? null : null,
+  }));
+}
+
+const QUEUE_SCAN_LIMIT = 500;
+
+/** Cases that need an administrator now: most urgent first, then the longest waiting. */
+export async function listSupportQueue(limit = 6): Promise<{ data: SupportCaseRecord[]; viewerId: string }> {
+  const actor = await requireAdminActionUser();
+  const { data, error } = await createAdminClient()
+    .from("support_cases").select(CASE_COLUMNS)
+    .in("status", ["open", "in_progress"])
+    .order("created_at", { ascending: true }).order("id", { ascending: true })
+    .limit(QUEUE_SCAN_LIMIT);
+  if (error) throw new Error(error.message);
+  const rank = (row: CaseRow) => SUPPORT_CASE_PRIORITIES.indexOf(row.priority);
+  // Sorting is stable, so cases with the same priority stay oldest first.
+  const rows = ((data ?? []) as CaseRow[]).sort((a, b) => rank(b) - rank(a)).slice(0, limit);
+  return { data: await withPeople(rows), viewerId: actor.id };
+}
+
+/** Assigns a case to the signed-in administrator. Safe to repeat after a lost response. */
+export async function takeSupportCase(input: { caseId: string; requestKey: string }): Promise<{ success: true }> {
+  const actor = await requireAdminActionUser();
+  const caseId = validateOptionalId(input.caseId, "Support case ID");
+  if (!caseId) throw new Error("Support case ID is required.");
+  const { data: row, error } = await createAdminClient()
+    .from("support_cases").select("status,assignee_user_id,reason_code").eq("id", caseId)
+    .maybeSingle<Pick<SupportCaseRecord, "status" | "assignee_user_id" | "reason_code">>();
+  if (error) throw new Error(error.message);
+  if (!row) throw new Error("Support case not found.");
+  if (row.assignee_user_id === actor.id) return { success: true };
+  if (row.assignee_user_id) throw new Error("Someone else has already taken this case. Refresh to see who.");
+  return updateSupportCase({
+    caseId,
+    requestKey: input.requestKey,
+    changes: { assigneeUserId: actor.id, ...(row.status === "open" ? { status: "in_progress" } : {}) },
+    reasonCode: row.reason_code,
+  });
 }
 
 export async function listSupportCaseAssignees(): Promise<SupportCaseAssignee[]> {
@@ -272,10 +320,11 @@ export async function updateSupportCase(input: {
   });
   if (error) throw new Error(error.message);
   revalidatePath("/support-cases");
+  revalidatePath(`/support-cases/${caseId}`);
+  revalidatePath("/");
   return { success: true };
 }
 
-const CASE_COLUMNS = "id,user_id,feedback_id,website_report_id,status,priority,assignee_user_id,reason_code,created_by,created_at,updated_at,closed_at,contact_email,contact_name";
 const CASE_ACTIVITY_LIMIT = 100;
 
 /** Emails and notes come in pages. `before` is the `olderBefore` of the page before. */

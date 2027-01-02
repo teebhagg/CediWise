@@ -21,9 +21,9 @@ import { HugeiconsIcon } from "@hugeicons/react";
 function StatusBadge({ status }: { status: string }) {
   switch (status) {
     case "active":
-      return <Badge className="bg-emerald-500 hover:bg-emerald-600">Active</Badge>;
+      return <Badge className="bg-success/12 text-success">Active</Badge>;
     case "draft":
-      return <Badge variant="outline" className="border-amber-500/50 text-amber-600">Draft</Badge>;
+      return <Badge variant="outline" className="border-warning/30 text-warning">Draft</Badge>;
     case "superseded":
       return <Badge variant="outline" className="text-muted-foreground">Superseded</Badge>;
     default:
@@ -132,7 +132,7 @@ export function TaxConfigsTable({ data, total }: { data: TaxConfigRow[]; total: 
                       variant="ghost"
                       size="sm"
                       disabled={!!loading}
-                      className="h-8 gap-1.5 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50"
+                      className="h-8 gap-1.5 text-success hover:bg-success/10 hover:text-success"
                       onClick={() => handleActivate(row.id, row.country)}
                     >
                       <HugeiconsIcon icon={CheckmarkCircle01Icon} className="size-4" />

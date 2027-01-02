@@ -7,9 +7,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 export type RangeValue = "week" | "month" | "year";
 
 const RANGES: { value: RangeValue; label: string }[] = [
-  { value: "week", label: "Weekly" },
-  { value: "month", label: "Monthly" },
-  { value: "year", label: "Annual" },
+  { value: "week", label: "7 days" },
+  { value: "month", label: "30 days" },
+  { value: "year", label: "1 year" },
 ];
 
 export function RangeToggle() {
@@ -34,7 +34,7 @@ export function RangeToggle() {
           className={cn(
             "rounded-md text-xs font-medium transition-colors",
             current === value
-              ? "bg-background text-foreground shadow-sm"
+              ? "bg-card text-foreground shadow-sm hover:bg-card"
               : "text-muted-foreground hover:text-foreground"
           )}
         >

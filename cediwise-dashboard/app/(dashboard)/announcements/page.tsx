@@ -16,7 +16,7 @@ export default async function AnnouncementsPage({
   if (!enabled) {
     return (
       <div className="space-y-3">
-        <h1 className="text-2xl font-semibold tracking-tight">Announcements</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Push notifications</h1>
         <p className="text-muted-foreground">
           Admin announcements are currently disabled by configuration.
         </p>
@@ -33,7 +33,7 @@ export default async function AnnouncementsPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Announcements</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Push notifications</h1>
         <p className="text-muted-foreground">Review the audience and message before queueing a push announcement. Provider acceptance is reported separately from device receipt.</p>
       </div>
 

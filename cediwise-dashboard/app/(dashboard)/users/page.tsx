@@ -1,4 +1,5 @@
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
+import { LinkTabs } from "@/components/ui/link-tabs";
 import {
   listUsersWithProfiles,
   type UsersListCursor,
@@ -12,6 +13,18 @@ import { HugeiconsIcon } from "@hugeicons/react";
 import { Suspense } from "react";
 import { UsersTable } from "./users-table";
 
+const GROUPS: { label: string; filters: Record<string, string> }[] = [
+  { label: "Everyone", filters: {} },
+  { label: "Setup not finished", filters: { profileStatus: "incomplete" } },
+  { label: "On a trial", filters: { subscriptionStatus: "trial" } },
+  { label: "Quiet for 30 days", filters: { inactiveDays: "30" } },
+  { label: "On an old version", filters: { versionStatus: "outdated" } },
+];
+
+function sameFilters(filters: UsersListFilters, group: Record<string, string>) {
+  const active = Object.entries(filters).filter(([, value]) => value !== undefined);
+  return active.length === Object.keys(group).length && active.every(([key, value]) => group[key] === String(value));
+}
 
 export default async function UsersPage({
   searchParams,
@@ -32,18 +45,18 @@ export default async function UsersPage({
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
         <p className="text-muted-foreground">
-          Manage app users and profiles.
+          Find a customer, see how they are doing and get in touch.
         </p>
       </div>
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <div>
-            <CardTitle>All Users</CardTitle>
-            <CardDescription>
-              Search and manage user accounts. Click a user to view or edit their profile.
-            </CardDescription>
-          </div>
-        </CardHeader>
+      <Card className="gap-5 pt-0">
+        <LinkTabs
+          label="Customer groups"
+          tabs={GROUPS.map(({ label, filters: group }) => ({
+            label,
+            href: `/users${Object.keys(group).length ? `?${new URLSearchParams(group)}` : ""}`,
+            active: sameFilters(filters, group),
+          }))}
+        />
         <CardContent>
           <Suspense fallback={<UsersTableSkeleton />}>
             <UsersTableWrapper page={page} perPage={perPage} filters={filters} cursor={cursor} direction={direction} />

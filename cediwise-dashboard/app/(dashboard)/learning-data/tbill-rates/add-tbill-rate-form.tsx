@@ -61,7 +61,7 @@ export function AddTbillRateForm() {
           id="tenor"
           value={tenor}
           onChange={(e) => setTenor(e.target.value)}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+          className="h-9 rounded-md border border-input bg-card px-3 text-sm"
           disabled={loading}
         >
           {TBILL_RATE_TENORS.map((value) => (

@@ -25,3 +25,13 @@ export function formatAccraTime(value: string) {
     timeStyle: "short",
   });
 }
+
+export function formatAccraDate(value: string) {
+  return new Date(value).toLocaleDateString("en-GB", { timeZone: "Africa/Accra", dateStyle: "medium" });
+}
+
+/** "general_update" becomes "General update". */
+export const readable = (key: string | null) => {
+  const words = (key ?? "").replaceAll("_", " ").replace(/\bsms\b/g, "SMS");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};

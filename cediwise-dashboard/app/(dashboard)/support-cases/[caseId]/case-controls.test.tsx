@@ -1,8 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SupportCasesTable } from "./support-cases-table";
+import { CaseControls } from "./case-controls";
 
-const { createSupportCase, listSupportCaseEvents, updateSupportCase, push, refresh } = vi.hoisted(() => ({
-  createSupportCase: vi.fn(),
+const { listSupportCaseEvents, updateSupportCase, push, refresh } = vi.hoisted(() => ({
   listSupportCaseEvents: vi.fn(),
   updateSupportCase: vi.fn(),
   push: vi.fn(),
@@ -10,7 +9,6 @@ const { createSupportCase, listSupportCaseEvents, updateSupportCase, push, refre
 }));
 
 vi.mock("@/lib/actions/support-cases", () => ({
-  createSupportCase,
   listSupportCaseEvents,
   updateSupportCase,
 }));
@@ -51,7 +49,7 @@ function makeEvents(start: number, length: number) {
   }));
 }
 
-describe("SupportCasesTable", () => {
+describe("CaseControls", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     updateSupportCase.mockResolvedValue({ success: true });
@@ -62,8 +60,8 @@ describe("SupportCasesTable", () => {
       .mockResolvedValueOnce({ data: makeEvents(1, 50), hasMore: true })
       .mockResolvedValueOnce({ data: makeEvents(51, 1), hasMore: false });
 
-    render(<SupportCasesTable cases={[CASE]} total={1} page={1} perPage={20} assignees={[]} />);
-    expect(screen.getByRole("combobox", { name: `Case ${CASE_ID.slice(0, 8)} status` })).toBeInTheDocument();
+    render(<CaseControls supportCase={CASE} assignees={[]} />);
+    expect(screen.getByRole("combobox", { name: "Status" })).toBeInTheDocument();
     const loadButton = screen.getByRole("button", { name: "Load history" });
     fireEvent.click(loadButton);
 
@@ -87,7 +85,7 @@ describe("SupportCasesTable", () => {
       .mockRejectedValueOnce(new Error("Connection interrupted"))
       .mockResolvedValueOnce({ data: makeEvents(51, 1), hasMore: false });
 
-    render(<SupportCasesTable cases={[CASE]} total={1} page={1} perPage={20} assignees={[]} />);
+    render(<CaseControls supportCase={CASE} assignees={[]} />);
     fireEvent.click(screen.getByRole("button", { name: "Load history" }));
     fireEvent.click(await screen.findByRole("button", { name: "Load older history" }));
     await screen.findByRole("alert");
@@ -101,8 +99,8 @@ describe("SupportCasesTable", () => {
     updateSupportCase
       .mockRejectedValueOnce(new Error("Connection interrupted"))
       .mockResolvedValueOnce({ success: true });
-    render(<SupportCasesTable cases={[CASE]} total={1} page={1} perPage={20} assignees={[]} />);
-    fireEvent.change(screen.getByRole("combobox", { name: `Case ${CASE_ID.slice(0, 8)} status` }), { target: { value: "closed" } });
+    render(<CaseControls supportCase={CASE} assignees={[]} />);
+    fireEvent.change(screen.getByRole("combobox", { name: "Status" }), { target: { value: "closed" } });
     fireEvent.click(screen.getByRole("button", { name: "Save change" }));
     await screen.findByRole("alert");
 
@@ -115,8 +113,8 @@ describe("SupportCasesTable", () => {
   it("uses a new request key once the case has changed since a lost response", async () => {
     updateSupportCase.mockRejectedValue(new Error("Connection interrupted"));
     const closeCase = async (item: typeof CASE) => {
-      const view = render(<SupportCasesTable cases={[item]} total={1} page={1} perPage={20} assignees={[]} />);
-      fireEvent.change(screen.getByRole("combobox", { name: `Case ${CASE_ID.slice(0, 8)} status` }), { target: { value: "closed" } });
+      const view = render(<CaseControls supportCase={item} assignees={[]} />);
+      fireEvent.change(screen.getByRole("combobox", { name: "Status" }), { target: { value: "closed" } });
       fireEvent.click(screen.getByRole("button", { name: "Save change" }));
       await screen.findByRole("alert");
       view.unmount();

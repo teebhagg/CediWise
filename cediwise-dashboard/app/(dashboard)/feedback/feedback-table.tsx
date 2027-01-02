@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraDate } from "@/lib/emails/labels";
 import {
   Dialog,
   DialogContent,
@@ -148,7 +149,7 @@ export function FeedbackTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All categories" />
           </SelectTrigger>
           <SelectContent>
@@ -179,7 +180,7 @@ export function FeedbackTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All ratings" />
           </SelectTrigger>
           <SelectContent>
@@ -207,7 +208,7 @@ export function FeedbackTable({
             })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All sources" />
           </SelectTrigger>
           <SelectContent>
@@ -284,7 +285,7 @@ export function FeedbackTable({
                 feedback.map((item) => (
                   <tr key={item.id} className="border-b last:border-0 hover:bg-muted/30 transition-colors">
                     <td className="px-4 py-3 text-muted-foreground whitespace-nowrap">
-                      {new Date(item.created_at).toLocaleDateString()}
+                      {formatAccraDate(item.created_at)}
                     </td>
                     <td className="px-4 py-3">{categoryLabel(item.category)}</td>
                     <td className="px-4 py-3">{item.rating}</td>
@@ -371,7 +372,7 @@ export function FeedbackTable({
                                 `Category: ${categoryLabel(item.category)}`,
                                 `Rating: ${item.rating}/5`,
                                 `Version: ${item.version}`,
-                                `Submitted: ${new Date(item.created_at).toLocaleDateString()}`,
+                                `Submitted: ${formatAccraDate(item.created_at)}`,
                               ]}
                             />
                           </DialogFooter>

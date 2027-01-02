@@ -32,9 +32,13 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { EmailPreview } from "./email-preview";
 import { RichEmailEditor } from "./rich-email-editor";
+import { SAVED_REPLIES } from "./saved-replies";
 
 interface EmailComposerDialogProps {
-  triggerLabel: string;
+  /** Leave out when `open` is set by the parent. */
+  triggerLabel?: string;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
   recipients?: Array<EmailRecipientInput>;
   lockedRecipients?: boolean;
   audienceType: EmailAudienceType;
@@ -119,6 +123,9 @@ function htmlToPlainText(html: string) {
   return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
 }
 
+/** The editor rewrites markup slightly, so compare the words only. */
+const comparable = (html: string) => htmlToPlainText(html).replace(/\s+/g, "");
+
 function people(count: number) {
   return `${count.toLocaleString("en-GB")} ${count === 1 ? "person" : "people"}`;
 }
@@ -144,6 +151,8 @@ function dedupeRecipients(input: Array<EmailRecipientInput>) {
 
 export function EmailComposerDialog({
   triggerLabel,
+  open: controlledOpen,
+  onOpenChange,
   recipients = [],
   lockedRecipients = false,
   audienceType,
@@ -162,7 +171,12 @@ export function EmailComposerDialog({
   contextChips = [],
 }: EmailComposerDialogProps) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next);
+    onOpenChange?.(next);
+  };
   const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [templateKey, setTemplateKey] = useState<EmailTemplateKey>(initialTemplate);
   const [subject, setSubject] = useState(initialSubject ?? templateDefaults[initialTemplate].subject);
@@ -200,6 +214,16 @@ export function EmailComposerDialog({
     setMessageBodyText(htmlToPlainText(next.html));
     setCtaLabel(next.ctaLabel || "");
     setCtaUrl(next.ctaUrl || "");
+  }
+
+  function insertReply(html: string) {
+    // Anything the admin has written stays; only ready-made text is replaced.
+    const untouched = !messageBodyText.trim() ||
+      [templateDefaults[templateKey].html, ...SAVED_REPLIES.map((reply) => reply.html)]
+        .some((ready) => comparable(ready) === comparable(messageBodyHtml));
+    const next = untouched ? html : `${messageBodyHtml}${html}`;
+    setMessageBodyHtml(next);
+    setMessageBodyText(htmlToPlainText(next));
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -290,10 +314,12 @@ export function EmailComposerDialog({
         setSuccess(null);
       }}
     >
-      <DialogTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
-        {triggerLabel}
-      </DialogTrigger>
-      <DialogContent className="sm:max-w-3xl max-h-[66vh] overflow-y-auto">
+      {triggerLabel ? (
+        <DialogTrigger render={<Button variant={triggerVariant} size={triggerSize} />}>
+          {triggerLabel}
+        </DialogTrigger>
+      ) : null}
+      <DialogContent className="sm:max-w-3xl max-h-[85dvh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
@@ -355,6 +381,17 @@ export function EmailComposerDialog({
                 Preview
               </Button>
             </div>
+
+            {mode === "edit" && templateKey === "support_response" ? (
+              <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Saved replies">
+                <span className="text-sm text-muted-foreground">Saved replies:</span>
+                {SAVED_REPLIES.map((reply) => (
+                  <Button key={reply.label} type="button" variant="outline" size="sm" onClick={() => insertReply(reply.html)}>
+                    {reply.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
 
             {mode === "edit" ? (
               <Field>
@@ -423,7 +460,7 @@ export function EmailComposerDialog({
                   onChange={(event) => setManualRecipients(event.target.value)}
                   rows={3}
                   placeholder="Enter one or more emails separated by commas or new lines"
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm"
+                  className="w-full rounded-lg border border-input bg-card px-3 py-2 text-sm"
                 />
               ) : null}
             </Field>

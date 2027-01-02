@@ -127,7 +127,7 @@ export function ReportsTable({ reports, total, page, perPage, filters }: Reports
             updateParams({ status: !value || value === "all" ? undefined : value })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All statuses" />
           </SelectTrigger>
           <SelectContent>
@@ -148,7 +148,7 @@ export function ReportsTable({ reports, total, page, perPage, filters }: Reports
             updateParams({ category: !value || value === "all" ? undefined : value })
           }
         >
-          <SelectTrigger>
+          <SelectTrigger className="w-full">
             <SelectValue placeholder="All categories" />
           </SelectTrigger>
           <SelectContent>

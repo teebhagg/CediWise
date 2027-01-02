@@ -17,30 +17,30 @@ export function AnalyticsStatCards({ activeUsers, newUsers }: AnalyticsStatCards
   return (
     <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
       <StatCard
-        title="Daily Active Users"
+        title="Active today"
         value={activeUsers.dau.value}
-        description="Users active today"
+        description="People who used the app in the last day"
         variant="primary"
         trend={toTrend(activeUsers.dau, "higher_is_better")}
       />
       <StatCard
-        title="Weekly Active Users"
+        title="Active this week"
         value={activeUsers.wau.value}
-        description="Users active this week"
+        description="In the last 7 days"
         variant="primary"
         trend={toTrend(activeUsers.wau, "higher_is_better")}
       />
       <StatCard
-        title="Monthly Active Users"
+        title="Active this month"
         value={activeUsers.mau.value}
-        description="Users active this month"
+        description="In the last 30 days (365 on the 1 year view)"
         variant="primary"
         trend={toTrend(activeUsers.mau, "higher_is_better")}
       />
       <StatCard
-        title="New Users"
+        title="Daily visits"
         value={newUsers.value}
-        description="New registrations"
+        description="Each active person counted once a day"
         variant="primary"
         trend={toTrend(newUsers, "higher_is_better")}
       />

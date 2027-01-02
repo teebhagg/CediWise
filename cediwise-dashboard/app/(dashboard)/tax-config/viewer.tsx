@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { type TaxConfigRow } from "@/lib/actions/tax-config";
@@ -16,7 +17,7 @@ export function TaxConfigViewer({ config }: { config: TaxConfigRow }) {
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-3">
           <span className="text-3xl font-bold">{config.year}</span>
-          <Badge className={config.status === 'active' ? 'bg-emerald-500' : ''}>
+          <Badge className={config.status === 'active' ? 'bg-success/12 text-success' : ''}>
             {config.status.toUpperCase()}
           </Badge>
         </div>
@@ -54,7 +55,7 @@ export function TaxConfigViewer({ config }: { config: TaxConfigRow }) {
         {Array.isArray(config.source_evidence) && config.source_evidence.length > 0 && <div className="space-y-2 col-span-2">
           <p className="text-xs uppercase text-muted-foreground font-semibold">Source evidence</p>
           <ul className="space-y-2">{config.source_evidence.map((item, index) => <li key={`${item.source_url}-${index}`} className="break-all text-sm">
-            <span className="font-medium">{item.source_name}</span> · effective {item.effective_from} · retrieved {new Date(item.retrieved_at).toLocaleString()}<br />
+            <span className="font-medium">{item.source_name}</span> · effective {item.effective_from} · retrieved {formatAccraTime(item.retrieved_at)}<br />
             <a className="text-primary underline" href={item.source_url} target="_blank" rel="noreferrer">{item.source_url}</a><br />
             <span className="font-mono text-xs text-muted-foreground">SHA-256 {item.content_sha256}</span>
             <ul className="ml-4 list-disc">{item.extracted_fields.map((field) => <li key={field} className="text-xs">{field}</li>)}</ul>
@@ -62,7 +63,7 @@ export function TaxConfigViewer({ config }: { config: TaxConfigRow }) {
         </div>}
         <div className="space-y-1">
           <p className="text-xs uppercase text-muted-foreground font-semibold">Validated at</p>
-          <p>{config.validated_at ? new Date(config.validated_at).toLocaleString() : "Not validated"}</p>
+          <p>{config.validated_at ? formatAccraTime(config.validated_at) : "Not validated"}</p>
         </div>
         <div className="space-y-1">
           <p className="text-xs uppercase text-muted-foreground font-semibold">Verified by (admin ID)</p>

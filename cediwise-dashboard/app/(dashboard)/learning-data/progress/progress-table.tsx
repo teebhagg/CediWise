@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraDate, formatAccraTime } from "@/lib/emails/labels";
 import { Input } from "@/components/ui/input";
 import { Pagination } from "@/components/ui/pagination";
 import type { ProgressRow } from "@/lib/actions/progress";
@@ -96,7 +97,7 @@ export function ProgressTable({ progress, total, page, perPage }: ProgressTableP
                     <td className="px-4 py-3 font-mono text-xs">{p.lesson_id}</td>
                     <td className="px-4 py-3">
                       {p.completed_at
-                        ? new Date(p.completed_at).toLocaleDateString()
+                        ? formatAccraDate(p.completed_at)
                         : "—"}
                     </td>
                     <td className="px-4 py-3">
@@ -105,7 +106,7 @@ export function ProgressTable({ progress, total, page, perPage }: ProgressTableP
                         : "—"}
                     </td>
                     <td className="px-4 py-3 text-muted-foreground">
-                      {new Date(p.updated_at).toLocaleString()}
+                      {formatAccraTime(p.updated_at)}
                     </td>
                   </tr>
                 ))

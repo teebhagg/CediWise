@@ -1,5 +1,6 @@
 "use client";
 
+import { formatAccraTime } from "@/lib/emails/labels";
 import { Pagination } from "@/components/ui/pagination";
 import type { AnnouncementCampaignRow } from "@/lib/actions/announcements";
 import Link from "next/link";
@@ -81,7 +82,7 @@ export function AnnouncementsTable({
                   <td className="px-4 py-3">{campaign.failure_count}</td>
                   <td className="px-4 py-3">{campaign.unknown_count}</td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {campaign.sent_at ? new Date(campaign.sent_at).toLocaleString() : "—"}
+                    {campaign.sent_at ? formatAccraTime(campaign.sent_at) : "—"}
                   </td>
                   <td className="px-4 py-3 text-right">
                     <div className="flex items-center justify-end gap-3">

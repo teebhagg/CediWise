@@ -1,3 +1,5 @@
+import { formatAccraDate, formatAccraTime } from "@/lib/emails/labels";
+import { EmailComposerDialog } from "@/components/emails/email-composer-dialog";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -22,16 +24,16 @@ export default async function NotificationsPage({
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Notifications</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Needs review</h1>
         <p className="text-muted-foreground">
-          Pending feedback and items needing your attention.
+          Lesson feedback and app messages waiting for you.
         </p>
       </div>
       <Card>
         <CardHeader>
           <CardTitle>Lesson feedback</CardTitle>
           <CardDescription>
-            User feedback on lessons that needs resolution. Resolve items here or manage all feedback in Learning Data.
+            Resolve each one when you have dealt with it.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -41,7 +43,7 @@ export default async function NotificationsPage({
           <div className="mt-4">
             <Link href="/learning-data/feedback">
               <Button variant="outline" size="sm">
-                View all feedback
+                View all lesson feedback
                 <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="ml-1 size-4" />
               </Button>
             </Link>
@@ -51,9 +53,9 @@ export default async function NotificationsPage({
 
       <Card>
         <CardHeader>
-          <CardTitle>Mobile app feedback</CardTitle>
+          <CardTitle>App feedback</CardTitle>
           <CardDescription>
-            Messages sent from the CediWise mobile app (bugs, ideas, and comments). Reply by email to follow up.
+            Bugs, ideas and comments sent from the mobile app.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -63,7 +65,7 @@ export default async function NotificationsPage({
           <div className="mt-4">
             <Link href="/feedback?source=mobile_app">
               <Button variant="outline" size="sm">
-                View in Feedback
+                View all app feedback
                 <HugeiconsIcon icon={ArrowRight01Icon} strokeWidth={2} className="ml-1 size-4" />
               </Button>
             </Link>
@@ -120,7 +122,7 @@ async function FeedbackNotificationList({ page }: { page: number }) {
                     {f.comment ?? "—"}
                   </td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(f.created_at).toLocaleDateString()}
+                    {formatAccraDate(f.created_at)}
                   </td>
                   <td className="px-4 py-3">
                     <FeedbackActions feedbackId={f.id} />
@@ -189,17 +191,19 @@ async function MobileAppFeedbackList() {
                   <td className="px-4 py-3 font-mono text-xs">{f.email}</td>
                   <td className="px-4 py-3 text-muted-foreground">{f.version}</td>
                   <td className="px-4 py-3 text-muted-foreground">
-                    {new Date(f.created_at).toLocaleString()}
+                    {formatAccraTime(f.created_at)}
                   </td>
                   <td className="px-4 py-3">
-                    <a
-                      className="text-primary underline-offset-4 hover:underline text-xs font-medium"
-                      href={`mailto:${f.email}?subject=${encodeURIComponent("Re: Your CediWise feedback")}&body=${encodeURIComponent(
-                        `Hi,\n\nThanks for your feedback in the CediWise app.\n\n---\n${f.feedback_text.slice(0, 500)}${f.feedback_text.length > 500 ? "…" : ""}\n`
-                      )}`}
-                    >
-                      Email
-                    </a>
+                    <EmailComposerDialog
+                      triggerLabel="Reply"
+                      recipients={[{ email: f.email }]}
+                      lockedRecipients
+                      audienceType="feedback_reply"
+                      source="app_feedback"
+                      sourceFeedbackId={f.id}
+                      title="Reply to feedback"
+                      description="They receive it in the CediWise email design."
+                    />
                   </td>
                 </tr>
               ))}
